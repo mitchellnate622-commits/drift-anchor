@@ -33,7 +33,7 @@ test("migrate repairs garbage", () => {
 });
 
 test("migrate keeps good data", () => {
-  const good = { version: 1, motes: 12, unlocks: ["deep_pool"], runs: 4, wins: 1,
+  const good = { version: 1, rev: 9, motes: 12, unlocks: ["deep_pool"], runs: 4, wins: 1,
     settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top" } };
   assert.deepEqual(migrate(good), good);
 });
@@ -66,12 +66,27 @@ test("store prefers db", async () => {
   assert.deepEqual(db.paths, ["data/users/u1/profile"]);
 });
 
-test("higher runs wins, ties go to db", async () => {
+test("higher rev wins, ties go to db", async () => {
   const local = memLocal();
-  local.setItem("drift-anchor-save", JSON.stringify({ ...defaultSave(), motes: 3, runs: 5 }));
-  const db = fakeDb({ "data/users/u1/profile": { ...defaultSave(), motes: 9, runs: 2 } });
+  local.setItem("drift-anchor-save", JSON.stringify({ ...defaultSave(), motes: 3, rev: 5 }));
+  const db = fakeDb({ "data/users/u1/profile": { ...defaultSave(), motes: 9, rev: 2 } });
   const store = createStore({ getDb: async () => db, getUserId: async () => "u1", local });
   assert.equal((await store.load()).motes, 3);
+  db.docs.set("data/users/u1/profile", { ...defaultSave(), motes: 9, rev: 5 });
+  assert.equal((await store.load()).motes, 9);
+});
+
+test("a purchase (same runs, rev + 1) after a db read wins over the db", async () => {
+  const db = fakeDb({ "data/users/u1/profile": { ...defaultSave(), motes: 40, runs: 3, rev: 7 } });
+  const adopted = [];
+  const store = createStore({ getDb: async () => db, getUserId: async () => "u1", local: memLocal(), onRemoteNewer: (s) => adopted.push(s) });
+  const s = await store.load();
+  await store.save({ ...s, motes: 10, unlocks: ["vitality"], rev: s.rev + 1 });
+  await new Promise((r) => setTimeout(r, 30));
+  const stored = db.docs.get("data/users/u1/profile");
+  assert.deepEqual([stored.motes, stored.unlocks, stored.runs, stored.rev], [10, ["vitality"], 3, 8]);
+  assert.equal(adopted.length, 0);
+  assert.equal((await store.load()).unlocks[0], "vitality");
 });
 
 test("local throwing is tolerated", async () => {
@@ -120,14 +135,14 @@ const flakyDb = (stored) => {
 
 test("failed db read at load never overwrites later-reachable db data (empty local)", async () => {
   await quiet(async () => {
-    const f = flakyDb({ ...defaultSave(), motes: 50, runs: 5 });
+    const f = flakyDb({ ...defaultSave(), motes: 50, rev: 5 });
     const store = createStore({ getDb: async () => f.db, getUserId: async () => "u1", local: null, timeoutMs: 20 });
     const s = await store.load();
-    assert.equal(s.runs, 0);
+    assert.equal(s.rev, 0);
     f.up = true;
     await store.save(s);
     await tick();
-    assert.equal(f.stored.runs, 5);
+    assert.equal(f.stored.rev, 5);
     assert.equal(f.stored.motes, 50);
   });
 });
@@ -135,14 +150,14 @@ test("failed db read at load never overwrites later-reachable db data (empty loc
 test("stale local does not overwrite newer db after failed read", async () => {
   await quiet(async () => {
     const local = memLocal();
-    local.setItem("drift-anchor-save", JSON.stringify({ ...defaultSave(), runs: 1 }));
-    const f = flakyDb({ ...defaultSave(), motes: 8, runs: 7 });
+    local.setItem("drift-anchor-save", JSON.stringify({ ...defaultSave(), rev: 1 }));
+    const f = flakyDb({ ...defaultSave(), motes: 8, rev: 7 });
     const store = createStore({ getDb: async () => f.db, getUserId: async () => "u1", local, timeoutMs: 20 });
     await store.load();
     f.up = true;
-    await store.save({ ...defaultSave(), runs: 2 });
+    await store.save({ ...defaultSave(), rev: 2 });
     await tick();
-    assert.equal(f.stored.runs, 7);
+    assert.equal(f.stored.rev, 7);
   });
 });
 
@@ -188,23 +203,39 @@ test("save persists a copy, not the caller's object", async () => {
 
 test("late-found newer db is adopted, never overwritten by stale saves", async () => {
   await quiet(async () => {
-    const f = flakyDb({ ...defaultSave(), motes: 50, runs: 5 });
+    const f = flakyDb({ ...defaultSave(), motes: 50, rev: 5 });
     const adopted = [];
     const store = createStore({ getDb: async () => f.db, getUserId: async () => "u1", local: null, timeoutMs: 20, onRemoteNewer: (s) => adopted.push(s) });
     await store.load();
     f.up = true;
-    await store.save({ ...defaultSave(), runs: 0 });
+    await store.save({ ...defaultSave(), rev: 0 });
     await tick();
-    await store.save({ ...defaultSave(), runs: 1 });
+    await store.save({ ...defaultSave(), rev: 1 });
     await tick();
-    assert.equal(f.stored.runs, 5);
+    assert.equal(f.stored.rev, 5);
     assert.equal(f.sets.length, 0);
     assert.equal(adopted.length, 1);
-    assert.equal(adopted[0].runs, 5);
-    // after adopting, same-runs save with changed motes syncs
+    assert.equal(adopted[0].rev, 5);
+    // after adopting, same-rev save with changed motes syncs
     await store.save({ ...adopted[0], motes: 44 });
     await tick();
     assert.equal(f.stored.motes, 44);
-    assert.equal(f.stored.runs, 5);
+    assert.equal(f.stored.rev, 5);
+  });
+});
+
+test("a purchase is not reverted by a late-read db with the same runs and a lower rev", async () => {
+  await quiet(async () => {
+    const local = memLocal();
+    local.setItem("drift-anchor-save", JSON.stringify({ ...defaultSave(), motes: 40, runs: 3, rev: 3 }));
+    const f = flakyDb({ ...defaultSave(), motes: 40, runs: 3, rev: 2 });
+    const adopted = [];
+    const store = createStore({ getDb: async () => f.db, getUserId: async () => "u1", local, timeoutMs: 20, onRemoteNewer: (s) => adopted.push(s) });
+    const s = await store.load();
+    f.up = true;
+    await store.save({ ...s, motes: 10, unlocks: ["vitality"], rev: s.rev + 1 });
+    await tick();
+    assert.equal(adopted.length, 0);
+    assert.deepEqual([f.stored.motes, f.stored.unlocks, f.stored.rev], [10, ["vitality"], 4]);
   });
 });

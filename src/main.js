@@ -39,13 +39,13 @@ const store = createStore({
   local,
   onRemoteNewer: (s) => adopt(s),
 });
-let savedEarly = false;
-const persist = () => { savedEarly = true; store.save(save); };
+// Every save goes through persist(): rev orders saves (runs alone misses purchases and settings).
+let changed = false, loaded = false;
+const persist = () => { save.rev++; changed = true; store.save(save); };
 store.load().then((s) => {
-  if (s.runs < save.runs) return; // a run already ended here, and that save went out
-  adopt(s);
-  if (savedEarly) store.save(save); // a settings write in the meantime must not leave a stale local copy
-});
+  if (s.rev > save.rev) adopt(s);
+  else if (changed) store.save(save); // ours is newer: make sure it reaches the db too
+}).finally(() => { loaded = true; ui.refreshShop(); }); // load() settles within the store's timeout
 
 // Quality: shadow map size and effect caps are fixed at start; the pixel-ratio range applies at once.
 const quality = save.settings.quality ?? (matchMedia("(pointer: coarse)").matches ? "low" : "medium");
@@ -133,8 +133,9 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) pause
 
 function openShop() {
   if (state !== "hub") return;
-  ui.showShop(() => save, (id) => {
-    const res = buy(save, id);
+  // Buying waits for the load, so a purchase cannot race the merge with the stored save.
+  ui.showShop(() => save, () => loaded, (id) => {
+    const res = loaded && buy(save, id);
     if (!res.ok) return;
     save = res.save;
     persist();
@@ -298,6 +299,7 @@ function testHooks() {
     state: () => state,
     paused: () => paused,
     save: () => JSON.parse(JSON.stringify(save)),
+    saveLoaded: () => loaded,
     info: () => r.info(),
     camera: cam,
     fadedWalls: () => cam.faded.size,

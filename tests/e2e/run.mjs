@@ -244,6 +244,40 @@ const scenarios = {
     const s2 = await page.evaluate(() => window.__game.save());
     assert(s2.runs === 2 && s2.wins === 1, `abandon counts as a run (${s2.runs} runs, ${s2.wins} wins)`);
   },
+  // A cloud save that answers late: the keeper's Buy stays disabled until load() settles, and a purchase
+  // made after that is neither reverted by the merge nor lost on the db.
+  slowsave: async (page, h) => {
+    await page.addInitScript(() => {
+      const held = new Promise((r) => { window.__releaseDb = r; });
+      const doc = {
+        get: () => held.then(() => ({ exists: !!window.__dbData, data: () => window.__dbData })),
+        set: async (o) => { window.__dbData = o; },
+      };
+      window.__dbData = { version: 1, rev: 5, motes: 100, unlocks: [], runs: 3, wins: 1 };
+      window.claude = { use: async (n) => (n === "db" ? { doc: () => doc } : n === "user" ? { id: async () => "u1" } : null) };
+    });
+    await page.evaluate(() => localStorage.setItem("drift-anchor-save", JSON.stringify({ version: 1, rev: 5, motes: 100, unlocks: [], runs: 3, wins: 1 })));
+    const t0 = Date.now();
+    await page.reload();
+    await h.waitReady();
+    await page.click("#overlay");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    await page.click(".hub-btn.keeper");
+    console.log("shop open after", Date.now() - t0, "ms; loaded:", await page.evaluate(() => window.__game.saveLoaded()));
+    assert(!(await page.evaluate(() => window.__game.saveLoaded())), "the save is still loading");
+    assert(await page.isDisabled(vitalityRow), "Buy is disabled while the save loads");
+    assert((await page.textContent(vitalityRow)) === "Loading save\u2026", "Buy says the save is loading");
+    await h.shot("shop-loading");
+    await page.evaluate(() => window.__releaseDb());
+    await page.waitForFunction((sel) => !document.querySelector(sel).disabled, vitalityRow);
+    await page.click(vitalityRow);
+    await page.waitForTimeout(500);
+    const r = await page.evaluate(() => ({ save: window.__game.save(), db: window.__dbData }));
+    console.log("after buy", JSON.stringify(r));
+    assert(r.save.unlocks.includes("vitality") && r.save.motes === 70 && r.save.rev === 6, "the purchase stands in memory");
+    assert(r.db.unlocks.includes("vitality") && r.db.rev === 6, "the purchase reached the db");
+    assert((await page.textContent(vitalityRow)) === "Owned", "vitality shows Owned");
+  },
   floor: async (page, h) => {
     await h.waitReady();
     await walkFloor(page, h);
@@ -355,7 +389,7 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${name === "full" ? "" : "&skip=run"}${name === "floor" || name === "full" ? "&seed=7" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${name === "floor" || name === "full" ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

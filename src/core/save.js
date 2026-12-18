@@ -4,7 +4,7 @@ export const SAVE_VERSION = 1;
 const KEY = "drift-anchor-save";
 
 export const defaultSave = () => ({
-  version: SAVE_VERSION, motes: 0, unlocks: [], runs: 0, wins: 0,
+  version: SAVE_VERSION, rev: 0, motes: 0, unlocks: [], runs: 0, wins: 0, // rev: bumped by every save, orders saves
   settings: { quality: null, sens: 1, sound: true, perf: false, view: "third" },
 });
 
@@ -17,6 +17,7 @@ const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 export function migrate(raw) {
   const out = defaultSave();
   if (!isObj(raw)) return out;
+  out.rev = nonNegInt(raw.rev);
   out.motes = nonNegInt(raw.motes);
   out.runs = nonNegInt(raw.runs);
   out.wins = nonNegInt(raw.wins);
@@ -68,7 +69,7 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000, onRemot
 
   // A db write must never replace a cloud profile we have not successfully read.
   let dbReadOk = false;
-  let remoteRuns = -1; // runs of the newest db save we have read or written
+  let remoteRev = -1; // rev of the newest db save we have read or written
 
   // Returns { ok: true, save: Save|null } or { ok: false }.
   async function readDb(ref) {
@@ -82,9 +83,9 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000, onRemot
     const l = readLocal();
     const ref = await docRef();
     const r = ref ? await readDb(ref) : { ok: false };
-    if (r.ok) { dbReadOk = true; remoteRuns = r.save ? r.save.runs : -1; }
+    if (r.ok) { dbReadOk = true; remoteRev = r.save ? r.save.rev : -1; }
     const d = r.save;
-    if (d && (!l || d.runs >= l.runs)) return d;
+    if (d && (!l || d.rev >= l.rev)) return d;
     return l || defaultSave();
   }
 
@@ -102,12 +103,12 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000, onRemot
             const r = await readDb(ref);
             if (!r.ok) throw new Error("db read failed");
             dbReadOk = true;
-            remoteRuns = r.save ? r.save.runs : -1;
-            if (r.save && r.save.runs >= s.runs) { onRemoteNewer(r.save); continue; } // db wins ties
+            remoteRev = r.save ? r.save.rev : -1;
+            if (r.save && r.save.rev >= s.rev) { onRemoteNewer(r.save); continue; } // db wins ties
           }
-          if (s.runs < remoteRuns) continue; // stale game state, never overwrite newer db data
+          if (s.rev < remoteRev) continue; // stale game state, never overwrite newer db data
           await withTimeout(ref.set(s));
-          remoteRuns = s.runs;
+          remoteRev = s.rev;
         } catch (e) {
           warn(e);
           queued = queued || s; // keep the latest for the next save

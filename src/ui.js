@@ -209,8 +209,9 @@ const SHOP_TEXT = {
   deep_pool: "Adds Chain Spark and Leech Thread to the item pool.",
 };
 let shopRender = null;
-// The keeper's unlock shop. onBuy(id) returns the save after the purchase. Resolves when closed.
-export function showShop(getSave, onBuy) {
+// The keeper's unlock shop. onBuy(id) buys; Buy stays disabled until ready() (the save has loaded).
+// Resolves when closed.
+export function showShop(getSave, ready, onBuy) {
   const box = el("div", "dialog shop");
   const p = openDialog("shop", box);
   const me = cur;
@@ -222,8 +223,8 @@ export function showShop(getSave, onBuy) {
       row.dataset.id = u.id;
       const info = el("div", "info");
       info.append(el("strong", "", u.name), el("span", "", SHOP_TEXT[u.id] ?? ""));
-      const b = button("buy", owned ? "Owned" : `Buy \u00b7 ${u.cost}`, () => { onBuy(u.id); render(); });
-      b.disabled = owned || save.motes < u.cost;
+      const b = button("buy", owned ? "Owned" : !ready() ? "Loading save\u2026" : `Buy \u00b7 ${u.cost}`, () => { onBuy(u.id); render(); });
+      b.disabled = owned || !ready() || save.motes < u.cost;
       row.append(info, b);
       return row;
     });
@@ -234,7 +235,7 @@ export function showShop(getSave, onBuy) {
   shopRender = () => { if (cur === me) render(); };
   return p;
 }
-// Re-reads the save into an open shop (after a cloud save arrives).
+// Re-reads the save into an open shop (after the save loads or a cloud save arrives).
 export const refreshShop = () => shopRender?.();
 
 // Pause / settings menu in #menu, above any dialog. settings is read for the initial state;
