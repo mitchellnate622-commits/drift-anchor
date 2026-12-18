@@ -60,21 +60,29 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000 }) {
     } catch (e) { return null; }
   }
 
-  async function readDb() {
+  const withTimeout = (p) => {
     let timer;
+    const timeout = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), timeoutMs); });
+    return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+  };
+
+  // A db write must never replace a cloud profile we have not successfully read.
+  let dbReadOk = false;
+
+  // Returns { ok: true, save: Save|null } or { ok: false }.
+  async function readDb(ref) {
     try {
-      const ref = await docRef();
-      if (!ref) return null;
-      // shortcut: a get() that hangs after docRef resolved waits on the full timeout, then falls back to local.
-      const timeout = new Promise((r) => { timer = setTimeout(() => r(null), timeoutMs); });
-      const snap = await Promise.race([ref.get(), timeout]);
-      return snap && snap.exists ? migrate(snap.data()) : null;
-    } catch (e) { return null; } finally { clearTimeout(timer); }
+      const snap = await withTimeout(ref.get());
+      return { ok: true, save: snap && snap.exists ? migrate(snap.data()) : null };
+    } catch (e) { return { ok: false }; }
   }
 
   async function load() {
     const l = readLocal();
-    const d = await readDb();
+    const ref = await docRef();
+    const r = ref ? await readDb(ref) : { ok: false };
+    if (r.ok) dbReadOk = true;
+    const d = r.save;
     if (d && (!l || d.runs >= l.runs)) return d;
     return l || defaultSave();
   }
@@ -88,15 +96,28 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000 }) {
         const s = queued; queued = null;
         try {
           const ref = await docRef();
-          if (ref) await ref.set(s);
-        } catch (e) { warn(e); }
+          if (!ref) throw new Error("db unavailable");
+          let write = true;
+          if (!dbReadOk) {
+            const r = await readDb(ref);
+            if (!r.ok) throw new Error("db read failed");
+            dbReadOk = true;
+            if (r.save && r.save.runs >= s.runs) write = false; // db wins ties
+          }
+          if (write) await withTimeout(ref.set(s));
+        } catch (e) {
+          warn(e);
+          queued = queued || s; // keep the latest for the next save
+          break;
+        }
       }
     } finally { inflight = false; }
   }
 
   async function save(s) {
-    try { if (local) local.setItem(KEY, JSON.stringify(s)); } catch (e) { /* local is best effort */ }
-    queued = s;
+    const c = migrate(s);
+    try { if (local) local.setItem(KEY, JSON.stringify(c)); } catch (e) { /* local is best effort */ }
+    queued = c;
     if (!inflight) pump();
   }
 

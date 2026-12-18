@@ -105,3 +105,83 @@ test("db writes: one in flight, latest queued wins, errors warned once", async (
   } finally { console.warn = w; }
   assert.equal(warns.length, 1);
 });
+
+const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
+const quiet = async (f) => { const w = console.warn; console.warn = () => {}; try { await f(); } finally { console.warn = w; } };
+// db whose reachability and content are controllable
+const flakyDb = (stored) => {
+  const st = { up: false, stored, sets: [] };
+  st.db = { doc: () => ({
+    get: () => (st.up ? Promise.resolve({ exists: !!st.stored, data: () => Object.freeze({ ...st.stored }) }) : new Promise(() => {})),
+    set: async (o) => { st.sets.push(o); st.stored = o; },
+  }) };
+  return st;
+};
+
+test("failed db read at load never overwrites later-reachable db data (empty local)", async () => {
+  await quiet(async () => {
+    const f = flakyDb({ ...defaultSave(), motes: 50, runs: 5 });
+    const store = createStore({ getDb: async () => f.db, getUserId: async () => "u1", local: null, timeoutMs: 20 });
+    const s = await store.load();
+    assert.equal(s.runs, 0);
+    f.up = true;
+    await store.save(s);
+    await tick();
+    assert.equal(f.stored.runs, 5);
+    assert.equal(f.stored.motes, 50);
+  });
+});
+
+test("stale local does not overwrite newer db after failed read", async () => {
+  await quiet(async () => {
+    const local = memLocal();
+    local.setItem("drift-anchor-save", JSON.stringify({ ...defaultSave(), runs: 1 }));
+    const f = flakyDb({ ...defaultSave(), motes: 8, runs: 7 });
+    const store = createStore({ getDb: async () => f.db, getUserId: async () => "u1", local, timeoutMs: 20 });
+    await store.load();
+    f.up = true;
+    await store.save({ ...defaultSave(), runs: 2 });
+    await tick();
+    assert.equal(f.stored.runs, 7);
+  });
+});
+
+test("hanging db set does not wedge later writes", async () => {
+  await quiet(async () => {
+    let sets = 0;
+    const db = { doc: () => ({ get: async () => ({ exists: false }), set: () => { sets++; return new Promise(() => {}); } }) };
+    const store = createStore({ getDb: async () => db, getUserId: async () => "u1", local: null, timeoutMs: 20 });
+    await store.save({ ...defaultSave(), motes: 1 });
+    await tick(60);
+    await store.save({ ...defaultSave(), motes: 2 });
+    await tick(60);
+    assert.equal(sets, 2);
+  });
+});
+
+test("write dropped while db unavailable is retried on next save", async () => {
+  const warns = [];
+  const w = console.warn; console.warn = (...a) => warns.push(a);
+  try {
+    let dbv = null;
+    const written = [];
+    const real = { doc: () => ({ get: async () => ({ exists: false }), set: async (o) => void written.push(o.motes) }) };
+    const store = createStore({ getDb: async () => dbv, getUserId: async () => "u1", local: null });
+    await store.save({ ...defaultSave(), motes: 1 });
+    await tick();
+    assert.equal(warns.length, 1);
+    dbv = real;
+    await store.save({ ...defaultSave(), motes: 2 });
+    await tick();
+    assert.deepEqual(written, [2]);
+  } finally { console.warn = w; }
+});
+
+test("save persists a copy, not the caller's object", async () => {
+  const local = memLocal();
+  const store = createStore({ getDb: async () => null, getUserId: async () => null, local });
+  const s = { ...defaultSave(), motes: 4 };
+  await store.save(s);
+  s.motes = 99;
+  assert.equal(JSON.parse(local.m.get("drift-anchor-save")).motes, 4);
+});
