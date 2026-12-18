@@ -91,7 +91,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
   function choose() {
     self.state = "choose";
     ui.showEchoChoice(rollEchoes(rng, 3)).then((id) => {
-      if (disposed) return;
+      if (disposed || self.state !== "choose") return; // closed by dispose, or by an abandon that ended the run
       self.echoes[id] = (self.echoes[id] ?? 0) + 1;
       restat();
       emit("sound", "pickup");
@@ -102,7 +102,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
   function shrine() {
     self.state = "choose";
     ui.showShrine({ hp: hero.hp > 15, motes: self.motesEarned >= 10 }).then((pay) => {
-      if (disposed) return;
+      if (disposed || self.state !== "choose") return; // closed by dispose, or by an abandon that ended the run
       if (pay === "hp") hero.hp -= 15;
       else if (pay === "motes") self.motesEarned -= 10;
       if (pay) giveItem();

@@ -153,8 +153,13 @@ const scenarios = {
     await page.waitForSelector("#menu .dialog");
     assert(await page.evaluate(() => window.__game.paused()), "the menu pauses the run");
     await h.shot("pause");
+    await page.click("#menu .seg [data-q=high]");
+    await page.click("#menu .toggle[data-key=perf]");
     await page.click("#menu .resume");
     assert(!(await page.evaluate(() => window.__game.paused())), "resume unpauses");
+    await page.waitForFunction(() => /FPS .* calls .* tris/.test(document.getElementById("perf").textContent));
+    const set = await page.evaluate(() => window.__game.save().settings);
+    assert(set.quality === "high" && set.perf === true, `settings saved: ${JSON.stringify(set)}`);
 
     await walkFloor(page, h, false);
     await page.waitForSelector("#overlay .dialog[data-kind=end]");
@@ -189,32 +194,51 @@ const scenarios = {
     await enterRun(page);
     const maxHp = await page.evaluate(() => window.__game.stats().maxHp);
     assert(maxHp === 115, `vitality gives max health ${maxHp} = 115`);
-    await page.evaluate(() => { window.__game.godMode(true); window.__game.spawn("knight", 3); window.__game.spawn("archer", 2); });
+    const dir = await page.evaluate(() => {
+      const rs = window.__game.run.rooms();
+      window.__game.godMode(true);
+      return Object.entries(rs[0].doors).find(([, n]) => rs[n].type === "combat")?.[0];
+    });
+    assert(dir, "seed 7 has a combat room next to the start");
+    await page.evaluate((d) => window.__game.run.enterDoor(d), dir);
+    assert(await page.evaluate(() => window.__game.run.state()) === "fight", "the combat room starts a fight");
     await page.waitForTimeout(800);
     await page.evaluate(() => document.fullscreenElement && document.exitFullscreen()); // the title tap went fullscreen
     await page.waitForTimeout(200);
-    await page.setViewportSize({ width: 414, height: 896 });
-    await page.waitForTimeout(300);
-    assert(await page.isVisible("#rotate"), "#rotate shows in portrait");
-    assert(await page.evaluate(() => window.__game.paused()), "portrait pauses the run");
+    const portrait = async () => {
+      await page.setViewportSize({ width: 414, height: 896 });
+      await page.waitForTimeout(300);
+      assert(await page.isVisible("#rotate"), "#rotate shows in portrait");
+      assert(await page.evaluate(() => window.__game.paused()), "portrait pauses the run");
+    };
+    const landscape = async () => {
+      await page.setViewportSize({ width: 896, height: 414 });
+      await page.waitForTimeout(300);
+      assert(!(await page.isVisible("#rotate")), "#rotate hides in landscape");
+      assert(await page.isVisible("#menu .dialog"), "the pause menu waits for the player");
+    };
+    await portrait();
     await h.shot("rotate");
     const before = await page.evaluate(() => window.__game.enemies());
     await page.waitForTimeout(600);
     const after = await page.evaluate(() => window.__game.enemies());
     assert(JSON.stringify(before) === JSON.stringify(after), "nothing moves while paused");
-    await page.setViewportSize({ width: 896, height: 414 });
-    await page.waitForTimeout(300);
-    assert(!(await page.isVisible("#rotate")), "#rotate hides in landscape");
+    await landscape();
     await page.click("#menu .resume");
     await page.waitForTimeout(800);
     const me = await page.evaluate(() => window.__game.hero());
     console.log("hero after rotate", JSON.stringify(me));
     assert(Math.abs(me.x) <= 9 && Math.abs(me.z) <= 6, `hero at ${me.x}, ${me.z} is inside the room`);
 
-    // Abandon banks the run like a death and returns to the hub.
-    await page.click(".menu-btn");
+    // Abandon (from the auto-pause menu, over an open Echo choice) banks the run like a death.
+    await page.evaluate(() => window.__game.killAll());
+    await page.waitForSelector("#overlay .dialog[data-kind=echo]");
+    await portrait();
+    await landscape();
     await page.click("#menu .abandon");
     await page.waitForSelector("#overlay .dialog[data-kind=end]");
+    await page.waitForTimeout(200);
+    assert(await page.evaluate(() => window.__game.run.state()) === "dead", "the abandoned run stays ended");
     await page.click("#overlay .card");
     await page.waitForFunction(() => window.__game.state() === "hub");
     const s2 = await page.evaluate(() => window.__game.save());
