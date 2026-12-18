@@ -1,0 +1,41 @@
+import { ENEMIES, BOSS } from "./combat.js";
+
+export const ACTIONS = { none: 0, windup: 1, strike: 2, recover: 3, swoop: 4, draw: 5, slam: 6, sweep: 7, stagger: 8, die: 9 };
+const A = ACTIONS, DIE = 0.35, STAGGER = 0.6, DRAW = 0.6, SHOT_REC = 0.25, STRIKE = 0.15, KREC = 0.7;
+const SPEED = { knight: ENEMIES.knight.speed, gargoyle: ENEMIES.gargoyle.speed * 0.6, archer: 2.4, [BOSS.id]: 1.5 };
+const STRIDE = 2.5; // walk radians per world unit travelled
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+// Writes [walk, action, p, flash] into out. Mutates the enemy record (owned by the game) only for
+// bookkeeping: e.walkPh / e.lastT (walk phase advances by (t - lastT) * speed only while state is "move")
+// and e.actState / e.actT0 (timer at entry to the current state, for gargoyle swoop progress).
+export function enemyPose(e, t, out) {
+  const dt = e.lastT === undefined ? 0 : Math.max(0, t - e.lastT);
+  e.lastT = t;
+  if (e.state !== e.actState) { e.actState = e.state; e.actT0 = e.t; }
+  if (e.alive !== false && e.state === "move") e.walkPh = (e.walkPh || 0) + dt * (SPEED[e.kind] || 0) * STRIDE;
+  let a = A.none, p = 0;
+  const s = e.state;
+  if (e.dieT > 0) { a = A.die; p = 1 - e.dieT / DIE; }
+  else if (e.kind === "knight") {
+    if (s === "windup") { a = A.windup; p = 1 - e.t / ENEMIES.knight.windup; }
+    else if (s === "recover") {
+      const r = KREC - STRIKE;
+      if (e.t > r) { a = A.strike; p = 1 - (e.t - r) / STRIKE; } else { a = A.recover; p = 1 - e.t / r; }
+    }
+  } else if (e.kind === "gargoyle") {
+    if (s === "swoop") { a = A.swoop; p = 1 - e.t / (e.actT0 || 1); }
+    else if (s === "recover") { a = A.recover; p = 1 - e.t / 0.8; }
+  } else if (e.kind === "archer") {
+    const rec = ENEMIES.archer.fireCd - SHOT_REC;
+    if (e.cd >= 0 && e.cd <= DRAW) { a = A.draw; p = 1 - e.cd / DRAW; }
+    else if (e.cd > rec) { a = A.recover; p = 1 - (e.cd - rec) / SHOT_REC; }
+  } else if (e.kind === BOSS.id) {
+    if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
+    else if (s === "slam") { a = A.slam; p = 1 - e.t / 0.8; }
+    else if (s === "sweep") { a = A.sweep; p = 1 - e.t / 0.6; }
+    else if (s === "recover") { a = A.recover; p = 1 - e.t / (e.next === "sweep" ? 0.6 : 0.7); } // next=sweep means a slam just ended
+  }
+  out[0] = e.walkPh || 0; out[1] = a; out[2] = clamp01(p); out[3] = e.flashT > 0 ? 1 : 0;
+  return out;
+}

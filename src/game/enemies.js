@@ -33,7 +33,7 @@ export function createEnemies(scene, quality = "low") {
         radius: RADIUS[kind], flying: kind === "gargoyle", blobR: obj.userData.blobR, s0: obj.scale.x,
         state: "move", t: 0, cd: 0.5 + Math.random() * 1.5, flashT: 0, dieT: 0,
         burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false,
-        dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false,
+        dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0,
       };
       e.mat0 = e.mesh.material;
       obj.position.set(x, 0, z);
@@ -51,7 +51,7 @@ export function createEnemies(scene, quality = "low") {
       self.onSound?.("hit");
       if (burn) { e.burnT = 3; fx?.burn(e); }
       if (e.kind === BOSS.id && !e.summoned && e.hp > 0 && e.hp <= e.maxHp * BOSS.summonAt) {
-        e.summoned = true;
+        e.summoned = true; e.staggerT = 0.6;
         for (let i = 0; i < BOSS.summon; i++) self.spawn("knight", e.x + (i ? 1.8 : -1.8), e.z + 0.5);
       }
       if (e.hp > 0) return;
@@ -70,6 +70,7 @@ export function createEnemies(scene, quality = "low") {
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
         if (!e.alive) continue;
+        if (e.staggerT > 0) e.staggerT -= dt;
         if (e.burnT > 0) {
           e.burnT -= dt;
           e.burnAcc += 5 * dt;
