@@ -59,7 +59,8 @@ export function buildRoom(room, world, rng) {
     props.add(stone, place(alongX ? Box(2.6, 0.4, T + 0.1) : Box(T + 0.1, 0.4, 2.6), ...at(0, BODY - 0.2)));
     floor.add(mat(P.floor), place(new THREE.PlaneGeometry(alongX ? 2.3 : T + 0.6, alongX ? T + 0.6 : 2.3), ...at(0, 0.01), -Math.PI / 2));
     const [x, , z] = at(0, 0);
-    doors.push({ dir, x, z, mesh, open() { mesh.visible = false; }, close() { mesh.visible = true; } });
+    const d = { dir, x, z, mesh, isOpen: false, open() { mesh.visible = false; d.isOpen = true; }, close() { mesh.visible = true; d.isOpen = false; } };
+    doors.push(d);
   }
 
   if (TOWERS.has(room.type))

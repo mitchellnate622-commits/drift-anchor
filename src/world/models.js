@@ -40,14 +40,21 @@ export function glowSprite(color, size) {
   return s;
 }
 
-let blobGeom, blobMat;
-function makeBlob(radius) {
-  blobGeom ??= new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
-  blobMat ??= new THREE.MeshBasicMaterial({ map: radialTexture("0,0,0"), transparent: true, depthWrite: false, opacity: 0.55 });
-  const m = new THREE.Mesh(blobGeom, blobMat);
-  m.scale.setScalar(radius);
-  m.position.y = 0.02;
-  return m;
+const m4 = new THREE.Matrix4();
+// All actor blob shadows in one instanced draw: begin(), add(x, z, radius) per actor, end().
+export function createBlobs(cap) {
+  const geom = new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({ map: radialTexture("0,0,0"), transparent: true, depthWrite: false, opacity: 0.55 });
+  const mesh = new THREE.InstancedMesh(geom, mat, cap);
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  let n = 0;
+  return {
+    mesh,
+    begin() { n = 0; },
+    add(x, z, r) { if (n < cap) mesh.setMatrixAt(n++, m4.makeScale(r, 1, r).setPosition(x, 0.02, z)); },
+    end() { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; },
+  };
 }
 
 const CYAN = "#5ff4ff";
@@ -106,7 +113,7 @@ export function makeHero() {
   hand.visible = false;
   hero.add(hand);
 
-  hero.userData = { body, hand, blob: makeBlob(0.45) }; // the caller puts the blob in the world scene
+  hero.userData = { body, hand, blobR: 0.45 };
   return hero;
 }
 
@@ -218,7 +225,7 @@ const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, hollow_regent: 0.75 };
 
 const templates = new Map();
 let actorMat;
-// One vertex-colored mesh per kind (3 draw calls with outline and blob), so crowds fit the budget.
+// One vertex-colored mesh per kind (2 draw calls with outline; blobs are instanced), so crowds fit the budget.
 // The boss keeps its embers as a second, emissive mesh; small enemies merge glow parts as bright colors.
 // Copies share geometry and materials with one template per kind.
 export function makeEnemy(kind) {
@@ -237,11 +244,11 @@ export function makeEnemy(kind) {
     mesh.add(outlineFor(mesh, OUTLINE));
     g.add(mesh);
     if (glow.length) g.add(new THREE.Mesh(mergeGeometries(glow), toonMaterial({ color: glowColor.glow, emissive: glowColor.emissive })));
-    g.add(makeBlob(BLOB[kind]));
     g.scale.setScalar(SCALE[kind] ?? 1);
     templates.set(kind, g);
   }
   const e = templates.get(kind).clone();
   e.userData.kind = kind;
+  e.userData.blobR = BLOB[kind] * (SCALE[kind] ?? 1);
   return e;
 }

@@ -53,6 +53,70 @@ const scenarios = {
     console.log("cycleRooms", JSON.stringify(mem));
     assert(mem.last - mem.first <= 2, `geometries grew from ${mem.first} to ${mem.last} over 20 rooms`);
   },
+  combat: async (page, h) => {
+    await h.waitReady();
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.spawn("knight", 3); g.spawn("gargoyle", 2); g.spawn("archer", 2);
+      // Top-down (auto-aim), turned toward the enemies' centroid so "stick up" points at them.
+      const es = g.enemies(), me = g.hero();
+      const cx = es.reduce((s, e) => s + e.x, 0) / es.length, cz = es.reduce((s, e) => s + e.z, 0) / es.length;
+      g.camera.preset("top");
+      g.camera.yaw = Math.atan2(-(cx - me.x), -(cz - me.z));
+    });
+    const atk = await page.evaluate(() => window.__game.buttons().find((b) => b.id === "attack"));
+    await page.evaluate(([ax, ay]) => {
+      const g = window.__game;
+      g.simulateTouch("start", 1, 150, 300);
+      g.simulateTouch("move", 1, 150, 270); // half stick: walk in, not through them
+      g.simulateTouch("start", 2, ax, ay);
+    }, [atk.x, atk.y]);
+    let max = 0;
+    for (let i = 0; i < 16; i++) {
+      await page.waitForTimeout(500);
+      const i2 = await h.info();
+      max = Math.max(max, i2.calls);
+      if (i === 3 || i === 5) await h.shot(`combat-${i}`);
+    }
+    await page.evaluate(() => { window.__game.simulateTouch("end", 1); window.__game.simulateTouch("end", 2); });
+    const r = await page.evaluate(() => ({ kills: window.__game.kills(), hero: window.__game.hero(), left: window.__game.enemies().length }));
+    console.log("combat", JSON.stringify(r), "max calls", max);
+    assert(r.kills > 0, `kills ${r.kills} > 0`);
+    assert(max <= 150, `calls ${max} <= 150`);
+  },
+  storm: async (page, h) => {
+    await h.waitReady();
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.giveItem("chain", 20); g.giveItem("ember", 20); g.godMode(true); g.spawn("archer", 30);
+      g.camera.preset("top");
+      const b = g.buttons().find((q) => q.id === "attack");
+      g.simulateTouch("start", 1, 150, 300);
+      g.simulateTouch("start", 2, b.x, b.y);
+    });
+    let maxP = 0, maxCalls = 0, maxFx = 0, maxNum = 0;
+    for (let i = 0; i < 20; i++) {
+      // Steer the stick at the nearest archer (camera-relative), so hits and item procs keep flowing.
+      await page.evaluate(() => {
+        const g = window.__game, me = g.hero(), yaw = g.camera.yaw;
+        const near = g.enemies().sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0];
+        if (!near) return;
+        const dx = near.x - me.x, dz = near.z - me.z, l = Math.hypot(dx, dz) || 1, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+        g.simulateTouch("move", 1, 150 + ((dx * -fz + dz * fx) / l) * 60, 300 - ((dx * fx + dz * fz) / l) * 60);
+      });
+      await page.waitForTimeout(250);
+      const s = await page.evaluate(() => ({ p: window.__game.projectilesActive(), fx: window.__game.fxActive(), i: window.__game.info() }));
+      maxP = Math.max(maxP, s.p); maxCalls = Math.max(maxCalls, s.i.calls);
+      maxFx = Math.max(maxFx, s.fx.effects); maxNum = Math.max(maxNum, s.fx.numbers);
+      if (i === 6) await h.shot("storm");
+    }
+    await page.evaluate(() => window.__game.simulateTouch("cancel"));
+    const kills = await page.evaluate(() => window.__game.kills());
+    console.log("storm", JSON.stringify({ maxP, maxCalls, maxFx, maxNum, kills }));
+    assert(maxP <= 60, `projectiles ${maxP} <= 60 (low cap)`);
+    assert(maxFx <= 40 && maxNum <= 20, `effects ${maxFx} <= 40, numbers ${maxNum} <= 20`);
+    assert(maxCalls <= 150, `calls ${maxCalls} <= 150`);
+  },
 };
 
 const name = process.argv[2] ?? "smoke";
