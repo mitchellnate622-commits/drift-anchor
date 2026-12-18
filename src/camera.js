@@ -9,6 +9,7 @@ function setFade(wall, on) {
   const m = wall.material;
   m.opacity = on ? 0.25 : 1; // walls are built transparent, so this needs no shader recompile
   m.depthWrite = !on; // a faded wall must not hide the hero through the depth texture
+  wall.renderOrder = on ? 0 : -1; // opaque-looking walls draw before glows in the transparent list
   for (const c of wall.children) c.visible = !on; // the outline
 }
 

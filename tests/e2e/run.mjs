@@ -38,6 +38,20 @@ const scenarios = {
       }
       await h.shot(`view-${view}`);
     }
+    // Crowd budget: 30 more archers must still fit 150 draw calls (third person, then top-down sees the whole room).
+    await page.evaluate(() => window.__game.spawnTest("archer", 30));
+    for (const view of ["third", "top"]) {
+      await page.evaluate((v) => window.__game.camera.preset(v), view);
+      await page.waitForTimeout(2500);
+      const i = await h.info();
+      console.log(`crowd ${view}`, JSON.stringify(i));
+      assert(i.calls <= 150, `crowd ${view}: calls ${i.calls} <= 150`);
+      await h.shot(`view-crowd-${view}`);
+    }
+    // Room swaps must not leak GPU geometries.
+    const mem = await page.evaluate(() => window.__game.cycleRooms(20));
+    console.log("cycleRooms", JSON.stringify(mem));
+    assert(mem.last - mem.first <= 2, `geometries grew from ${mem.first} to ${mem.last} over 20 rooms`);
   },
 };
 

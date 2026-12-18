@@ -51,8 +51,8 @@ r.three.setAnimationLoop((t) => {
   const dt = clampDt((t - last) / 1000);
   last = t;
   // Polled, not only on "resize": iOS reports the new size late after a rotation.
-  if (canvas.clientWidth !== w || canvas.clientHeight !== h) {
-    w = canvas.clientWidth;
+  if ((canvas.clientWidth !== w || canvas.clientHeight !== h) && canvas.clientWidth && canvas.clientHeight) {
+    w = canvas.clientWidth; // a hidden 0-size canvas keeps the last good size
     h = canvas.clientHeight;
     r.resize();
     camera.aspect = w / h;
@@ -83,6 +83,29 @@ function testHooks() {
     camera: cam,
     fadedWalls: () => cam.faded.size,
     placeHero(x, z) { hero.position.set(x, 0, z); },
+    // Builds, draws once and disposes n rooms; returns GPU geometry counts after the first and the last.
+    cycleRooms(n) {
+      const types = ["start", "combat", "treasure", "shrine", "boss"];
+      let first;
+      for (let i = 0; i < n; i++) {
+        const doors = Object.fromEntries(["n", "s", "e", "w"].filter((d, j) => ((i + 1) >> j) & 1).map((d) => [d, 0]));
+        const rm = buildRoom({ id: 100 + i, gx: 0, gy: 0, type: types[i % types.length], doors }, def, createRng(i));
+        world.add(rm.group);
+        r.render(world, heroScene, camera, def.style);
+        rm.dispose();
+        if (i === 0) first = r.three.info.memory.geometries;
+      }
+      return { first, last: r.three.info.memory.geometries };
+    },
+    spawnTest(kind, n) {
+      const pts = room.spawnPoints;
+      for (let i = 0; i < n; i++) {
+        const e = makeEnemy(kind), p = pts[i % pts.length], o = Math.floor(i / pts.length) * 0.5;
+        e.position.set(p.x + o, 0, p.z + o);
+        e.lookAt(hero.position);
+        world.add(e);
+      }
+    },
     modelTris: () => Object.fromEntries([["hero", tris(hero.userData.body)], ...enemies.map((e) => [e.userData.kind, tris(e)])]),
   };
 }

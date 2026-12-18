@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import { toonMaterial, heroMaterial, withHeroDepth } from "../render/toon.js";
+import { toonMaterial, outlineFor, heroMaterial, withHeroDepth } from "../render/toon.js";
 import { STYLES } from "../render/styles.js";
-import { kit, place } from "./merge.js";
+import { mergeGeometries, place } from "./merge.js";
 
 // Every model faces +z (Object3D.lookAt points +z at the target) and stands on y = 0.
 const { Box, Cyl, Cone, Ico, Sphere, Torus } = {
@@ -124,7 +124,8 @@ export function poseHero(hero, camera, firstPerson) {
 }
 
 const OUTLINE = { color: STYLES.medieval.outline, thickness: 0.025 };
-const mat = (color, emissive) => toonMaterial({ color, emissive });
+// Builders name a color per part; a glowing part is { glow, emissive }.
+const mat = (color, emissive) => (emissive ? { glow: color, emissive } : color);
 
 const BUILDERS = {
   knight(k) {
@@ -216,12 +217,26 @@ const SCALE = { hollow_regent: 1.65 };
 const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, hollow_regent: 0.75 };
 
 const templates = new Map();
+let actorMat;
+// One vertex-colored mesh per kind (3 draw calls with outline and blob), so crowds fit the budget.
+// The boss keeps its embers as a second, emissive mesh; small enemies merge glow parts as bright colors.
 // Copies share geometry and materials with one template per kind.
 export function makeEnemy(kind) {
   if (!templates.has(kind)) {
-    const k = kit();
-    BUILDERS[kind](k);
-    const g = k.build(new THREE.Group(), { outline: OUTLINE });
+    const gs = [], cs = [], glow = [];
+    let glowColor;
+    BUILDERS[kind]({
+      add(c, geom) {
+        if (c.glow && kind === "hollow_regent") { glow.push(geom); glowColor = c; }
+        else { gs.push(geom); cs.push(new THREE.Color(c.glow ?? c)); }
+      },
+    });
+    actorMat ??= Object.assign(toonMaterial({ color: "#ffffff" }).clone(), { vertexColors: true });
+    const g = new THREE.Group();
+    const mesh = new THREE.Mesh(mergeGeometries(gs, cs), actorMat);
+    mesh.add(outlineFor(mesh, OUTLINE));
+    g.add(mesh);
+    if (glow.length) g.add(new THREE.Mesh(mergeGeometries(glow), toonMaterial({ color: glowColor.glow, emissive: glowColor.emissive })));
     g.add(makeBlob(BLOB[kind]));
     g.scale.setScalar(SCALE[kind] ?? 1);
     templates.set(kind, g);

@@ -18,7 +18,7 @@ export function buildRoom(room, world, rng) {
   const ink = STYLES[world.style].outline;
   const mat = (color, emissive) => toonMaterial({ color, emissive });
   const group = new THREE.Group();
-  const walls = [], doors = [], solids = [];
+  const walls = [], doors = [], solids = [], lights = [];
   const props = kit(), bare = kit(), floor = kit();
   const solid = (x, z, hw, hd, wall = false) => solids.push({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, wall });
 
@@ -100,6 +100,8 @@ export function buildRoom(room, world, rng) {
     const mesh = new THREE.Mesh(mergeGeometries(d.gs, d.cs), m);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.add(outlineFor(mesh, { color: ink, thickness: 0.04 }));
+    // Walls sit in the transparent list; -1 draws them before additive glows so they never cover one.
+    mesh.renderOrder = mesh.children[0].renderOrder = -1;
     group.add(mesh);
     walls.push(mesh);
   }
@@ -116,6 +118,7 @@ export function buildRoom(room, world, rng) {
     const light = new THREE.PointLight(P.fire, 4, 7, 2);
     light.position.set(x, 1.9, z);
     group.add(glow, light);
+    lights.push(light);
     solid(x, z, 0.45, 0.45);
   }
 
@@ -154,5 +157,16 @@ export function buildRoom(room, world, rng) {
   for (let x = -7; x <= 7; x++) for (let z = -4; z <= 4; z++)
     if (Math.hypot(x, z) >= 4 && !solids.some((b) => gapTo(b, x, z) < (b.wall ? 2 : 1.2))) spawnPoints.push({ x, z });
 
-  return { group, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids };
+  // Frees only what this room created. Shared toon/outline materials, the shared sprite geometry
+  // and the glow texture stay cached for the next room.
+  const dispose = () => {
+    group.removeFromParent();
+    group.traverse((o) => {
+      if (o.isMesh) o.geometry.dispose(); // outlines share their wall's geometry; a second dispose is a no-op
+      if (o.isSprite) o.material.dispose();
+    });
+    for (const w of walls) w.material.dispose();
+    for (const l of lights) group.remove(l);
+  };
+  return { group, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids, dispose };
 }
