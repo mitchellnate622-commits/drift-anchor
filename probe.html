@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drift Anchor probe</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="claude:search" content="Drift Anchor probe: capability check for a phone 3D game">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js"}}</script>
+<style>
+body{margin:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:#111;color:#eee;font:14px/1.4 monospace}
+#rows div{padding:2px 8px;border-bottom:1px solid #333}
+.ok b{color:#4f4}.bad b{color:#f55}
+button{font:inherit;padding:8px 12px;margin:8px}
+canvas{position:fixed;right:8px;bottom:8px;width:160px;height:120px}
+</style>
+</head>
+<body>
+<div id="rows"></div>
+<button id="beep">Tap to test sound</button>
+<script type="module">
+const rows = document.getElementById("rows");
+function row(name, ok, detail = "") {
+  const d = document.createElement("div");
+  d.className = ok ? "ok" : "bad";
+  d.innerHTML = `<b>${ok ? "✓" : "✗"}</b> ${name}: <span></span>`;
+  d.lastChild.textContent = detail;
+  rows.appendChild(d);
+}
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+
+row("display", true, `dpr ${devicePixelRatio}, ${innerWidth}x${innerHeight}, ${navigator.userAgent}`);
+
+try {
+  localStorage.setItem("probe", "1");
+  row("localStorage", localStorage.getItem("probe") === "1");
+} catch (e) { row("localStorage", false, String(e)); }
+
+document.getElementById("beep").onclick = () => {
+  try {
+    const c = new (window.AudioContext || window.webkitAudioContext)();
+    const o = c.createOscillator(); o.connect(c.destination); o.start(); o.stop(c.currentTime + 0.2);
+    row("audio", true, "beep played (did you hear it?)");
+  } catch (e) { row("audio", false, String(e)); }
+};
+
+try {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  row("WebGL2", !!gl, gl ? `MAX_TEXTURE_SIZE ${gl.getParameter(gl.MAX_TEXTURE_SIZE)}` : "no context");
+} catch (e) { row("WebGL2", false, String(e)); }
+
+// Claude artifact capabilities: absent locally, so show "unavailable".
+(async () => {
+  try {
+    const user = await withTimeout(Promise.resolve(window.claude?.use?.("user")), 10000);
+    const id = user && await user.id();
+    if (!id) return row("user", false, "unavailable");
+    row("user", true, String(id));
+    const db = await withTimeout(Promise.resolve(window.claude?.use?.("db")), 10000);
+    if (!db) return row("db", false, "unavailable");
+    const t0 = performance.now(), path = `data/users/${id}/probe`, v = { t: Date.now() };
+    await db.set(path, v);
+    const back = await db.get(path);
+    row("db", back?.t === v.t, `${Math.round(performance.now() - t0)} ms`);
+  } catch (e) { row("db", false, "unavailable: " + e); }
+})();
+
+try {
+  const THREE = await import("three");
+  const r = new THREE.WebGLRenderer({ antialias: false });
+  r.setSize(160, 120); r.shadowMap.enabled = true;
+  document.body.appendChild(r.domElement);
+  const s = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 4 / 3, 0.1, 50);
+  cam.position.set(2.5, 2.5, 4); cam.lookAt(0, 0.5, 0);
+  s.add(new THREE.AmbientLight(0x404060));
+  const l = new THREE.DirectionalLight(0xffffff, 2); l.position.set(3, 5, 2); l.castShadow = true; s.add(l);
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x66aaff }));
+  cube.position.y = 0.5; cube.castShadow = true; s.add(cube);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.MeshStandardMaterial({ color: 0x888888 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+  let frames = 0, t0 = performance.now(), done = false;
+  r.setAnimationLoop(() => {
+    cube.rotation.y += 0.02; r.render(s, cam);
+    if (!done && ++frames && performance.now() - t0 >= 3000) {
+      done = true; row("Three.js", true, `${(frames * 1000 / (performance.now() - t0)).toFixed(1)} fps avg over 3 s`);
+    }
+  });
+} catch (e) { row("Three.js", false, String(e)); }
+</script>
+</body>
+</html>
