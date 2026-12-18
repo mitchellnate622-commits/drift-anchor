@@ -653,6 +653,9 @@ const scenarios = {
     await page.click(".menu-btn");
     await page.waitForSelector("#menu .dialog");
     assert(await page.evaluate(() => window.__game.paused()), "the menu pauses the run");
+    const pose = () => page.evaluate(() => { const { t, p, phase, action } = window.__game.hero.anim; return { t, p, phase, action }; });
+    const s0 = await pose();
+    assert(s0.action === "swing", `paused mid-swing (${s0.action})`);
     await page.waitForTimeout(300); // the one paused frame is drawn
     const rect = await page.evaluate(() => window.__game.heroScreenRect());
     assert(rect.w > 5 && rect.h > 5, `hero box ${JSON.stringify(rect)} is on screen`);
@@ -660,6 +663,7 @@ const scenarios = {
     const a = await page.screenshot({ clip });
     await page.waitForTimeout(500);
     const b = await page.screenshot({ clip });
+    assert(JSON.stringify(await pose()) === JSON.stringify(s0), "the pose clock (t, p, phase) is frozen while paused");
     assert(a.equals(b), "the paused hero's box is pixel-identical 0.5 s apart");
     await sample();
     // Screen shake: off in the menu, saved, still off after a reload.
