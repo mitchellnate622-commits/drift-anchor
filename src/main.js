@@ -155,6 +155,8 @@ function testHooks() {
     },
     killAll() { for (const e of [...enemies.list()]) enemies.damage(e, e.hp); },
     godMode(on = true) { hero.god = on; },
+    // What a room change does: drop enemies, projectiles and effects.
+    clearAll() { enemies.clear(); projectiles.clear(); fx.clear(); },
     // simulateTouch(phase, id, x, y): phase "start" | "move" | "end" | "cancel"; x, y in CSS px from the
     // canvas's top-left. Drives the same touch router as real fingers. buttons() gives the button circles.
     simulateTouch(phase, id, x, y) {

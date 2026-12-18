@@ -1,7 +1,7 @@
 import { makeHero } from "../world/models.js";
 import { HERO, RIFT_BLADE, hitDamage, takeDamage, inSwing } from "../core/combat.js";
 import { pickTarget, isTopDown } from "../core/aim.js";
-import { collide } from "../core/collide.js";
+import { collide, moveCollide } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
 
 const R = 0.4, HURT = 0.15, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
@@ -28,7 +28,21 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       self.stats = s;
       charges = Math.min(charges, s.dashCharges);
     },
-    place(x, z) { self.x = x; self.z = z; obj.position.set(x, 0, z); },
+    // Moves the hero (door transitions) without touching hp or cooldowns.
+    place(x, z, facing = self.facing) {
+      self.x = x; self.z = z; self.facing = facing;
+      obj.position.set(x, 0, z);
+      obj.rotation.y = facing;
+    },
+    // A fresh hero for a new run: full hp and dash charges, no swing, cooldowns or i-frames.
+    reset({ x = 0, z = 0, facing = Math.PI } = {}) {
+      self.hp = self.stats.maxHp;
+      self.dead = false;
+      charges = self.stats.dashCharges;
+      swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
+      skillCd = dashT = iT = hurtT = 0;
+      self.place(x, z, facing);
+    },
     heal(n) { if (!self.dead) self.hp = Math.min(self.stats.maxHp, self.hp + n); },
     onKill() { self.heal(self.stats.healOnKill); },
     // Enemies call this. I-frames (dash) and god mode ignore it.
@@ -67,8 +81,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       }
       if (dashT > 0) {
         const step = (HERO.dashDist / HERO.dashTime) * Math.min(dt, dashT); // exactly dashDist in total
-        self.x += dashDx * step;
-        self.z += dashDz * step;
+        moveCollide(self, dashDx * step, dashDz * step, R, room.solids, room.doors);
         dashT -= dt;
         if (dashT <= 0 && s.dashTrail) fx.fireStrip(dashX0, dashZ0, self.x, self.z);
       } else if (moving) {
@@ -92,7 +105,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
           if (i < 0) self.facing = Math.atan2(aim.x, aim.z);
         } else {
           i = pickTarget(self, fwd, list, false);
-          if (i < 0) self.facing = Math.atan2(fwd.x, fwd.z);
+          if (i < 0) {
+            // No assist target: swing where the stick points (else the camera's forward), then let
+            // melee magnetism snap to the nearest enemy within 1.5x range and +-60 degrees of that.
+            self.facing = moving ? Math.atan2(vx, vz) : Math.atan2(fwd.x, fwd.z);
+            i = magnet(list, range * 1.5);
+          }
         }
         if (i >= 0) self.facing = Math.atan2(list[i].x - self.x, list[i].z - self.z);
         swingDur = swingT = RIFT_BLADE.swing / s.attackSpeedMul;
@@ -128,6 +146,21 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     },
   };
 
+  const COS60 = 0.5;
+  function magnet(list, reach) {
+    const fx = Math.sin(self.facing), fz = Math.cos(self.facing);
+    let best = -1, bestD = Infinity;
+    for (let j = 0; j < list.length; j++) {
+      const e = list[j];
+      if (!e.alive) continue;
+      const dx = e.x - self.x, dz = e.z - self.z, d = Math.hypot(dx, dz);
+      if (d > reach + e.radius || d >= bestD) continue;
+      if (d > 1e-6 && (dx * fx + dz * fz) / d < COS60) continue;
+      best = j; bestD = d;
+    }
+    return best;
+  }
+
   // One hit with item procs: burn from hitDamage, and an arc of 6 to up to arcTargets foes within 5 m.
   function strike(e, base, enemies, fx) {
     const r = hitDamage(base, self.stats, rng);
@@ -143,6 +176,5 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     }
   }
   self.place(0, 0);
-  obj.rotation.y = self.facing;
   return self;
 }

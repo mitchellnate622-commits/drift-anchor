@@ -157,6 +157,19 @@ export function createFx(scene, caps) {
     get numbersActive() { return numPool.active; },
     resize(bufferHeight) { pointScale.value = bufferHeight / 2; },
     hitSpark(x, z) { add(SPARK, 0.3, x, z); },
+    // Drops every live effect and number (call on room change, with enemies.clear()).
+    clear() {
+      for (const f of live) {
+        if (f.kind === BURN && f.e) f.e.burnFx = null;
+        f.e = null;
+        pool.release(f);
+      }
+      for (const d of nums) numPool.release(d);
+      live.length = nums.length = 0;
+      for (const m of slashes) m.visible = false;
+      rings.count = 0;
+      flush(pGeom, 0); flush(lGeom, 0); flush(dGeom, 0);
+    },
     damageNumber(x, z, n) {
       const d = numPool.acquire();
       if (!d) return;

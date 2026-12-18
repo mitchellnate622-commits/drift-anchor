@@ -30,3 +30,14 @@ export function collide(o, r, solids, doors, wallsOnly = false) {
   o.x = Math.max(-W + r, Math.min(W - r, o.x));
   o.z = Math.max(-D + r, Math.min(D - r, o.z));
 }
+
+// Moves by (dx, dz) in sub-steps of at most 0.3 m, colliding after each, so fast moves (a dash is
+// ~1.1 m per 50 ms frame) cannot tunnel through thin props.
+export function moveCollide(o, dx, dz, r, solids, doors, wallsOnly = false) {
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.3));
+  for (let i = 0; i < n; i++) {
+    o.x += dx / n;
+    o.z += dz / n;
+    collide(o, r, solids, doors, wallsOnly);
+  }
+}
