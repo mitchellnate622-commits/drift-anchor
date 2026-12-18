@@ -8,7 +8,7 @@ import * as ui from "../ui.js";
 
 const OUT = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
 const OPP = { n: "s", s: "n", e: "w", w: "e" };
-const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6;
+const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 
 // One floor of one world. Owns the current room; hero, enemies, projectiles and fx are shared systems.
 // state: "fight" | "clear" | "choose" (a dialog is open, the simulation pauses) | "boss" | "victory" | "dead".
@@ -21,7 +21,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
     for (const n of Object.values(rooms[id].doors)) if (!depth.has(n)) depth.set(n, depth.get(id) + 1);
   const visited = new Set(), cleared = new Set(), listeners = {};
   const emit = (ev, data) => { for (const fn of listeners[ev] ?? []) fn(data); };
-  let room = null, cur = null, disposed = false;
+  let room = null, stale = null, cur = null, disposed = false;
 
   const self = {
     state: "clear", items: {}, echoes: {}, motesEarned: 0, kills: 0, rooms, visited,
@@ -60,6 +60,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
       ui.closeDialog();
       enemies.clear(); projectiles.clear(); fx.clear();
       room.dispose();
+      stale?.dispose();
       enemies.onKill = enemies.onBossDead = null;
     },
   };
@@ -118,13 +119,20 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
       if (!d.isOpen || Math.hypot(hero.x - d.x, hero.z - d.z) > REACH) continue;
       const [ox, oz] = OUT[d.dir];
       const edge = ox ? Math.abs(hero.x) >= W - R - 0.01 : Math.abs(hero.z) >= D - R - 0.01;
+      // A box, not a circle: the hero fits anywhere across the 2.4 m gap, up to GAP_HALF - R off its centre.
+      const along = ox ? Math.abs(hero.z - d.z) : Math.abs(hero.x - d.x), depth = ox ? Math.abs(hero.x - d.x) : Math.abs(hero.z - d.z);
+      if (along > GAP_HALF - R + 0.05 || depth > REACH) continue;
       if (vx * ox + vz * oz > 0.3 || edge) return self.enterDoor(d.dir);
     }
   }
 
   function enter(id, fromDir) {
     enemies.clear(); projectiles.clear(); fx.clear();
-    room?.dispose(); // never two rooms in the scene
+    // Never two rooms in the scene, but the last one lives on one more change: its materials keep the shared
+    // shader programs referenced, so three.js does not delete and relink them on every door.
+    room?.group.removeFromParent();
+    stale?.dispose();
+    stale = room;
     cur = rooms[id];
     room = buildRoom(cur, def, createRng(seed + id * 7919)); // per-room seed: a revisit rebuilds the same layout
     scene.add(room.group);

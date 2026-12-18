@@ -278,6 +278,60 @@ const scenarios = {
     assert(r.db.unlocks.includes("vitality") && r.db.rev === 6, "the purchase reached the db");
     assert((await page.textContent(vitalityRow)) === "Owned", "vitality shows Owned");
   },
+  // Seed 7's start room: from 0.75 m off a door's centre (inside the 2.4 m gap, outside the old 0.9 m circle),
+  // pushing the stick outward walks through within 2 s. Then door swaps after warm-up link no shader programs.
+  "door-walk": async (page, h) => {
+    await page.addInitScript(() => {
+      window.__gl = { link: 0, del: 0 };
+      const P = WebGL2RenderingContext.prototype, link = P.linkProgram, del = P.deleteProgram;
+      P.linkProgram = function (p) { window.__gl.link++; return link.call(this, p); };
+      P.deleteProgram = function (p) { window.__gl.del++; return del.call(this, p); };
+    });
+    await page.reload();
+    await h.waitReady();
+    const OUT = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+    const { dir, from } = await page.evaluate(() => {
+      const rs = window.__game.run.rooms(), ds = Object.keys(rs[0].doors);
+      return { dir: ds.includes("n") ? "n" : ds[0], from: window.__game.run.roomId() };
+    });
+    const [ox, oz] = OUT[dir];
+    // 1 m inside the wall line, 0.75 m along the wall from the door's centre.
+    const x = ox ? ox * 8 : 0.75, z = oz ? oz * 5 : 0.75;
+    await page.evaluate(([x, z, ox, oz]) => {
+      const g = window.__game, yaw = g.camera.yaw, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+      g.placeHero(x, z);
+      g.simulateTouch("start", 1, 150, 300);
+      g.simulateTouch("move", 1, 150 + (ox * -fz + oz * fx) * 60, 300 - (ox * fx + oz * fz) * 60);
+    }, [x, z, ox, oz]);
+    let to = from, last;
+    for (let t = 0; t < 2000 && to === from; t += 100) {
+      await page.waitForTimeout(100);
+      ({ to, last } = await page.evaluate(() => ({ to: window.__game.run.roomId(), last: window.__game.hero() })));
+    }
+    await page.evaluate(() => window.__game.simulateTouch("end", 1));
+    console.log("door-walk", JSON.stringify({ dir, from, to, start: { x, z } }));
+    assert(to !== from, `walking out through door ${dir} from 0.75 m off centre changed the room (still ${to}, hero ${JSON.stringify(last)})`);
+
+    // Back and forth through the same door: once warm, a room change must not delete or relink programs.
+    const back = { n: "s", s: "n", e: "w", w: "e" }[dir];
+    await page.evaluate(() => { window.__game.godMode(true); window.__game.killAll(); });
+    const swap = async (n) => {
+      for (let i = 0; i < n; i++) {
+        await page.waitForFunction(() => window.__game.run.state() !== "fight", null, { timeout: 5000 });
+        if (await page.evaluate(() => window.__game.run.state()) === "choose") await page.click("#overlay .card >> nth=-1");
+        await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+        assert(await page.evaluate((d) => window.__game.run.enterDoor(d), i % 2 ? dir : back), "door swap");
+        await page.waitForTimeout(150);
+        await page.evaluate(() => window.__game.killAll());
+      }
+    };
+    await swap(2); // warm-up: both rooms built and drawn
+    const before = await page.evaluate(() => ({ ...window.__gl }));
+    await swap(4);
+    const after = await page.evaluate(() => ({ ...window.__gl }));
+    console.log("programs", JSON.stringify({ before, after }));
+    assert(after.link === before.link && after.del === before.del, `door swaps linked ${after.link - before.link} and deleted ${after.del - before.del} programs`);
+  },
   floor: async (page, h) => {
     await h.waitReady();
     await walkFloor(page, h);
@@ -389,7 +443,7 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${name === "floor" || name === "full" ? "&seed=7" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk"].includes(name) ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }
