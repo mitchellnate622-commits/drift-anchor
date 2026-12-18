@@ -33,7 +33,7 @@ export function migrate(raw) {
   return out;
 }
 
-export function createStore({ getDb, getUserId, local, timeoutMs = 4000 }) {
+export function createStore({ getDb, getUserId, local, timeoutMs = 4000, onRemoteNewer = () => {} }) {
   let warned = false;
   const warn = (e) => { if (!warned) { warned = true; console.warn("drift-anchor: db save failed", e); } };
 
@@ -68,6 +68,7 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000 }) {
 
   // A db write must never replace a cloud profile we have not successfully read.
   let dbReadOk = false;
+  let remoteRuns = -1; // runs of the newest db save we have read or written
 
   // Returns { ok: true, save: Save|null } or { ok: false }.
   async function readDb(ref) {
@@ -81,7 +82,7 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000 }) {
     const l = readLocal();
     const ref = await docRef();
     const r = ref ? await readDb(ref) : { ok: false };
-    if (r.ok) dbReadOk = true;
+    if (r.ok) { dbReadOk = true; remoteRuns = r.save ? r.save.runs : -1; }
     const d = r.save;
     if (d && (!l || d.runs >= l.runs)) return d;
     return l || defaultSave();
@@ -97,14 +98,16 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000 }) {
         try {
           const ref = await docRef();
           if (!ref) throw new Error("db unavailable");
-          let write = true;
           if (!dbReadOk) {
             const r = await readDb(ref);
             if (!r.ok) throw new Error("db read failed");
             dbReadOk = true;
-            if (r.save && r.save.runs >= s.runs) write = false; // db wins ties
+            remoteRuns = r.save ? r.save.runs : -1;
+            if (r.save && r.save.runs >= s.runs) { onRemoteNewer(r.save); continue; } // db wins ties
           }
-          if (write) await withTimeout(ref.set(s));
+          if (s.runs < remoteRuns) continue; // stale game state, never overwrite newer db data
+          await withTimeout(ref.set(s));
+          remoteRuns = s.runs;
         } catch (e) {
           warn(e);
           queued = queued || s; // keep the latest for the next save

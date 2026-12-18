@@ -185,3 +185,26 @@ test("save persists a copy, not the caller's object", async () => {
   s.motes = 99;
   assert.equal(JSON.parse(local.m.get("drift-anchor-save")).motes, 4);
 });
+
+test("late-found newer db is adopted, never overwritten by stale saves", async () => {
+  await quiet(async () => {
+    const f = flakyDb({ ...defaultSave(), motes: 50, runs: 5 });
+    const adopted = [];
+    const store = createStore({ getDb: async () => f.db, getUserId: async () => "u1", local: null, timeoutMs: 20, onRemoteNewer: (s) => adopted.push(s) });
+    await store.load();
+    f.up = true;
+    await store.save({ ...defaultSave(), runs: 0 });
+    await tick();
+    await store.save({ ...defaultSave(), runs: 1 });
+    await tick();
+    assert.equal(f.stored.runs, 5);
+    assert.equal(f.sets.length, 0);
+    assert.equal(adopted.length, 1);
+    assert.equal(adopted[0].runs, 5);
+    // after adopting, same-runs save with changed motes syncs
+    await store.save({ ...adopted[0], motes: 44 });
+    await tick();
+    assert.equal(f.stored.motes, 44);
+    assert.equal(f.stored.runs, 5);
+  });
+});
