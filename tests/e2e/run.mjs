@@ -623,6 +623,19 @@ const scenarios = {
     await h.shot("dash-ghosts");
     await page.evaluate(() => window.__game.release());
 
+    // Dash with Attack held: the swing owns the pose, yet the three afterimages still spread along the dash.
+    await page.evaluate(([x, y]) => { const g = window.__game; g.clearAll(); g.placeHero(0, 0); g.spawn("knight", 2); g.godMode(true); g.simulateTouch("start", 2, x, y); }, [btn.attack.x, btn.attack.y]);
+    await page.waitForTimeout(1500); // dash charges back
+    await tap("dash");
+    const spread = await page.evaluate(() => new Promise((res) => {
+      let best = 0, n = 0, over = false;
+      const f = () => { const a = window.__game.hero.anim; if (a.dashP >= 0 && a.action === "swing") over = true; best = Math.max(best, window.__game.moveFx().ghostSpread); ++n < 40 ? requestAnimationFrame(f) : res(over ? best : -1); };
+      f();
+    }));
+    await page.evaluate(() => { window.__game.simulateTouch("end", 2); window.__game.release(); });
+    assert(spread >= 0, "the swing overlapped the dash");
+    assert(spread >= 2, `afterimages spread ${spread.toFixed(2)} m >= 2 with a swing under the dash`);
+
     // The Spin slash among knights, from above.
     await page.evaluate(() => {
       const g = window.__game;

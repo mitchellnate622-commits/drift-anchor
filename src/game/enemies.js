@@ -91,7 +91,7 @@ export function createEnemies(scene, quality = "low") {
         kind, x, z, y: 0, facing: Math.PI, hp: def.hp, maxHp: def.hp, alive: true,
         radius: RADIUS[kind], flying: kind === "gargoyle", blobR: tpl.blobR, s0: tpl.scale,
         state: "move", t: 0, cd: 0.5 + Math.random() * 1.5, flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0,
-        burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, drawing: false, aimX: 0, aimZ: 0,
+        burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, aimX: 0, aimZ: 0,
         dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0,
       };
       list.push(e);
@@ -128,7 +128,7 @@ export function createEnemies(scene, quality = "low") {
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
         if (!e.alive) continue;
-        if (e.staggerT > 0) e.staggerT -= dt;
+        if (e.staggerT > 0 && e.state !== "slam" && e.state !== "sweep") e.staggerT -= dt; // a slam or sweep in progress shows over it, so it waits
         if (e.burnT > 0) {
           e.burnT -= dt;
           e.burnAcc += 5 * dt;
@@ -157,11 +157,11 @@ export function createEnemies(scene, quality = "low") {
         const e = list[i];
         enemyPose(e, simT, out);
         e.act = out[1]; e.actP = out[2]; // for the test hooks and telegraphs
-        if (e.act === ACTIONS.draw) { // the archer's aim line, to where the hero stood when the draw began
-          e.drawing = true; e.aimX = hero.x; e.aimZ = hero.z; // follows the hero until the shot
+        if (e.act === ACTIONS.draw) { // the archer's aim line, tracking the hero until the shot
+          e.aimX = hero.x; e.aimZ = hero.z;
           const dx = e.aimX - e.x, dz = e.aimZ - e.z, l = Math.hypot(dx, dz) || 1;
           fx?.bowLine(e.x + (dx / l) * 0.5, e.z + (dz / l) * 0.5, e.aimX, e.aimZ, e.actP);
-        } else e.drawing = false;
+        }
         for (let k = 0; k < 4; k++) p4[k] = out[k];
         compose(e);
         crowds[e.kind].add(m16, p4);

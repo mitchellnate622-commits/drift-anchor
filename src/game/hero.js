@@ -20,7 +20,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   let skillCd = 0, dashT = 0, dashDx = 0, dashDz = 0, iT = 0, hurtT = 0, dashX0 = 0, dashZ0 = 0;
   let charges = stats.dashCharges;
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
-  const anim = { t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1 };
+  const anim = { t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
   const pose = createPose(), from = createPose(), { gear, halo } = obj.userData;
   let killed = false; // set by strike(): this hit or its arcs killed something
   let skillT = 0, px = 0, pz = 0, pf = 0, fadeT = 0, lastAction = "none"; // fade: crossfade from the pose shown at an action switch
@@ -58,7 +58,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
       skillT = fadeT = 0;
       lastAction = "none";
-      Object.assign(anim, { phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hurtT: Infinity, deathP: -1, victoryP: -1 });
+      Object.assign(anim, { phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 });
       self.place(x, z, facing);
       animate(0); // back to the idle pose, blade in hand
     },
@@ -197,6 +197,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     skillT -= dt;
     if (a.deathP >= 0) a.deathP = Math.min(1, a.deathP + dt / 0.9);
     if (a.victoryP >= 0) a.victoryP = Math.min(1, a.victoryP + dt / 0.8);
+    a.dashP = dashT > 0 ? 1 - dashT / HERO.dashTime : -1; // dash progress even while a swing owns the pose
     if (skillT > 0) { a.action = "skill"; a.p = 1 - skillT / SPIN; }
     else if (swingT > 0) { a.action = "swing"; a.p = 1 - swingT / swingDur; a.combo = combo; a.hitFrac = 1 - hitAt / swingDur; } // a swing under a dash keeps its pose and trail
     else if (dashT > 0) { a.action = "dash"; a.p = 1 - dashT / HERO.dashTime; }

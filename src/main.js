@@ -104,8 +104,8 @@ function moveFx() {
   if ((a.action !== "swing" && a.action !== "skill") || hero.dead) fx.trail.end();
   else if (a.p > 0.1 && a.p < 0.85 && !cam.firstPerson) fx.trail.push(bladeTip.getWorldPosition(tipW), bladeTip.parent.getWorldPosition(hiltW));
   if (hero.dead) dashGhosts = 0;
-  if (dashGhosts === 2 && (a.action !== "dash" || a.p >= 0.5)) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 1; }
-  else if (dashGhosts === 1 && a.action !== "dash") { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 0; }
+  if (dashGhosts === 2 && (a.dashP < 0 || a.dashP >= 0.5)) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 1; }
+  else if (dashGhosts === 1 && a.dashP < 0) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 0; }
 }
 
 // On-screen buttons, CSS px from the canvas's bottom-right corner: [id, right, bottom, radius].
@@ -451,6 +451,6 @@ function testHooks() {
     fxActive: () => ({ effects: fx.active, numbers: fx.numbersActive }),
     fxCount: () => fx.active, // pooled effects (capped by CAPS); the trail and 3 ghosts are fixed meshes outside it
     fxCap: () => caps.effects,
-    moveFx: () => ({ trail: fx.trail.visible, ghosts: fx.ghostsVisible }),
+    moveFx: () => ({ trail: fx.trail.visible, ghosts: fx.ghostsVisible, ghostSpread: fx.ghostSpread() }),
   };
 }

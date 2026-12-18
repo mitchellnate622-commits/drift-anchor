@@ -250,6 +250,11 @@ export function createFx(scene, caps, ghost = null) {
       m.material.opacity = 0.5;
       m.visible = true;
     },
+    ghostSpread() { // test hook: the largest distance between two visible afterimages
+      let d = 0;
+      for (const a of ghosts) for (const b of ghosts) if (a.visible && b.visible) d = Math.max(d, Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z));
+      return d;
+    },
     get ghostsVisible() {
       let n = 0;
       for (const m of ghosts) if (m.visible) n++;
