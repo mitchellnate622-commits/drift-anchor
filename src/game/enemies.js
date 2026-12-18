@@ -176,7 +176,7 @@ export function createEnemies(scene, quality = "low") {
       if (d < A.keepDist - 1) step(e, -dx, -dz, 2.4, dt);
       else if (d > A.keepDist + 2) step(e, dx, dz, 2.4, dt);
       else step(e, dz, -dx, 0.8, dt); // strafe
-      if (e.cd <= 0 && d < 14) {
+      if (e.cd <= 0 && d < 14 && d > 0.01) {
         e.cd = A.fireCd;
         projectiles.fire({ x: e.x + (dx / d) * 0.5, z: e.z + (dz / d) * 0.5, dx, dz, speed: A.arrowSpeed, dmg: A.dmg, from: "enemy" });
       }
