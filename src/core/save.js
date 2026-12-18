@@ -5,7 +5,7 @@ const KEY = "drift-anchor-save";
 
 export const defaultSave = () => ({
   version: SAVE_VERSION, rev: 0, motes: 0, unlocks: [], runs: 0, wins: 0, // rev: bumped by every save, orders saves
-  settings: { quality: null, sens: 1, sound: true, perf: false, view: "third" },
+  settings: { quality: null, sens: 1, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto" },
 });
 
 const nonNegInt = (v) => {
@@ -32,6 +32,8 @@ export function migrate(raw) {
   if (typeof s.perf === "boolean") o.perf = s.perf;
   if (typeof s.shake === "boolean") o.shake = s.shake; // absent stays undefined: the app picks the default
   if (["third", "top", "first"].includes(s.view)) o.view = s.view;
+  if (typeof s.shiftLock === "boolean") o.shiftLock = s.shiftLock;
+  if (["auto", "manual"].includes(s.targeting)) o.targeting = s.targeting;
   return out;
 }
 

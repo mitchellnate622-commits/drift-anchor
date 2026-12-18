@@ -139,6 +139,58 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // Shift lock and targeting: auto aims at the enemy ahead or nearby, shift lock aims with the camera,
+  // manual locks with Tab/Target and always swings at the lock.
+  aim: async (page, h) => {
+    const g = (f, ...a) => page.evaluate(f, ...a);
+    const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    const swing = async () => { await page.keyboard.down("j"); await page.waitForTimeout(250); await page.keyboard.up("j"); await page.waitForTimeout(400); };
+    await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.placeHero(0, 0); G.camera.yaw = 0; G.spawnAt("knight", 0, 3); });
+    await page.waitForTimeout(300);
+    // Auto, no shift lock: the camera looks at -z, the knight is behind at +z; the swing turns to it.
+    let a = await g(() => window.__game.aim());
+    assert(a.mode === "auto" && !a.shiftLock && a.marked && a.marker, "auto target marked: " + JSON.stringify(a));
+    assert(!(await g(() => window.__game.buttons().some((b) => b.id === "target"))), "Target button hidden in auto mode");
+    await swing();
+    let f = await g(() => window.__game.hero().facing);
+    assert(off(f, 0) < 0.3, "auto swing faces the knight, facing " + f);
+    // Shift lock: the hero turns with the camera and the swing stays on the camera's line.
+    await page.keyboard.press("Shift");
+    await page.waitForTimeout(300);
+    a = await g(() => window.__game.aim());
+    assert(a.shiftLock && !a.marked, "shift lock on, no auto mark: " + JSON.stringify(a));
+    await swing();
+    f = await g(() => window.__game.hero().facing);
+    assert(off(f, Math.PI) < 0.3, "shift-lock swing follows the camera, facing " + f);
+    assert(await g(() => window.__game.save().settings.shiftLock === true), "shift lock saved");
+    // Manual: Tab locks nearest-first, the swing goes to the lock, past the last Tab clears it.
+    await page.keyboard.press("Shift");
+    await g(() => { window.__game.setSetting("targeting", "manual"); window.__game.spawnAt("knight", 4, 0); });
+    await page.waitForTimeout(300);
+    assert(await g(() => window.__game.buttons().some((b) => b.id === "target")), "Target button shown in manual mode");
+    a = await g(() => window.__game.aim());
+    assert(!a.shiftLock && !a.target && !a.marked, "manual starts unlocked: " + JSON.stringify(a));
+    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    a = await g(() => window.__game.aim());
+    assert(a.target && a.marker, "second Tab locks a target: " + JSON.stringify(a));
+    await swing();
+    f = await g(() => window.__game.hero().facing);
+    assert(off(f, Math.PI / 2) < 0.3, "manual swing faces the second-nearest knight at +x, facing " + f);
+    await h.shot("aim-manual");
+    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    a = await g(() => window.__game.aim());
+    assert(!a.target, "Tab past the last clears the lock");
+    // The pause menu carries both settings and still fits a landscape phone.
+    await page.click(".menu-btn");
+    await page.click("#menu .toggle[data-key=shiftLock]");
+    await page.click("#menu .seg [data-targeting=auto]");
+    const box = await g(() => { const r = document.querySelector("#menu .dialog").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: innerHeight }; });
+    await h.shot("menu-aim");
+    assert(box.top >= 0 && box.bottom <= box.h, "menu fits the screen: " + JSON.stringify(box));
+    a = await g(() => window.__game.aim());
+    assert(a.shiftLock && a.mode === "auto", "menu toggles applied: " + JSON.stringify(a));
+  },
   full: async (page, h) => {
     await toHub(page, h, true);
     const hi = await h.info();
@@ -800,7 +852,7 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim"].includes(name) ? "&seed=7" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim"].includes(name) ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

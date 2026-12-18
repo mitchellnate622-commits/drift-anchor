@@ -29,12 +29,12 @@ test("migrate repairs garbage", () => {
   assert.equal(migrate({ motes: -5 }).motes, 0);
   assert.deepEqual(migrate({ unlocks: ["vitality", "bogus", "vitality"] }).unlocks, ["vitality"]);
   const st = migrate({ settings: { quality: "ultra", sens: 99, sound: "y", perf: 1, view: "side" } }).settings;
-  assert.deepEqual(st, { quality: null, sens: 3, sound: true, perf: false, view: "third" });
+  assert.deepEqual(st, { quality: null, sens: 3, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto" });
 });
 
 test("migrate keeps good data", () => {
   const good = { version: 1, rev: 9, motes: 12, unlocks: ["deep_pool"], runs: 4, wins: 1,
-    settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top" } };
+    settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top", shiftLock: true, targeting: "manual" } };
   assert.deepEqual(migrate(good), good);
 });
 
@@ -265,4 +265,13 @@ test("migrate keeps a boolean shake and drops a non-boolean one", () => {
   assert.equal(migrate({ settings: { shake: true } }).settings.shake, true);
   for (const v of ["yes", 1, null, {}]) assert.equal(migrate({ settings: { shake: v } }).settings.shake, undefined);
   assert.equal(migrate({}).settings.shake, undefined);
+});
+
+test("migrate keeps shift lock and targeting, defaults them otherwise", () => {
+  const ok = migrate({ settings: { shiftLock: true, targeting: "manual" } }).settings;
+  assert.equal(ok.shiftLock, true);
+  assert.equal(ok.targeting, "manual");
+  const bad = migrate({ settings: { shiftLock: "yes", targeting: "aimbot" } }).settings;
+  assert.equal(bad.shiftLock, false);
+  assert.equal(bad.targeting, "auto");
 });

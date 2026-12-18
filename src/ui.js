@@ -259,6 +259,15 @@ export function showMenu(settings, { inRun, onChange }) {
       b.dataset.q = id;
       seg.append(b);
     }
+    const aimSeg = el("div", "seg"); // Targeting: auto picks the enemy ahead; manual locks with the Target button
+    for (const [id, label] of [["auto", "Auto"], ["manual", "Manual"]]) {
+      const b = button(id === (settings.targeting ?? "auto") ? "on" : "", label, () => {
+        for (const c of aimSeg.children) c.className = c === b ? "on" : "";
+        onChange("targeting", id);
+      });
+      b.dataset.targeting = id;
+      aimSeg.append(b);
+    }
     const sens = el("input");
     Object.assign(sens, { type: "range", min: 0.25, max: 3, step: 0.05, value: settings.sens });
     const sensVal = el("b", "val", `${(+settings.sens).toFixed(2)}\u00d7`);
@@ -281,6 +290,7 @@ export function showMenu(settings, { inRun, onChange }) {
     actions.append(button("card resume", inRun ? "Resume" : "Close", () => close("resume")));
     if (inRun) actions.append(button("card abandon", "Abandon run", () => close("abandon")));
     box.append(el("h2", "", inRun ? "Paused" : "Settings"), row("Quality", seg), row("Camera sensitivity", sensBox),
+      row("Shift lock", toggle("shiftLock")), row("Targeting", aimSeg),
       row("Sound", toggle("sound")), row("Screen shake", toggle("shake")), row("Speed readout", toggle("perf")), actions);
     menuEl.replaceChildren(box);
     menuEl.hidden = false;

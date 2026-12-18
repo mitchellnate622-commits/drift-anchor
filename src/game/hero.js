@@ -1,7 +1,7 @@
 import { makeHero, applyHeroPose } from "../world/models.js";
 import { createPose, heroPose, copyPose, crossfade } from "../core/heroPose.js";
 import { HERO, RIFT_BLADE, hitDamage, takeDamage, inSwing } from "../core/combat.js";
-import { pickTarget, isTopDown } from "../core/aim.js";
+import { pickTarget } from "../core/aim.js";
 import { collide, moveCollide } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
 
@@ -31,6 +31,17 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     onDash: null, // (x, z, facing) when a dash starts
     onSwing: null, // (combo) when a swing starts
     anim, pose,
+    // Aim settings (main.js sets them from the save): shift lock aims with the camera; without it the hero
+    // swings where it faces, at the auto-picked enemy ("auto") or the locked one ("manual").
+    shiftLock: false, targetMode: "auto",
+    target: null, // the manually locked enemy record
+    marked: null, // the enemy the next swing will go for (target marker), or null
+    // Manual lock: nearest-first through living enemies within 20 m; past the farthest, the lock clears.
+    cycleTarget(list) {
+      const near = list.filter((e) => e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= TARGET_RANGE)
+        .sort((a, b) => Math.hypot(a.x - self.x, a.z - self.z) - Math.hypot(b.x - self.x, b.z - self.z));
+      self.target = near[near.indexOf(self.target) + 1] ?? null;
+    },
     setVictory(on) { anim.victoryP = on ? 0 : -1; if (on) swingT = dashT = 0; }, // ends a swing/dash so the pose and trail do not freeze
     get dashCharges() { return Math.floor(charges); },
     get skillCooldown() { return Math.max(0, skillCd); },
@@ -44,6 +55,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
       dashT = 0;
+      self.target = self.marked = null; // a new room's enemies are new records
       px = x; pz = z; pf = facing; // a teleport is not a run
       obj.position.set(x, 0, z);
       obj.rotation.y = facing;
@@ -109,27 +121,33 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         if (swingT <= 0) self.facing = Math.atan2(vx, vz);
       }
       collide(self, R, room.solids, room.doors);
-      if (cam.firstPerson && swingT <= 0) self.facing = Math.atan2(fwd.x, fwd.z); // the body looks where the eye does
+      const camAim = cam.firstPerson || self.shiftLock;
+      if (camAim && swingT <= 0) self.facing = Math.atan2(fwd.x, fwd.z); // the body looks where the camera does
 
       const list = enemies.list();
       const range = RIFT_BLADE.range * s.rangeMul;
+      const t = self.target;
+      if (t && (!t.alive || Math.hypot(t.x - self.x, t.z - self.z) > TARGET_RANGE + 5)) self.target = null;
+      // Auto target: the nearest enemy within 12 m, preferring ones ahead of where the hero moves or faces.
+      let auto = -1;
+      if (!self.target && !camAim && self.targetMode === "auto") {
+        aim.x = moving ? vx : Math.sin(self.facing);
+        aim.z = moving ? vz : Math.cos(self.facing);
+        auto = pickTarget(self, aim, list, true);
+      }
+      self.marked = self.target ?? (auto >= 0 ? list[auto] : null);
       if (sinceSwing > RIFT_BLADE.comboWindow) combo = 0;
       if (swingT <= 0 && input.held.has("attack")) {
-        // Aim: auto-target in top-down; otherwise the camera's forward, nudged to the assist target.
-        let i;
-        if (isTopDown(cam.pitchDeg())) {
-          aim.x = moving ? vx : Math.sin(self.facing);
-          aim.z = moving ? vz : Math.cos(self.facing);
-          i = pickTarget(self, aim, list, true);
-          if (i < 0) self.facing = Math.atan2(aim.x, aim.z);
-        } else {
+        // Aim: a locked target first; with shift lock (or in first person) the camera's forward, nudged to
+        // the assist target; otherwise where the hero moves or faces, at the auto target if there is one.
+        // With no target, melee magnetism snaps to the nearest enemy within 1.5x range and +-60 degrees.
+        let i = self.target ? list.indexOf(self.target) : -1;
+        if (i < 0 && camAim) {
           i = pickTarget(self, fwd, list, false);
-          if (i < 0) {
-            // No assist target: swing where the stick points (else the camera's forward), then let
-            // melee magnetism snap to the nearest enemy within 1.5x range and +-60 degrees of that.
-            self.facing = moving ? Math.atan2(vx, vz) : Math.atan2(fwd.x, fwd.z);
-            i = magnet(list, range * 1.5);
-          }
+          if (i < 0) { self.facing = Math.atan2(fwd.x, fwd.z); i = magnet(list, range * 1.5); }
+        } else if (i < 0) {
+          if (moving) self.facing = Math.atan2(vx, vz);
+          i = auto >= 0 ? auto : magnet(list, range * 1.5);
         }
         if (i >= 0) self.facing = Math.atan2(list[i].x - self.x, list[i].z - self.z);
         swingDur = swingT = RIFT_BLADE.swing / s.attackSpeedMul;
@@ -213,6 +231,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   }
 
   const COS60 = 0.5;
+  const TARGET_RANGE = 20;
   function magnet(list, reach) {
     const fx = Math.sin(self.facing), fz = Math.cos(self.facing);
     let best = -1, bestD = Infinity;
