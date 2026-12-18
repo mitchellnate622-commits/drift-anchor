@@ -75,6 +75,7 @@ export function createStore({ getDb, getUserId, local, timeoutMs = 4000, onRemot
   async function readDb(ref) {
     try {
       const snap = await withTimeout(ref.get());
+      if (snap?.metadata?.fromCache === true) return { ok: false }; // an offline cache copy may be stale: not a read
       return { ok: true, save: snap && snap.exists ? migrate(snap.data()) : null };
     } catch (e) { return { ok: false }; }
   }

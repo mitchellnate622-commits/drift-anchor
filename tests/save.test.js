@@ -239,3 +239,23 @@ test("a purchase is not reverted by a late-read db with the same runs and a lowe
     assert.deepEqual([f.stored.motes, f.stored.unlocks, f.stored.rev], [10, ["vitality"], 4]);
   });
 });
+
+test("a snapshot served from the offline cache counts as a failed read: no db write, no adopt", async () => {
+  await quiet(async () => {
+    for (const cached of [null, { ...defaultSave(), motes: 60, rev: 9 }, { ...defaultSave(), motes: 1, rev: 1 }]) {
+      const sets = [], adopted = [];
+      const db = { doc: () => ({
+        get: async () => ({ exists: !!cached, metadata: { fromCache: true }, data: () => ({ ...cached }) }),
+        set: async (o) => void sets.push(o),
+      }) };
+      const local = memLocal();
+      local.setItem("drift-anchor-save", JSON.stringify({ ...defaultSave(), motes: 5, rev: 4 }));
+      const store = createStore({ getDb: async () => db, getUserId: async () => "u1", local, onRemoteNewer: (s) => adopted.push(s) });
+      assert.equal((await store.load()).motes, 5, "load keeps the local save");
+      await store.save({ ...defaultSave(), motes: 6, rev: 5 });
+      await tick();
+      assert.deepEqual(sets, [], `no db write after a cached read (${JSON.stringify(cached)})`);
+      assert.deepEqual(adopted, [], "nothing adopted from the cache");
+    }
+  });
+});

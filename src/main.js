@@ -24,8 +24,9 @@ import { createDynRes, createCapDetector } from "./core/perf.js";
 import * as ui from "./ui.js";
 
 const params = new URLSearchParams(location.search);
-const test = params.has("test");
+const test = params.get("test") === "1";
 const skipToRun = test && params.get("skip") === "run"; // older e2e scenarios boot straight into a run
+const seedOf = () => (test && Number(params.get("seed"))) || Date.now() >>> 0; // a fixed seed is test-only
 const canvas = document.getElementById("c");
 const perfEl = document.getElementById("perf"), rotateEl = document.getElementById("rotate");
 
@@ -38,6 +39,7 @@ const store = createStore({
   getUserId: async () => { const u = await window.claude?.use?.("user"); return u ? await u.id() : null; },
   local,
   onRemoteNewer: (s) => adopt(s),
+  timeoutMs: 10000,
 });
 // Every save goes through persist(): rev orders saves (runs alone misses purchases and settings).
 let changed = false, loaded = false;
@@ -155,7 +157,7 @@ function goHub() {
 }
 
 function enterRift() {
-  if (state === "hub") startRun(Number(params.get("seed")) || Date.now() >>> 0);
+  if (state === "hub") startRun(seedOf());
 }
 
 function startRun(seed) {
@@ -215,7 +217,7 @@ canvas.addEventListener("pointerup", (e) => {
   else if (hit === "keeper") openShop();
 });
 
-if (skipToRun) startRun(Number(params.get("seed")) || Date.now() >>> 0);
+if (skipToRun) startRun(seedOf());
 else hero.reset({ facing: -0.4 }); // facing out of the hub, a little toward the portal
 hub.update(camera, 0);
 r.compileAll([hub.scene, heroScene], camera);
