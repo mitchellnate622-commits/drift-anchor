@@ -1,0 +1,159 @@
+import * as THREE from "three";
+import { toonMaterial } from "./toon.js";
+import { STYLES } from "./styles.js";
+import { ENEMY_PIVOTS, GLOW_PART } from "../world/models.js";
+
+const DEFINE = { knight: "ACTOR_KNIGHT", gargoyle: "ACTOR_GARGOYLE", archer: "ACTOR_ARCHER", hollow_regent: "ACTOR_REGENT" };
+
+// Bends an enemy's limbs in the vertex shader. aPart is the vertex's part id (+16 on glowing pieces), aPose the
+// instance's enemyPose out: (walk phase, action id from core/enemyPose ACTIONS, action progress 0..1, flash).
+// Each part turns (Euler r, YZX) about its pivot, then the whole body (b, bo) about uPivots[0].
+// The death sink and tilt are here (action die); position, facing and the hit squash are in the instance matrix.
+// Shared by the toon material and its outline, so the outline bends with the limbs.
+const chunk = (kind) => `
+#define ${DEFINE[kind]}
+attribute float aPart;
+attribute vec4 aPose;
+uniform vec3 uPivots[8];
+mat3 rotX(float a) { float c = cos(a), s = sin(a); return mat3(1.0, 0.0, 0.0, 0.0, c, s, 0.0, -s, c); }
+mat3 rotY(float a) { float c = cos(a), s = sin(a); return mat3(c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c); }
+mat3 rotZ(float a) { float c = cos(a), s = sin(a); return mat3(c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0); }
+mat3 euler(vec3 r) { return rotY(r.y) * rotZ(r.z) * rotX(r.x); }
+float actorGlow() { return step(${GLOW_PART - 0.5}, aPart); }
+void actorDeform(inout vec3 p, inout vec3 n) {
+  int id = int(aPart - ${GLOW_PART}.0 * actorGlow() + 0.5);
+  int act = int(aPose.y + 0.5);
+  float sw = sin(aPose.x), t = aPose.z, d = act == 9 ? t : 0.0;
+  vec3 r = vec3(0.0), off = vec3(0.0), b = vec3(0.0), bo = vec3(0.0);
+  float tilt = 1.4, sink = 0.35, twist = 0.0; // death: fall forward about the root and sink
+#if defined(ACTOR_KNIGHT)
+  // 1, 2 legs; 3 sword arm, 5 its sword (turned at the wrist); 4 shield arm.
+  float arm = sw * 0.35, wrist = 0.0, shield = -sw * 0.25;
+  if (act == 1) { float e = smoothstep(0.0, 1.0, t); arm = -2.6 * e; shield = -0.6 * e; b.x = -0.2 * e; }
+  else if (act == 2) { float e = 1.0 - pow(1.0 - t, 3.0); arm = mix(-2.6, -0.8, e); wrist = 2.0 * e; shield = mix(-0.6, -0.2, e); b.x = mix(-0.2, 0.3, e); }
+  else if (act == 3) { float e = 1.0 - smoothstep(0.0, 1.0, t); arm = -0.8 * e; wrist = 2.0 * e; shield = -0.2 * e; b.x = 0.3 * e; }
+  else if (act == 0) { bo.y = (1.0 - abs(sw)) * 0.05; b.z = sw * 0.04; }
+  arm += 0.5 * d;
+  if (id == 5) { vec3 h = uPivots[5]; mat3 W = rotX(wrist); p = h + W * (p - h); n = W * n; id = 3; }
+  if (id == 1) r.x = sw * 0.55; else if (id == 2) r.x = -sw * 0.55;
+  else if (id == 3) r.x = arm; else if (id == 4) r.x = shield;
+#elif defined(ACTOR_GARGOYLE)
+  // 1, 2 wings (left, right): flap with the walk phase, tuck back during the swoop.
+  float flap = sin(aPose.x * 1.4) * 0.5 - 0.15, tuck = 0.0;
+  if (act == 4) tuck = smoothstep(0.0, 0.2, t) * (1.0 - smoothstep(0.85, 1.0, t));
+  else if (act == 3) flap = sin(t * 18.85) * 0.7; // three hard beats to climb back up
+  float side = id == 2 ? 1.0 : -1.0;
+  if (id > 0) { r.z = side * (flap * (1.0 - tuck) - 0.5 * tuck - 0.9 * d); r.y = side * 1.1 * tuck; }
+  bo.y = -flap * 0.08 * (1.0 - tuck);
+  b.x = 0.55 * tuck;
+  tilt = 1.2; sink = 0.9;
+#elif defined(ACTOR_ARCHER)
+  // 1 bow arm, 2 draw arm, 3 bow, 4 string, 5, 6 feet. Draw pulls the string back; the shot snaps it.
+  float e = 0.0, snap = 0.0;
+  if (act == 5) e = smoothstep(0.0, 0.7, t);
+  else if (act == 3) { e = (1.0 - t) * (1.0 - t); snap = 1.0 - t; }
+  float rest = 1.0 - e;
+  if (id == 1) r = vec3(-1.05 * e - sw * 0.15 * rest, 0.15 * e, 0.0);
+  else if (id == 2) r = vec3(sw * 0.25 * rest, -0.6 * e, -1.25 * e);
+  else if (id == 3 || id == 4) {
+    off = vec3(0.15, 0.15 + 0.08 * snap, 0.12) * e;
+    float v = 1.0 - 2.0 * abs(p.y - uPivots[4].y); // 1 at the string's middle, 0 at the tips
+    if (id == 4) off.z -= (act == 5 ? 0.3 * e : -0.06 * sin(t * 40.0) * snap) * v;
+  }
+  else if (id == 5) r.x = sw * 0.3; else if (id == 6) r.x = -sw * 0.3;
+  b = vec3(-0.06 * e, 0.0, sw * 0.05 * rest);
+#elif defined(ACTOR_REGENT)
+  // 1, 2 legs; 3, 4 arms and 5 the greatsword, all three turning about the shoulder line.
+  float arms = 0.0;
+  if (act == 6) { // slam: raise the greatsword overhead, bring it down as the timer ends
+    float up = smoothstep(0.0, 0.7, t), down = smoothstep(0.84, 1.0, t);
+    arms = mix(-2.7 * up, -0.55, down); b.x = mix(-0.15 * up, 0.3, down);
+  } else if (act == 7) { // sweep: wind the torso and blade to the side, lash across to the front
+    float wind = smoothstep(0.0, 0.7, t), lash = smoothstep(0.78, 1.0, t);
+    arms = mix(-1.4 * wind, -0.55, lash); twist = mix(1.1 * wind, 0.0, lash); b.x = 0.3 * lash;
+  } else if (act == 3) { float e = 1.0 - smoothstep(0.0, 1.0, t); arms = -0.55 * e; b.x = 0.3 * e; }
+  else if (act == 8) { float s = sin(t * 3.1416); b.x = 0.45 * s; bo.y = -0.15 * s; arms = 0.3 * s; } // stagger: a forward slump
+  else if (act == 0) { bo.y = -abs(sw) * 0.07; b.z = sw * 0.05; }
+  if (id == 1) r.x = sw * 0.4 + 1.3 * d; else if (id == 2) r.x = -sw * 0.4 + 1.3 * d; // dying: down on its knees
+  else if (id >= 3) r.x = arms + 0.6 * d;
+  if (id == 5) p += vec3(0.0, -0.55, -0.18) * clamp(-arms, 0.0, 1.0); // lifted, the sword slides down into the gauntlets
+  if (id == 1 || id == 2) twist = 0.0;
+  tilt = 0.35; sink = 0.62;
+  bo.y -= 0.9 * d * d * d * d; // then crumbles into the floor
+#endif
+  b.x += tilt * d * d;
+  bo.y -= sink * min(1.0, d * 2.0);
+  if (id > 0) {
+    vec3 piv = uPivots[id];
+    off += vec3(sign(piv.x) * 0.25, -0.3, 0.0) * d * d; // crumble: the limbs come loose
+    mat3 R = euler(r);
+    p = piv + R * (p - piv) + off;
+    n = R * n;
+  }
+  if (twist != 0.0) { mat3 T = rotY(twist); p = T * p; n = T * n; }
+  mat3 B = euler(b);
+  p = uPivots[0] + B * (p - uPivots[0]) + bo;
+  n = B * n;
+}
+`;
+
+const pivots = (kind) => ENEMY_PIVOTS[kind].map((v) => new THREE.Vector3(...v)).concat(
+  Array.from({ length: 8 - ENEMY_PIVOTS[kind].length }, () => new THREE.Vector3()));
+
+// The enemy toon material: vertex colors, limbs bent by chunk(), glowing pieces emissive, the hit flash white.
+export function createActorMaterial(kind) {
+  const m = toonMaterial({ color: "#ffffff" }).clone();
+  m.vertexColors = true;
+  const uPivots = { value: pivots(kind) };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uPivots = uPivots;
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", `#include <common>\n${chunk(kind)}\nvarying float vFlash, vGlow;`)
+      .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
+        vec3 actorPos = position;
+        actorDeform(actorPos, objectNormal);
+        vFlash = aPose.w;
+        vGlow = actorGlow();`)
+      .replace("#include <begin_vertex>", "vec3 transformed = actorPos;");
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vFlash, vGlow;")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow;")
+      .replace("#include <opaque_fragment>", "outgoingLight = mix(outgoingLight, vec3(1.0), vFlash);\n#include <opaque_fragment>");
+  };
+  m.customProgramCacheKey = () => "actor-" + kind;
+  return m;
+}
+
+const OUTLINE = { color: STYLES.medieval.outline, thickness: 0.025 };
+// The matching back-face shell (as toon.js outlineFor), bent by the same chunk.
+export function createActorOutline(kind) {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    fog: true,
+    uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+      color: { value: new THREE.Color(OUTLINE.color) }, thickness: { value: OUTLINE.thickness }, uPivots: { value: pivots(kind) },
+    }]),
+    vertexShader: `
+      #include <fog_pars_vertex>
+      ${chunk(kind)}
+      uniform float thickness;
+      void main() {
+        vec3 p = position, n = normal;
+        actorDeform(p, n);
+        vec4 mvPosition = vec4(p + n * thickness, 1.0);
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+        #endif
+        mvPosition = modelViewMatrix * mvPosition;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      #include <fog_pars_fragment>
+      uniform vec3 color;
+      void main() {
+        gl_FragColor = vec4(color, 1.0);
+        #include <fog_fragment>
+      }`,
+  });
+}

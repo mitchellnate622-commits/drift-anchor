@@ -1,6 +1,5 @@
 import * as THREE from "three";
-import { toonMaterial, outlineFor, heroMaterial, withHeroDepth } from "../render/toon.js";
-import { STYLES } from "../render/styles.js";
+import { heroMaterial, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
 import { JOINTS } from "../core/heroPose.js";
 
@@ -253,73 +252,75 @@ export function poseHero(hero, camera, firstPerson, pose) {
   hand.matrix.multiplyMatrices(inv.copy(hero.matrixWorld).invert(), camera.matrixWorld).multiply(HAND_AT).multiply(swing).multiply(hand.userData.rest);
 }
 
-const OUTLINE = { color: STYLES.medieval.outline, thickness: 0.025 };
-// Builders name a color per part; a glowing part is { glow, emissive }.
-const mat = (color, emissive) => (emissive ? { glow: color, emissive } : color);
+// Builders name a color per piece, and the part (joint) it moves with: 0 is the body, the rest index ENEMY_PIVOTS.
+// A glowing piece is { glow } (the actor shader makes it emissive).
+const mat = (color, glow) => (glow ? { glow: color } : color);
 
 const BUILDERS = {
   knight(k) {
     const steel = mat("#a3abc8"), red = mat("#8e2f3a"), dark = mat("#2b2730");
-    for (const x of [-0.12, 0.12]) k.add(steel, place(Box(0.16, 0.7, 0.18), x, 0.35));
+    for (const x of [-0.12, 0.12]) k.add(steel, place(Box(0.16, 0.7, 0.18), x, 0.35), x < 0 ? 1 : 2);
     k.add(red, place(Cyl(0.3, 0.36, 0.3, 8, true), 0, 0.78));
     k.add(steel, place(Box(0.56, 0.6, 0.34), 0, 1.2));
     k.add(red, place(Box(0.34, 0.74, 0.02), 0, 1.02, 0.18));
     for (const x of [-1, 1]) {
       k.add(steel, place(Ico(0.17), 0.36 * x, 1.46));
-      k.add(steel, place(Box(0.13, 0.55, 0.14), 0.38 * x, 1.12));
+      k.add(steel, place(Box(0.13, 0.55, 0.14), 0.38 * x, 1.12), x > 0 ? 3 : 4);
     }
     k.add(steel, place(Cyl(0.17, 0.19, 0.34, 8), 0, 1.7));
     k.add(steel, place(Cone(0.17, 0.2, 8), 0, 1.97));
     k.add(dark, place(Box(0.26, 0.04, 0.03), 0, 1.72, 0.18));
     k.add(red, place(Box(0.04, 0.16, 0.32), 0, 2.08));
-    k.add(steel, place(Box(0.06, 0.95, 0.02), 0.42, 1.2, 0.3, 0.5));
-    k.add(dark, place(Box(0.24, 0.04, 0.06), 0.42, 0.82, 0.1, 0.5));
-    k.add(red, place(Box(0.5, 0.66, 0.06), -0.5, 1.05, 0.12, 0, -0.35));
-    k.add(steel, place(Cyl(0.09, 0.09, 0.04, 6), -0.48, 1.08, 0.17, Math.PI / 2, -0.35));
+    k.add(steel, place(Box(0.06, 0.95, 0.02), 0.42, 1.2, 0.3, 0.5), 5);
+    k.add(dark, place(Box(0.24, 0.04, 0.06), 0.42, 0.82, 0.1, 0.5), 5);
+    k.add(red, place(Box(0.5, 0.66, 0.06), -0.5, 1.05, 0.12, 0, -0.35), 4);
+    k.add(steel, place(Cyl(0.09, 0.09, 0.04, 6), -0.48, 1.08, 0.17, Math.PI / 2, -0.35), 4);
   },
   gargoyle(k) {
-    const stone = mat("#7d8579"), wing = mat("#5c6359"), dark = mat("#2b2a2e"), eye = mat("#ff9a3c", "#ff7a1c");
+    const stone = mat("#7d8579"), wing = mat("#5c6359"), dark = mat("#2b2a2e"), eye = mat("#ff9a3c", true);
     k.add(stone, place(Ico(0.32), 0, 1.45, 0, 0, 0, 0, 1, 1.1, 0.9));
     k.add(stone, place(Box(0.3, 0.26, 0.3), 0, 1.86, 0.12));
     k.add(stone, place(Box(0.18, 0.12, 0.16), 0, 1.8, 0.3));
     for (const x of [-1, 1]) {
       k.add(dark, place(Cone(0.05, 0.24, 4), 0.1 * x, 2.06, 0.05, -0.5, 0, -0.3 * x));
       k.add(eye, place(Box(0.07, 0.04, 0.02), 0.08 * x, 1.9, 0.28));
-      k.add(wing, place(Box(0.72, 0.04, 0.38), 0.55 * x, 1.66, -0.1, 0, 0, 0.4 * x));
-      k.add(wing, place(Box(0.55, 0.03, 0.3), 1.05 * x, 1.93, -0.15, 0, 0, 0.75 * x));
+      k.add(wing, place(Box(0.72, 0.04, 0.38), 0.55 * x, 1.66, -0.1, 0, 0, 0.4 * x), x < 0 ? 1 : 2);
+      k.add(wing, place(Box(0.55, 0.03, 0.3), 1.05 * x, 1.93, -0.15, 0, 0, 0.75 * x), x < 0 ? 1 : 2);
       k.add(stone, place(Cone(0.07, 0.36, 4), 0.22 * x, 1.18, 0.12, Math.PI));
       k.add(stone, place(Cone(0.09, 0.42, 4), 0.14 * x, 1.0, -0.05, Math.PI));
     }
     k.add(stone, place(Cone(0.06, 0.65, 4), 0, 1.2, -0.42, -2));
   },
   archer(k) {
-    const cloth = mat("#4f5a34"), leather = mat("#6b4a2e"), dark = mat("#1e1a1c"), wood = mat("#8a6236"), eye = mat("#ffd27a", "#ffb84a");
+    const cloth = mat("#4f5a34"), leather = mat("#6b4a2e"), dark = mat("#1e1a1c"), wood = mat("#8a6236"), eye = mat("#ffd27a", true);
     k.add(cloth, place(Cyl(0.2, 0.36, 1.1, 8, true), 0, 0.55));
     k.add(leather, place(Cyl(0.18, 0.21, 0.45, 8, true), 0, 1.32));
     k.add(cloth, place(Cone(0.22, 0.46, 8), 0, 1.78, -0.02));
     k.add(dark, place(Ico(0.13), 0, 1.64, 0.04));
     for (const x of [-1, 1]) {
       k.add(eye, place(Box(0.04, 0.02, 0.02), 0.045 * x, 1.66, 0.16));
-      k.add(leather, place(Box(0.1, 0.45, 0.1), 0.26 * x, 1.2, 0.08, -0.5));
+      k.add(leather, place(Box(0.1, 0.45, 0.1), 0.26 * x, 1.2, 0.08, -0.5), x < 0 ? 1 : 2);
+      k.add(dark, place(Cone(0.06, 0.22, 3), 0.1 * x, 0.05, 0.3, Math.PI / 2, 0, 0, 1, 1, 0.5), x < 0 ? 5 : 6); // feet under the robe
     }
     k.add(cloth, place(Box(0.42, 0.95, 0.03), 0, 1.02, -0.22, 0.1));
     k.add(leather, place(Cyl(0.07, 0.07, 0.5, 6), 0.08, 1.42, -0.24, 0, 0, 0.3));
-    k.add(wood, place(Torus(0.5, 0.025, 3, 8, Math.PI), -0.32, 1.25, 0.08, 0, -Math.PI / 2, -Math.PI / 2));
-    k.add(dark, place(Box(0.01, 1.0, 0.01), -0.32, 1.25, 0.08));
+    k.add(wood, place(Torus(0.5, 0.025, 3, 8, Math.PI), -0.32, 1.25, 0.08, 0, -Math.PI / 2, -Math.PI / 2), 3);
+    k.add(dark, place(new THREE.BoxGeometry(0.01, 1.0, 0.01, 1, 2, 1), -0.32, 1.25, 0.08), 4); // a middle row of vertices for the draw
   },
   // A giant animated suit of armor with nothing inside but embers. Authored at 1x, scaled up.
   hollow_regent(k) {
-    const steel = mat("#686f92"), gold = mat("#d0a548"), cape = mat("#5a2742"), dark = mat("#141218"), ember = mat("#ff8a3d", "#ff6a1a");
+    const steel = mat("#686f92"), gold = mat("#d0a548"), cape = mat("#5a2742"), dark = mat("#141218"), ember = mat("#ff8a3d", true);
     for (const x of [-1, 1]) {
-      k.add(steel, place(Cyl(0.2, 0.17, 0.46, 10), 0.15 * x, 0.68));
-      k.add(steel, place(Cyl(0.15, 0.2, 0.42, 10), 0.15 * x, 0.24));
-      k.add(steel, place(Box(0.2, 0.1, 0.32), 0.15 * x, 0.05, 0.06));
-      k.add(gold, place(Torus(0.17, 0.03, 4, 12), 0.15 * x, 0.46, 0, Math.PI / 2));
+      const leg = x < 0 ? 1 : 2, arm = x < 0 ? 3 : 4;
+      k.add(steel, place(Cyl(0.2, 0.17, 0.46, 10), 0.15 * x, 0.68), leg);
+      k.add(steel, place(Cyl(0.15, 0.2, 0.42, 10), 0.15 * x, 0.24), leg);
+      k.add(steel, place(Box(0.2, 0.1, 0.32), 0.15 * x, 0.05, 0.06), leg);
+      k.add(gold, place(Torus(0.17, 0.03, 4, 12), 0.15 * x, 0.46, 0, Math.PI / 2), leg);
       k.add(steel, place(Sphere(0.24, 10, 6), 0.42 * x, 1.52));
       k.add(gold, place(Torus(0.22, 0.03, 4, 12), 0.42 * x, 1.44, 0, Math.PI / 2));
-      k.add(steel, place(Cyl(0.1, 0.12, 0.4, 8), 0.45 * x, 1.18, 0.02));
-      k.add(steel, place(Cyl(0.11, 0.1, 0.36, 8), 0.45 * x, 0.86, 0.12, -0.5));
-      k.add(steel, place(Box(0.16, 0.18, 0.2), 0.45 * x, 0.7, 0.24));
+      k.add(steel, place(Cyl(0.1, 0.12, 0.4, 8), 0.45 * x, 1.18, 0.02), arm);
+      k.add(steel, place(Cyl(0.11, 0.1, 0.36, 8), 0.45 * x, 0.86, 0.12, -0.5), arm);
+      k.add(steel, place(Box(0.16, 0.18, 0.2), 0.45 * x, 0.7, 0.24), arm);
       k.add(ember, place(Sphere(0.035, 6, 4), 0.07 * x, 1.93, 0.16));
       k.add(cape, place(Box(0.55, 1.5, 0.04), 0.25 * x, 0.98, -0.3, 0.12, -0.25 * x));
     }
@@ -337,41 +338,39 @@ const BUILDERS = {
       k.add(gold, place(Cone(0.035, 0.14, 4), Math.sin(a) * 0.19, 2.2, Math.cos(a) * 0.19));
     }
     // Greatsword planted point-down in front, both gauntlets on the pommel.
-    k.add(steel, place(Box(0.09, 1.1, 0.025), 0, 0.55, 0.42));
-    k.add(gold, place(Box(0.42, 0.05, 0.07), 0, 1.12, 0.42));
-    k.add(dark, place(Cyl(0.03, 0.03, 0.2, 6), 0, 1.25, 0.42));
-    k.add(gold, place(Ico(0.05), 0, 1.38, 0.42));
+    k.add(steel, place(Box(0.09, 1.1, 0.025), 0, 0.55, 0.42), 5);
+    k.add(gold, place(Box(0.42, 0.05, 0.07), 0, 1.12, 0.42), 5);
+    k.add(dark, place(Cyl(0.03, 0.03, 0.2, 6), 0, 1.25, 0.42), 5);
+    k.add(gold, place(Ico(0.05), 0, 1.38, 0.42), 5);
   },
 };
 const SCALE = { hollow_regent: 1.65 };
 const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, hollow_regent: 0.75 };
 
+// Joint pivots per kind, in the model's own (unscaled) space, indexed by part id; [0] is the root the whole
+// body leans and sinks about. Knight [5] is the sword hand (the wrist turns the blade inside the arm's swing).
+export const ENEMY_PIVOTS = {
+  knight: [[0, 0, 0], [-0.12, 0.7, 0], [0.12, 0.7, 0], [0.38, 1.42, 0], [-0.38, 1.42, 0], [0.41, 0.85, 0.06]],
+  gargoyle: [[0, 1.45, 0], [-0.2, 1.62, -0.1], [0.2, 1.62, -0.1]],
+  archer: [[0, 0, 0], [-0.26, 1.42, 0], [0.26, 1.42, 0], [-0.32, 1.25, 0.08], [-0.32, 1.25, 0.08], [-0.1, 0.6, 0], [0.1, 0.6, 0]],
+  hollow_regent: [[0, 0, 0], [-0.15, 0.92, 0], [0.15, 0.92, 0], [-0.43, 1.48, 0], [0.43, 1.48, 0], [0, 1.48, 0]],
+};
+export const GLOW_PART = 16; // added to a glowing piece's part id
+
 const templates = new Map();
-let actorMat;
-// One vertex-colored mesh per kind (2 draw calls with outline; blobs are instanced), so crowds fit the budget.
-// The boss keeps its embers as a second, emissive mesh; small enemies merge glow parts as bright colors.
-// Copies share geometry and materials with one template per kind.
-export function makeEnemy(kind) {
+// One vertex-colored geometry per kind, with a part id per vertex, drawn as an instanced crowd (game/enemies.js).
+export function enemyTemplate(kind) {
   if (!templates.has(kind)) {
-    const gs = [], cs = [], glow = [];
-    let glowColor;
+    const gs = [], cs = [], ps = [];
     BUILDERS[kind]({
-      add(c, geom) {
-        if (c.glow && kind === "hollow_regent") { glow.push(geom); glowColor = c; }
-        else { gs.push(geom); cs.push(new THREE.Color(c.glow ?? c)); }
+      add(c, geom, part = 0) {
+        gs.push(geom);
+        cs.push(new THREE.Color(c.glow ?? c));
+        ps.push(part + (c.glow ? GLOW_PART : 0));
       },
     });
-    actorMat ??= Object.assign(toonMaterial({ color: "#ffffff" }).clone(), { vertexColors: true });
-    const g = new THREE.Group();
-    const mesh = new THREE.Mesh(mergeGeometries(gs, cs), actorMat);
-    mesh.add(outlineFor(mesh, OUTLINE));
-    g.add(mesh);
-    if (glow.length) g.add(new THREE.Mesh(mergeGeometries(glow), toonMaterial({ color: glowColor.glow, emissive: glowColor.emissive })));
-    g.scale.setScalar(SCALE[kind] ?? 1);
-    templates.set(kind, g);
+    const scale = SCALE[kind] ?? 1;
+    templates.set(kind, { geometry: mergeGeometries(gs, cs, ps), scale, blobR: BLOB[kind] * scale });
   }
-  const e = templates.get(kind).clone();
-  e.userData.kind = kind;
-  e.userData.blobR = BLOB[kind] * (SCALE[kind] ?? 1);
-  return e;
+  return templates.get(kind);
 }

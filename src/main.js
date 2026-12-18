@@ -4,7 +4,7 @@ import { createLightRig } from "./render/lights.js";
 import { STYLES } from "./render/styles.js";
 import { MEDIEVAL } from "./world/medieval.js";
 import { buildRoom } from "./world/room.js";
-import { makeEnemy, poseHero } from "./world/models.js";
+import { enemyTemplate, poseHero } from "./world/models.js";
 import { createCamera } from "./camera.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
@@ -12,7 +12,8 @@ import { computeStats } from "./core/loot.js";
 import { createTouchRouter } from "./core/touchRouter.js";
 import { createInput } from "./input.js";
 import { createHero } from "./game/hero.js";
-import { createEnemies, flashMat } from "./game/enemies.js";
+import { createEnemies } from "./game/enemies.js";
+import { ACTIONS } from "./core/enemyPose.js";
 import { createProjectiles } from "./game/projectiles.js";
 import { createFx, CAPS } from "./game/fx.js";
 import { createRun } from "./game/run.js";
@@ -192,21 +193,15 @@ function startRun(seed) {
   if (!skipToRun) ui.showIntro(def.intro, def.name);
 }
 
-// Compiles every program a fight can need (each enemy kind, the hit flash, swing arcs) before the first room
+// Compiles every program a fight can need (each enemy crowd and its outline, swing arcs) before the first room
 // is shown, and draws one styled frame, so nothing compiles mid-fight.
 function warm() {
-  const tmp = new THREE.Group();
-  tmp.position.y = -50;
-  for (const k of [...def.enemies, def.boss]) tmp.add(makeEnemy(k));
-  const flash = new THREE.Mesh(new THREE.BoxGeometry(), flashMat);
-  tmp.add(flash);
-  world.add(tmp);
+  enemies.warm(true);
   fx.slash(0, 0, 0, 1, 360, "#5ff4ff", 0.01); // the skill's full ring; the swing arc is built with the fx
   projectiles.fire({ x: 0, z: 0, dx: 1, dz: 0, speed: 0, dmg: 0, from: "enemy" });
   r.compileAll([world, heroScene], camera);
   r.render(world, heroScene, camera, def.style, 0);
-  world.remove(tmp);
-  flash.geometry.dispose();
+  enemies.warm(false);
   fx.clear();
   projectiles.clear();
 }
@@ -336,17 +331,23 @@ function testHooks() {
       }
       return { first, last: r.three.info.memory.geometries };
     },
-    // Static models only (no AI), for the draw-call crowd check.
+    // Enemies without AI (idle), facing the hero, for the draw-call crowd check.
     spawnTest(kind, n) {
       const pts = run.room().spawnPoints;
       for (let i = 0; i < n; i++) {
-        const e = makeEnemy(kind), p = pts[i % pts.length], o = Math.floor(i / pts.length) * 0.5;
-        e.position.set(p.x + o, 0, p.z + o);
-        e.lookAt(hero.obj.position);
-        world.add(e);
+        const p = pts[i % pts.length], o = Math.floor(i / pts.length) * 0.5;
+        const e = enemies.spawn(kind, p.x + o, p.z + o);
+        e.idle = true;
+        e.facing = Math.atan2(hero.x - e.x, hero.z - e.z);
       }
     },
-    modelTris: () => Object.fromEntries([["hero", tris(hero.obj.userData.body)], ...[...def.enemies, def.boss].map((k) => [k, tris(makeEnemy(k))])]),
+    modelTris: () => Object.fromEntries([["hero", tris(hero.obj.userData.body)], ...[...def.enemies, def.boss].map((k) => [k, enemyTemplate(k).geometry.index.count / 3])]),
+    // The pose action ("move" when none) of the first enemy of a kind, dying ones included; null when there is none.
+    enemyState(kind) {
+      const e = enemies.list().find((q) => q.kind === kind);
+      return e ? (e.act ? Object.keys(ACTIONS)[e.act] : "move") : null;
+    },
+    enemyProgress: (kind) => enemies.list().find((q) => q.kind === kind)?.actP ?? 0,
     // Live enemies with AI at the room's spawn points.
     spawn(kind, n = 1) {
       const pts = run.room().spawnPoints;
@@ -381,7 +382,7 @@ function testHooks() {
     // Runs the simulation at k x speed and pauses (no menu) on the first frame where pred() is true; release() undoes both.
     holdWhen(pred, k = 0.1) { hold = pred; timeScale = k; },
     release() { hold = null; timeScale = 1; paused = false; },
-    enemies: () => enemies.list().filter((e) => e.alive).map((e) => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp })),
+    enemies: () => enemies.list().filter((e) => e.alive).map((e) => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp, facing: e.facing })),
     kills: () => run.kills,
     bossDead: () => run.state === "victory",
     run: {

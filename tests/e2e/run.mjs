@@ -372,7 +372,7 @@ const scenarios = {
       await page.waitForTimeout(2500);
       const i = await h.info();
       console.log(`crowd ${view}`, JSON.stringify(i));
-      assert(i.calls <= 150, `crowd ${view}: calls ${i.calls} <= 150`);
+      assert(i.calls < 140, `crowd ${view}: calls ${i.calls} < 140 (instanced crowds)`);
       await h.shot(`view-crowd-${view}`);
     }
     // Room swaps must not leak GPU geometries.
@@ -460,6 +460,72 @@ const scenarios = {
     assert(a.deathP === -1 && a.victoryP === -1 && a.action === "none", `new run is idle: ${JSON.stringify(a)}`);
     await h.shot("hero-idle");
   },
+  // Each kind alone, the hero untouchable: pause on each telegraphed attack (moving the hero aside so the camera
+  // sees the enemy side-on), then all four together for the death crumble and the Mote bursts.
+  "enemy-anim": async (page, h) => {
+    await h.waitReady();
+    await page.evaluate(() => { window.__game.godMode(true); window.__game.camera.preset("third"); });
+    const shots = [["knight", "windup", 0.8], ["knight", "strike", 0.5], ["archer", "draw", 0.9], ["hollow_regent", "slam", 0.7],
+      ["hollow_regent", "sweep", 0.6], ["gargoyle", "swoop", 0.4]];
+    for (const [kind, act, p] of shots) {
+      await page.evaluate((kind) => {
+        const g = window.__game;
+        if (!g.enemyState(kind)) { g.clearAll(); g.placeHero(0, 0); g.spawn(kind); }
+      }, kind);
+      await page.evaluate(([kind, act, p]) => window.__game.holdWhen(() => {
+        const g = window.__game, e = g.enemies().find((q) => q.kind === kind);
+        if (!e || g.enemyState(kind) !== act || g.enemyProgress(kind) < p) return false;
+        // Side-on: step the hero out perpendicular to the enemy's facing, on the side toward the room's centre.
+        const f = e.facing, d = kind === "hollow_regent" ? 4.5 : 2.2, sd = Math.cos(f) * -e.x - Math.sin(f) * -e.z > 0 ? 1 : -1;
+        const x = e.x + Math.cos(f) * d * sd + Math.sin(f) * 0.6, z = e.z - Math.sin(f) * d * sd + Math.cos(f) * 0.6;
+        g.placeHero(x, z);
+        g.camera.yaw = Math.atan2(-(e.x - x), -(e.z - z)) + 0.6; // the enemy beside the hero, not behind it
+        g.camera.dist = 2.4;
+        g.camera.pitch = kind === "hollow_regent" ? 0 : 0.2;
+        g.camera.snap();
+        return true;
+      }, 0.5), [kind, act, p]);
+      await page.waitForFunction(() => window.__game.paused(), null, { timeout: 30000 });
+      await page.waitForTimeout(150);
+      await h.shot(`enemy-${kind}-${act}`);
+      await page.evaluate(() => window.__game.release());
+    }
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.clearAll(); g.placeHero(0, 3);
+      for (const k of ["knight", "gargoyle", "archer", "hollow_regent"]) g.spawn(k);
+      g.camera.preset("third");
+      g.camera.dist = 9;
+      g.camera.pitch = 0.75;
+    });
+    await page.waitForTimeout(1500);
+    // Kill them all; pause mid-crumble, then a few frames into the bursts.
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.killAll();
+      g.holdWhen(() => g.enemyProgress("knight") >= 0.6, 0.3); // die progress
+    });
+    await page.waitForFunction(() => window.__game.paused(), null, { timeout: 10000 });
+    await page.waitForTimeout(150);
+    await page.evaluate(() => { document.getElementById("overlay").style.visibility = "hidden"; });
+    await h.shot("enemy-crumble");
+    await page.evaluate(() => {
+      const g = window.__game;
+      let n = 0;
+      g.release();
+      g.holdWhen(() => ["knight", "gargoyle", "archer", "hollow_regent"].every((k) => !g.enemyState(k)) && ++n > 6, 0.3);
+    });
+    await page.waitForFunction(() => window.__game.paused(), null, { timeout: 10000 });
+    await page.waitForTimeout(150);
+    await page.evaluate(() => { document.getElementById("overlay").style.visibility = "hidden"; }); // the boss's death ends the run
+    const fx = await page.evaluate(() => window.__game.fxActive());
+    const i = await h.info();
+    console.log("burst", JSON.stringify({ fx, i }));
+    assert(fx.effects > 0 && fx.effects <= 40, `burst effects ${fx.effects} in (0, 40]`);
+    assert(i.calls <= 150, `calls ${i.calls} <= 150`);
+    await h.shot("enemy-burst");
+    await page.evaluate(() => window.__game.release());
+  },
   storm: async (page, h) => {
     await h.waitReady();
     await page.evaluate(() => {
@@ -480,6 +546,14 @@ const scenarios = {
       if (i === 6) await h.shot("storm");
     }
     await page.evaluate(() => window.__game.simulateTouch("cancel"));
+    // Everything left dies at once: the crumbles and Mote bursts stay within the budget and the effect cap.
+    await page.evaluate(() => window.__game.killAll());
+    for (let i = 0; i < 8; i++) {
+      await page.waitForTimeout(120);
+      const s = await page.evaluate(() => ({ fx: window.__game.fxActive(), i: window.__game.info() }));
+      maxCalls = Math.max(maxCalls, s.i.calls); maxFx = Math.max(maxFx, s.fx.effects);
+      if (i === 3) await h.shot("storm-burst");
+    }
     const kills = await page.evaluate(() => window.__game.kills());
     // A room change must drop every live effect, number and projectile.
     await page.evaluate(() => { window.__game.spawn("archer", 3); window.__game.clearAll(); });

@@ -2,21 +2,23 @@ import * as THREE from "three";
 import { outlineFor } from "../render/toon.js";
 
 // Positions, normals and index only: toon materials here use no textures, so uvs are dropped.
-// With `colors` (one THREE.Color per geometry) it also writes a vertex color attribute.
-export function mergeGeometries(geoms, colors) {
+// With `colors` (one THREE.Color per geometry) it also writes a vertex color attribute,
+// with `parts` (one number per geometry) a float `aPart` attribute.
+export function mergeGeometries(geoms, colors, parts) {
   let nv = 0, ni = 0;
   for (const g of geoms) {
     nv += g.attributes.position.count;
     ni += g.index ? g.index.count : g.attributes.position.count;
   }
   const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), idx = new Uint32Array(ni);
-  const col = colors && new Float32Array(nv * 3);
+  const col = colors && new Float32Array(nv * 3), part = parts && new Float32Array(nv);
   let v = 0, i = 0;
   for (const [gi, g] of geoms.entries()) {
     const n = g.attributes.position.count;
     pos.set(g.attributes.position.array, v * 3);
     nor.set(g.attributes.normal.array, v * 3);
     if (col) for (let k = 0; k < n; k++) colors[gi].toArray(col, (v + k) * 3);
+    if (part) part.fill(parts[gi], v, v + n);
     if (g.index) for (const k of g.index.array) idx[i++] = k + v;
     else for (let k = 0; k < n; k++) idx[i++] = k + v;
     v += n;
@@ -25,6 +27,7 @@ export function mergeGeometries(geoms, colors) {
   out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
   if (col) out.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  if (part) out.setAttribute("aPart", new THREE.BufferAttribute(part, 1));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
 }

@@ -6,7 +6,8 @@ export const CAPS = {
   medium: { projectiles: 120, effects: 80, numbers: 30 },
 };
 
-const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4;
+const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5;
+const MOTE_MAX = 12; // particles in one burst
 const PTS_PER = 5, SEGS = 5, SLASHES = 4;
 const pointScale = { value: 400 }; // drawing-buffer height / 2, set by resize()
 
@@ -157,6 +158,11 @@ export function createFx(scene, caps) {
     get numbersActive() { return numPool.active; },
     resize(bufferHeight) { pointScale.value = bufferHeight / 2; },
     hitSpark(x, z) { add(SPARK, 0.3, x, z); },
+    // A dead enemy's burst of n Motes (one effect, at most MOTE_MAX particles).
+    moteBurst(x, z, n) {
+      const f = add(MOTES, 0.8, x, z);
+      if (f) f.r = Math.min(MOTE_MAX, Math.max(1, n));
+    },
     // Drops every live effect and number (call on room change, with enemies.clear()).
     clear() {
       for (const f of live) {
@@ -244,6 +250,13 @@ export function createFx(scene, caps) {
             if (Math.hypot(e.x - f.x - sx * u, e.z - f.z - sz * u) > 0.7 + e.radius) continue;
             e.stripAcc += 8 * dt;
             if (e.stripAcc >= 4) { e.stripAcc -= 4; enemies.damage(e, 4); }
+          }
+        } else if (f.kind === MOTES) {
+          // Out and up from the chest, falling back as they fade; a flash at the core for the first moment.
+          if (p < 0.25) put(f.x, 1.0, f.z, 0.6 * (1 - p * 4), 0.95 * (1 - p * 4), 1 * (1 - p * 4), 1.6);
+          for (let j = 0; j < f.r; j++) {
+            const a = f.seed + j * 2.4, sp = 1.2 + ((j * 7) % 5) * 0.25, u = 1 - (1 - p) * (1 - p);
+            put(f.x + Math.sin(a) * sp * u, 1.0 + 2.2 * p - 2.6 * p * p, f.z + Math.cos(a) * sp * u, 0.62 * k, 0.91 * k, 1 * k, 0.3);
           }
         } else if (f.kind === RING) {
           ring(f.x, f.z, f.r, 0.9);

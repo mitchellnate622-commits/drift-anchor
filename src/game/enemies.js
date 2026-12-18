@@ -1,11 +1,67 @@
 import * as THREE from "three";
-import { makeEnemy, createBlobs } from "../world/models.js";
+import { enemyTemplate, createBlobs } from "../world/models.js";
+import { createActorMaterial, createActorOutline } from "../render/actorShader.js";
 import { ENEMIES, BOSS, inSwing } from "../core/combat.js";
 import { collide } from "../core/collide.js";
+import { enemyPose } from "../core/enemyPose.js";
+import { MOTE_DROPS } from "../core/meta.js";
 
 const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, hollow_regent: 1.0 };
-const DIE = 0.35, FLASH = 0.1;
-export const flashMat = new THREE.MeshBasicMaterial({ color: "#ffffff" }); // shared: hit flash swaps to it, never edits a material
+const DIE = 0.35, FLASH = 0.1, SQUASH = 0.12;
+const KINDS = [...Object.keys(ENEMIES), BOSS.id];
+
+// One kind's crowd: an InstancedMesh and its outline, sharing the geometry (with the per-instance aPose) and the
+// instance matrices. Slots are refilled in list order every frame; only the changed slot range is uploaded.
+// Past cap, an enemy still simulates but isn't drawn.
+function createCrowd(scene, kind, cap) {
+  const geom = enemyTemplate(kind).geometry;
+  const pose = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
+  geom.setAttribute("aPose", pose);
+  const body = new THREE.InstancedMesh(geom, createActorMaterial(kind), cap);
+  const line = new THREE.InstancedMesh(geom, createActorOutline(kind), cap);
+  const mats = body.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  line.instanceMatrix = mats;
+  for (const m of [body, line]) {
+    m.frustumCulled = false; // crowds span the room; like the blobs, never culled as one sphere
+    m.count = 0;
+    m.visible = false;
+    scene.add(m);
+  }
+  const M = mats.array, P = pose.array;
+  let n = 0, mLo = 0, mHi = -1, pLo = 0, pHi = -1;
+  const upload = (a, lo, hi, size) => {
+    if (hi < lo) return;
+    a.clearUpdateRanges();
+    a.addUpdateRange(lo * size, (hi - lo + 1) * size);
+    a.needsUpdate = true;
+  };
+  return {
+    begin() { n = 0; mLo = pLo = cap; mHi = pHi = -1; },
+    // m: 16 floats (column-major), p: 4 floats, both Float32Arrays so the compare is exact.
+    add(m, p) {
+      if (n >= cap) return;
+      const i = n++;
+      for (let k = 0; k < 16; k++) if (M[i * 16 + k] !== m[k]) { M.set(m, i * 16); mLo = Math.min(mLo, i); mHi = i; break; }
+      for (let k = 0; k < 4; k++) if (P[i * 4 + k] !== p[k]) { P.set(p, i * 4); pLo = Math.min(pLo, i); pHi = i; break; }
+    },
+    end() {
+      body.count = line.count = n;
+      body.visible = line.visible = n > 0;
+      upload(mats, mLo, mHi, 16);
+      upload(pose, pLo, pHi, 4);
+    },
+  };
+}
+
+const m16 = new Float32Array(16), p4 = new Float32Array(4), out = [0, 0, 0, 0];
+m16[15] = 1;
+// Position, facing (about y) and the hit squash (1.15, 0.85, 1.15 easing back over SQUASH s) into m16.
+function compose(e) {
+  const k = e.squashT > 0 ? e.squashT / SQUASH : 0, sx = e.s0 * (1 + 0.15 * k), sy = e.s0 * (1 - 0.15 * k);
+  const c = Math.cos(e.facing), s = Math.sin(e.facing);
+  m16[0] = c * sx; m16[2] = -s * sx; m16[5] = sy; m16[8] = s * sx; m16[10] = c * sx;
+  m16[12] = e.x; m16[13] = e.y; m16[14] = e.z;
+}
 
 const turn = (e, tx, tz) => { e.facing = Math.atan2(tx - e.x, tz - e.z); };
 
@@ -17,6 +73,9 @@ export function createEnemies(scene, quality = "low") {
   const blobs = createBlobs(48);
   scene.add(blobs.mesh);
   const killInfo = { kind: "", x: 0, z: 0 };
+  const crowds = {};
+  for (const k of KINDS) crowds[k] = createCrowd(scene, k, k === BOSS.id ? 1 : quality === "low" ? 32 : 40);
+  let simT = 0; // pose clock: advances only with update()
 
   const self = {
     quality,
@@ -26,18 +85,15 @@ export function createEnemies(scene, quality = "low") {
     list: () => list,
     aliveCount() { let n = 0; for (const e of list) if (e.alive) n++; return n; },
     spawn(kind, x, z) {
-      const obj = makeEnemy(kind);
+      const tpl = enemyTemplate(kind);
       const def = kind === BOSS.id ? { hp: BOSS.hp } : ENEMIES[kind];
       const e = {
-        kind, obj, mesh: obj.children[0], x, z, y: 0, facing: Math.PI, hp: def.hp, maxHp: def.hp, alive: true,
-        radius: RADIUS[kind], flying: kind === "gargoyle", blobR: obj.userData.blobR, s0: obj.scale.x,
-        state: "move", t: 0, cd: 0.5 + Math.random() * 1.5, flashT: 0, dieT: 0,
+        kind, x, z, y: 0, facing: Math.PI, hp: def.hp, maxHp: def.hp, alive: true,
+        radius: RADIUS[kind], flying: kind === "gargoyle", blobR: tpl.blobR, s0: tpl.scale,
+        state: "move", t: 0, cd: 0.5 + Math.random() * 1.5, flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0,
         burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false,
         dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0,
       };
-      e.mat0 = e.mesh.material;
-      obj.position.set(x, 0, z);
-      scene.add(obj);
       list.push(e);
       return e;
     },
@@ -46,6 +102,7 @@ export function createEnemies(scene, quality = "low") {
       if (!e.alive) return;
       e.hp -= n;
       e.flashT = FLASH;
+      e.squashT = SQUASH;
       fx?.damageNumber(e.x, e.z, n);
       fx?.hitSpark(e.x, e.z);
       self.onSound?.("hit");
@@ -65,6 +122,7 @@ export function createEnemies(scene, quality = "low") {
     },
     update(dt, hero, room, projectiles, fxSys) {
       fx = fxSys;
+      simT += dt;
       blobs.begin();
       if (!hero.dead) blobs.add(hero.x, hero.z, hero.obj.userData.blobR);
       for (let i = 0; i < list.length; i++) {
@@ -77,7 +135,7 @@ export function createEnemies(scene, quality = "low") {
           if (e.burnAcc >= 5) { e.burnAcc -= 5; self.damage(e, 5); if (!e.alive) continue; }
         }
         if (hero.dead) e.state = "move";
-        else AI[e.kind](e, dt, hero, projectiles);
+        else if (!e.idle) AI[e.kind](e, dt, hero, projectiles); // idle: test-only static crowds
         collide(e, e.radius, room.solids, room.doors, e.flying);
       }
       separate(hero);
@@ -85,20 +143,41 @@ export function createEnemies(scene, quality = "low") {
         const e = list[i];
         if (!e.alive) {
           e.dieT -= dt;
-          if (e.dieT <= 0) { scene.remove(e.obj); list[i] = list[list.length - 1]; list.pop(); continue; }
-          e.obj.scale.setScalar(e.s0 * Math.max(0.01, e.dieT / DIE));
+          if (e.dieT <= 0) { // the crumble is over: burst into the Motes it dropped
+            fx?.moteBurst(e.x, e.z, MOTE_DROPS[e.kind === BOSS.id ? "boss" : e.kind] ?? 0);
+            list[i] = list[list.length - 1]; list.pop(); continue;
+          }
+          e.y = Math.max(0, e.y - dt * 4); // a gargoyle drops to the floor as it crumbles
         }
         e.flashT -= dt;
-        e.mesh.material = e.flashT > 0 ? flashMat : e.mat0;
-        e.obj.position.set(e.x, e.y, e.z);
-        e.obj.rotation.y = e.facing;
+        e.squashT -= dt;
+      }
+      for (const k of KINDS) crowds[k].begin();
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        enemyPose(e, simT, out);
+        e.act = out[1]; e.actP = out[2]; // for the test hooks
+        for (let k = 0; k < 4; k++) p4[k] = out[k];
+        compose(e);
+        crowds[e.kind].add(m16, p4);
         blobs.add(e.x, e.z, e.blobR);
       }
+      for (const k of KINDS) crowds[k].end();
       blobs.end();
     },
     clear() {
-      for (const e of list) scene.remove(e.obj);
       list.length = 0;
+      for (const k of KINDS) { crowds[k].begin(); crowds[k].end(); }
+    },
+    // Shows one instance of each kind (out of sight below the floor) so a warm-up frame compiles and draws
+    // every crowd's programs; warm(false) hides them again.
+    warm(on) {
+      p4.fill(0);
+      for (const k of KINDS) {
+        crowds[k].begin();
+        if (on) { compose({ squashT: 0, s0: 1, facing: 0, x: 0, y: -50, z: 0 }); crowds[k].add(m16, p4); }
+        crowds[k].end();
+      }
     },
   };
   let fx = null;
