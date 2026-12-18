@@ -57,10 +57,10 @@ try {
     row("user", true, String(id));
     const db = await withTimeout(Promise.resolve(window.claude?.use?.("db")), 10000);
     if (!db) return row("db", false, "unavailable");
-    const t0 = performance.now(), path = `data/users/${id}/probe`, v = { t: Date.now() };
-    await db.set(path, v);
-    const back = await db.get(path);
-    row("db", back?.t === v.t, `${Math.round(performance.now() - t0)} ms`);
+    const t0 = performance.now(), ref = db.doc(`data/users/${id}/probe`), v = { t: Date.now() };
+    await ref.set(v);
+    const snap = await ref.get();
+    row("db", snap.exists && snap.data().t === v.t, `${Math.round(performance.now() - t0)} ms`);
   } catch (e) { row("db", false, "unavailable: " + e); }
 })();
 

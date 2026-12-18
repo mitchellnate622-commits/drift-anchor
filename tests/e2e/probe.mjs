@@ -1,6 +1,10 @@
 // Run: tools/serve.sh & node tests/e2e/probe.mjs
 import { createRequire } from "node:module";
-const { chromium } = createRequire(import.meta.url)("playwright"); // global install, resolved via NODE_PATH
+import { execSync } from "node:child_process";
+const require = createRequire(import.meta.url);
+let pw;
+try { pw = require("playwright"); } catch { pw = require(execSync("npm root -g").toString().trim() + "/playwright"); }
+const { chromium } = pw;
 const b = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const p = await (await b.newContext({ viewport: { width: 896, height: 414 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true })).newPage();
 const errs = [];
