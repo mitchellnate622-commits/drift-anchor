@@ -1,0 +1,60 @@
+// Run: node tests/e2e/run.mjs [scenario]   (starts its own server on :8080)
+import { createRequire } from "node:module";
+import { execSync, spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+const require = createRequire(import.meta.url);
+let pw;
+try { pw = require("playwright"); } catch { pw = require(execSync("npm root -g").toString().trim() + "/playwright"); }
+const { chromium } = pw;
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const assert = (ok, msg) => { if (!ok) throw new Error("Assertion failed: " + msg); };
+
+const scenarios = {
+  smoke: async (page, h) => {
+    await h.waitReady();
+    await page.waitForTimeout(500);
+    const i = await h.info();
+    assert(i.calls > 0 && i.calls <= 150, `calls ${i.calls} in (0, 150]`);
+    assert(i.triangles <= 150000, `triangles ${i.triangles} <= 150000`);
+    await h.shot("smoke");
+  },
+};
+
+const name = process.argv[2] ?? "smoke";
+if (!scenarios[name]) { console.error(`Unknown scenario "${name}". Known: ${Object.keys(scenarios).join(", ")}`); process.exit(2); }
+
+const server = spawn("python3", ["-m", "http.server", "8080"], { cwd: root, stdio: "ignore" });
+let browser, failed = false;
+try {
+  for (let i = 0; ; i++) {
+    if (server.exitCode !== null) throw new Error("http.server exited (is port 8080 already in use?)");
+    try { if ((await fetch("http://localhost:8080/")).ok) break; } catch {}
+    if (i > 50) throw new Error("http.server did not answer");
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+  const ctx = await browser.newContext({ viewport: { width: 896, height: 414 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on("console", (m) => m.type() === "error" && errs.push("console: " + m.text()));
+  page.on("pageerror", (e) => errs.push("pageerror: " + e));
+  mkdirSync(`${root}/test-results`, { recursive: true });
+  const h = {
+    shot: (n) => page.screenshot({ path: `${root}/test-results/${n}.png` }),
+    info: () => page.evaluate(() => window.__game.info()),
+    waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
+  };
+  await page.goto("http://localhost:8080/?test=1");
+  await scenarios[name](page, h);
+  console.log(JSON.stringify(await h.info()));
+  if (errs.length) { failed = true; console.error(errs.join("\n")); }
+} catch (e) {
+  failed = true;
+  console.error(e);
+} finally {
+  await browser?.close();
+  server.kill();
+}
+console.log(failed ? `FAIL ${name}` : `PASS ${name}`);
+process.exit(failed ? 1 : 0);

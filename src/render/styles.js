@@ -1,0 +1,12 @@
+// Per-world look. grade multiplies sRGB color; grain/vignette are strengths; posterize is levels per channel.
+const style = (grade, grain, vignette, posterize, outline, fog, sun, ambient) =>
+  ({ grade, grain, vignette, posterize, outline, fog, light: { sun, ambient } });
+
+export const STYLES = {
+  medieval: style([1.08, 1.0, 0.84], 0.04, 0.3, 6, "#2a1a12", "#c8b48e", "#ffe0b0", "#6d5f78"),
+  // Placeholders for later worlds (unused in the slice).
+  scifi: style([0.9, 1.0, 1.1], 0.02, 0.3, 8, "#0a1420", "#1c2a3a", "#cfe8ff", "#304060"),
+  postapoc: style([1.05, 0.98, 0.85], 0.08, 0.45, 6, "#1e1a14", "#9a8a6a", "#ffd9a0", "#5a5040"),
+  overgrown: style([0.92, 1.06, 0.9], 0.04, 0.35, 7, "#10200f", "#6f8a5a", "#f0ffd0", "#3a5a40"),
+  core: style([1.0, 0.95, 1.1], 0.03, 0.5, 5, "#000000", "#120e16", "#e0d0ff", "#302040"),
+};
