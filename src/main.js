@@ -10,6 +10,7 @@ import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
+import { RIFT_BLADE } from "./core/combat.js";
 import { createTouchRouter } from "./core/touchRouter.js";
 import { createInput } from "./input.js";
 import { createHero } from "./game/hero.js";
@@ -76,13 +77,36 @@ heroScene.add(...rig.hero);
 
 const hero = createHero(heroScene, computeStats({}, {}, []));
 const caps = CAPS[quality === "high" ? "medium" : quality];
-const fx = createFx(world, caps);
+const fx = createFx(world, caps, hero.obj.userData.ghost);
 const enemies = createEnemies(world, quality);
 const projectiles = createProjectiles(world, caps.projectiles);
 hero.onSound = enemies.onSound = audio.play;
 hero.onHitLanded = (dmg, isSkill) => { feel.freeze(isSkill ? 90 : 40); if (isSkill) feel.shake(1); };
 hero.onHeroHit = (dmg) => { if (dmg >= 15) feel.shake(1); };
 enemies.onSlamLanded = () => feel.shake(1.5);
+
+// Move effects that follow the hero's actions: blade trail, dash afterimages and dust, the Spin burst.
+// None in first person, where the eye is inside the body (the hand has no blade tip to trail).
+const tipW = new THREE.Vector3(), hiltW = new THREE.Vector3(), { bladeTip } = hero.obj.userData;
+let lastAction = "none", dashGhosts = 0, dashF = 0; // dashGhosts: afterimages still to come this dash (mid, end)
+hero.onSwing = (combo) => fx.trail.begin(combo);
+hero.onDash = (x, z, f) => {
+  dashGhosts = 0;
+  if (cam.firstPerson) return;
+  fx.afterimage(x, z, f); fx.dust(x, z);
+  dashGhosts = 2; dashF = f;
+};
+function moveFx() {
+  const a = hero.anim;
+  if (a.action === "skill" && lastAction !== "skill") { fx.spinBurst(hero.x, hero.z, RIFT_BLADE.skill.radius); fx.trail.begin(3); }
+  lastAction = a.action;
+  // Sampled while the action layer is strong (heroPose's envelope ramps over p < 0.2 and p > 0.7).
+  if ((a.action !== "swing" && a.action !== "skill") || hero.dead) fx.trail.end();
+  else if (a.p > 0.1 && a.p < 0.85 && !cam.firstPerson) fx.trail.push(bladeTip.getWorldPosition(tipW), bladeTip.parent.getWorldPosition(hiltW));
+  if (hero.dead) dashGhosts = 0;
+  if (dashGhosts === 2 && (a.action !== "dash" || a.p >= 0.5)) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 1; }
+  else if (dashGhosts === 1 && a.action !== "dash") { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 0; }
+}
 
 // On-screen buttons, CSS px from the canvas's bottom-right corner: [id, right, bottom, radius].
 const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["camera", 186, 162, 32]];
@@ -178,11 +202,12 @@ function startRun(seed) {
   const unlocks = save.unlocks;
   hero.setStats(computeStats({}, {}, unlocks));
   hero.reset();
+  dashGhosts = 0; // no afterimage left over from a dash the last run ended in
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
   cam.yaw = hero.facing + Math.PI;
   const me = createRun({ seed, unlocks, def, scene: world, renderer: r, hero, enemies, projectiles, fx, quality });
   run = me;
-  run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); }); // look into the new room
+  run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", audio.play);
   run.on("kill", () => feel.freeze(90));
   run.on("end", (res) => {
@@ -207,6 +232,7 @@ function startRun(seed) {
 function warm() {
   enemies.warm(true);
   fx.slash(0, 0, 0, 1, 360, "#5ff4ff", 0.01); // the skill's full ring; the swing arc is built with the fx
+  fx.warm(); // the blade trail and a dash afterimage
   projectiles.fire({ x: 0, z: 0, dx: 1, dz: 0, speed: 0, dmg: 0, from: "enemy" });
   r.compileAll([world, heroScene], camera);
   r.render(world, heroScene, camera, def.style, 0);
@@ -268,6 +294,7 @@ r.three.setAnimationLoop((t) => {
       cam.apply(s.lookDelta, s.pinch, save.settings.sens);
       const f = feel.update(dt); // real dt: the freeze counts down in wall time
       run.update(dt * f.simScale, s, cam, dt);
+      moveFx();
       shake = f;
       if (hold?.()) { hold = null; paused = true; }
       ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, items: run.items, itemsRev: run.itemsRev });
@@ -410,5 +437,8 @@ function testHooks() {
     },
     projectilesActive: () => projectiles.active,
     fxActive: () => ({ effects: fx.active, numbers: fx.numbersActive }),
+    fxCount: () => fx.active, // pooled effects (capped by CAPS); the trail and 3 ghosts are fixed meshes outside it
+    fxCap: () => caps.effects,
+    moveFx: () => ({ trail: fx.trail.visible, ghosts: fx.ghostsVisible }),
   };
 }

@@ -526,6 +526,114 @@ const scenarios = {
     await h.shot("enemy-burst");
     await page.evaluate(() => window.__game.release());
   },
+  // Move and skill effects (seed 7, untouchable hero): the combo-3 trail, dash afterimages, the Spin burst and the
+  // enemy telegraphs; plus fire-strip damage pausing in a freeze-frame.
+  moves: async (page, h) => {
+    await h.waitReady();
+    // Strip damage runs on sim time: a fresh fx, a strip under one enemy, 50 frozen frames (sim dt 0) then 50 running.
+    const strip = await page.evaluate(async () => {
+      const THREE = await import("three"), { createFx, CAPS } = await import("/src/game/fx.js");
+      const fx = createFx(new THREE.Scene(), CAPS.low), e = { alive: true, flying: false, x: 0, z: 0, radius: 0.4, stripAcc: 0 };
+      let dealt = 0;
+      const enemies = { list: () => [e], damage: (_, n) => { dealt += n; } };
+      fx.fireStrip(-2, 0, 2, 0);
+      for (let i = 0; i < 50; i++) fx.update(1 / 60, enemies, 0);
+      const frozen = dealt;
+      for (let i = 0; i < 50; i++) fx.update(1 / 60, enemies, 1 / 60);
+      return { frozen, running: dealt };
+    });
+    console.log("strip", JSON.stringify(strip));
+    assert(strip.frozen === 0 && strip.running >= 4, `strip deals nothing frozen (${strip.frozen}), some running (${strip.running})`);
+
+    let maxCalls = 0, maxFx = 0;
+    const cap = await page.evaluate(() => window.__game.fxCap());
+    const sample = async () => {
+      const s = await page.evaluate(() => ({ fx: window.__game.fxCount(), i: window.__game.info() }));
+      maxCalls = Math.max(maxCalls, s.i.calls); maxFx = Math.max(maxFx, s.fx);
+    };
+    const btn = await page.evaluate(() => Object.fromEntries(window.__game.buttons().map((b) => [b.id, b])));
+    const tap = (id) => page.evaluate(([x, y]) => { window.__game.simulateTouch("start", 3, x, y); setTimeout(() => window.__game.simulateTouch("end", 3), 80); }, [btn[id].x, btn[id].y]);
+    const pausedNow = () => page.waitForFunction(() => window.__game.paused(), null, { timeout: 20000 });
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.godMode(true);
+      g.placeHero(0, 0);
+      g.spawn("knight", 3); g.spawn("archer", 2);
+      const es = g.enemies(), cx = es.reduce((s, e) => s + e.x, 0) / es.length, cz = es.reduce((s, e) => s + e.z, 0) / es.length;
+      g.camera.preset("third");
+      g.camera.yaw = Math.atan2(-cx, -cz); // behind the hero, looking at the group
+    });
+
+    // Hold Attack; pause in slow motion late in the third combo hit, the trail drawn from the hero's side.
+    await page.evaluate(([x, y]) => window.__game.simulateTouch("start", 2, x, y), [btn.attack.x, btn.attack.y]);
+    await page.evaluate(() => window.__game.holdWhen(() => {
+      const g = window.__game, a = g.hero.anim, hit = a.action === "swing" && a.combo === 2 && a.p >= 0.55;
+      if (hit) { g.camera.yaw = g.hero().facing + Math.PI + 1.9; g.camera.dist = 3.5; g.camera.pitch = 0.2; g.camera.snap(); }
+      return hit;
+    }, 0.3));
+    await pausedNow();
+    await page.evaluate(() => window.__game.simulateTouch("end", 2));
+    await page.waitForTimeout(150);
+    await sample();
+    let m = await page.evaluate(() => window.__game.moveFx());
+    assert(m.trail, "the combo-3 trail is drawn");
+    await h.shot("trail-3");
+    await page.evaluate(() => window.__game.release());
+
+    // Dash from the room's centre, seen side-on; pause 0.1 s in (the dash is 0.2 s).
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.clearAll(); g.placeHero(0, 0);
+      g.camera.yaw = g.hero().facing + Math.PI / 2; g.camera.dist = 5; g.camera.snap();
+    });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__game.holdWhen(() => window.__game.hero.anim.action !== "dash" && window.__game.moveFx().ghosts >= 2, 1));
+    await tap("dash");
+    await pausedNow();
+    await page.waitForTimeout(150);
+    await sample();
+    m = await page.evaluate(() => window.__game.moveFx());
+    assert(m.ghosts >= 2, `dash afterimages ${m.ghosts} >= 2`);
+    await h.shot("dash-ghosts");
+    await page.evaluate(() => window.__game.release());
+
+    // The Spin slash among knights, from above.
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.placeHero(0, 0); g.spawnTest("knight", 3);
+      g.camera.preset("third"); g.camera.dist = 7; g.camera.pitch = 0.9; g.camera.snap();
+    });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__game.holdWhen(() => window.__game.hero.anim.action === "skill" && window.__game.hero.anim.p >= 0.6, 0.3));
+    await tap("skill");
+    await pausedNow();
+    await page.waitForTimeout(150);
+    await sample();
+    await h.shot("spin");
+    await page.evaluate(() => window.__game.release());
+
+    // Telegraphs: a knight's wind-up glint, then an archer's bow line, each side-on as in enemy-anim.
+    for (const [kind, act, p] of [["knight", "windup", 0.25], ["archer", "draw", 0.8]]) {
+      await page.evaluate((kind) => { const g = window.__game; g.clearAll(); g.placeHero(0, 0); g.spawn(kind); }, kind);
+      await page.evaluate(([kind, act, p]) => window.__game.holdWhen(() => {
+        const g = window.__game, e = g.enemies().find((q) => q.kind === kind);
+        if (!e || g.enemyState(kind) !== act || g.enemyProgress(kind) < p) return false;
+        const me = g.hero(), dx = e.x - me.x, dz = e.z - me.z, l = Math.hypot(dx, dz) || 1;
+        g.camera.yaw = Math.atan2(-dx, -dz) + (kind === "knight" ? 0.9 : 0.5); // the enemy ahead and to one side
+        g.camera.dist = kind === "knight" ? 2.6 : 3.5; g.camera.pitch = 0.25;
+        g.camera.snap();
+        return true;
+      }, 0.3), [kind, act, p]);
+      await pausedNow();
+      await page.waitForTimeout(150);
+      await sample();
+      await h.shot(kind === "knight" ? "glint" : "bow");
+      await page.evaluate(() => window.__game.release());
+    }
+    console.log("moves", JSON.stringify({ maxCalls, maxFx, cap }));
+    assert(maxCalls <= 150, `calls ${maxCalls} <= 150`);
+    assert(maxFx <= cap, `effects ${maxFx} <= ${cap}`);
+  },
   storm: async (page, h) => {
     await h.waitReady();
     await page.evaluate(() => {
@@ -593,7 +701,7 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk"].includes(name) ? "&seed=7" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves"].includes(name) ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

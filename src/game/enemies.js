@@ -3,7 +3,7 @@ import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline } from "../render/actorShader.js";
 import { ENEMIES, BOSS, inSwing } from "../core/combat.js";
 import { collide } from "../core/collide.js";
-import { enemyPose } from "../core/enemyPose.js";
+import { enemyPose, ACTIONS } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
 
 const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, hollow_regent: 1.0 };
@@ -91,7 +91,7 @@ export function createEnemies(scene, quality = "low") {
         kind, x, z, y: 0, facing: Math.PI, hp: def.hp, maxHp: def.hp, alive: true,
         radius: RADIUS[kind], flying: kind === "gargoyle", blobR: tpl.blobR, s0: tpl.scale,
         state: "move", t: 0, cd: 0.5 + Math.random() * 1.5, flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0,
-        burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false,
+        burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, drawing: false, aimX: 0, aimZ: 0,
         dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0,
       };
       list.push(e);
@@ -104,7 +104,7 @@ export function createEnemies(scene, quality = "low") {
       e.flashT = FLASH;
       e.squashT = SQUASH;
       fx?.damageNumber(e.x, e.z, n);
-      fx?.hitSpark(e.x, e.z);
+      fx?.hitSpark(e.x, e.z, n);
       self.onSound?.("hit");
       if (burn) { e.burnT = 3; fx?.burn(e); }
       if (e.kind === BOSS.id && !e.summoned && e.hp > 0 && e.hp <= e.maxHp * BOSS.summonAt) {
@@ -156,7 +156,12 @@ export function createEnemies(scene, quality = "low") {
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
         enemyPose(e, simT, out);
-        e.act = out[1]; e.actP = out[2]; // for the test hooks
+        e.act = out[1]; e.actP = out[2]; // for the test hooks and telegraphs
+        if (e.act === ACTIONS.draw) { // the archer's aim line, to where the hero stood when the draw began
+          if (!e.drawing) { e.drawing = true; e.aimX = hero.x; e.aimZ = hero.z; }
+          const dx = e.aimX - e.x, dz = e.aimZ - e.z, l = Math.hypot(dx, dz) || 1;
+          fx?.bowLine(e.x + (dx / l) * 0.5, e.z + (dz / l) * 0.5, e.aimX, e.aimZ, e.actP);
+        } else e.drawing = false;
         for (let k = 0; k < 4; k++) p4[k] = out[k];
         compose(e);
         crowds[e.kind].add(m16, p4);
@@ -215,7 +220,11 @@ export function createEnemies(scene, quality = "low") {
       if (e.state === "move") {
         turn(e, hero.x, hero.z);
         if (d > K.range) step(e, dx, dz, K.speed, dt);
-        else { e.state = "windup"; e.t = K.windup; }
+        else {
+          e.state = "windup"; e.t = K.windup;
+          const c = Math.cos(e.facing), s = Math.sin(e.facing); // a glint on the blade tip, model (0.42, 1.62, 0.53)
+          fx?.glint(e.x + 0.42 * c + 0.53 * s, 1.62, e.z - 0.42 * s + 0.53 * c);
+        }
       } else if (e.state === "windup") {
         turn(e, hero.x, hero.z);
         e.y = 0.08 * Math.sin((1 - e.t / K.windup) * Math.PI); // a little hop as it raises the blade
@@ -279,7 +288,7 @@ export function createEnemies(scene, quality = "low") {
         }
       } else if (e.state === "slam") {
         if (e.t <= 0) {
-          fx?.hitSpark(e.cx, e.cz);
+          fx?.hitSpark(e.cx, e.cz, BOSS.slam.dmg * 2); // a slam reads bigger than its damage
           self.onSlamLanded?.();
           if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= BOSS.slam.radius) hero.hit(BOSS.slam.dmg);
           e.state = "recover"; e.t = 0.6; e.slamCd = BOSS.slam.cd; e.next = "sweep";

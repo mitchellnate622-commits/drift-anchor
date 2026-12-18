@@ -42,11 +42,11 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
     // dt drives the simulation (0 in a freeze-frame); realDt (default dt) drives effects.
     update(dt, input, cam, realDt = dt) {
       if (self.state === "dead") hero.animate(dt); // the death pose plays on under the end dialog
-      if (self.state === "choose" || self.state === "dead") return void fx.update(realDt, enemies); // effects fade out behind the dialog
+      if (self.state === "choose" || self.state === "dead") return void fx.update(realDt, enemies, dt); // effects fade out behind the dialog
       hero.update(dt, input, cam, room, enemies, fx);
       enemies.update(dt, hero, room, projectiles, fx);
       projectiles.update(dt, hero, enemies, room);
-      fx.update(realDt, enemies);
+      fx.update(realDt, enemies, dt); // strip damage on sim time: none lands in a freeze-frame
       if (self.state === "victory") return;
       if (hero.dead) return end(false);
       const alive = enemies.aliveCount();

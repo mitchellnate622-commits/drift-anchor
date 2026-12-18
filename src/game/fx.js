@@ -6,9 +6,13 @@ export const CAPS = {
   medium: { projectiles: 120, effects: 80, numbers: 30 },
 };
 
-const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5;
+const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9;
 const MOTE_MAX = 12; // particles in one burst
-const PTS_PER = 5, SEGS = 5, SLASHES = 4;
+const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16;
+// Blade trail: one ribbon of TRAIL_N segments; a sample lives TRAIL_LIFE s, the ribbon fades over TRAIL_FADE s after end().
+const TRAIL_N = 24, TRAIL_LIFE = 0.3, TRAIL_FADE = 0.15, GHOSTS = 3, GHOST_LIFE = 0.25;
+// Per trail style (the 3 combo hits, then the Spin slash): color, and how far down the blade the ribbon reaches.
+const TRAIL_COLOR = ["#5ff4ff", "#e9f6f8", "#ffd37a", "#5ff4ff"], TRAIL_WIDTH = [0.5, 0.5, 0.9, 0.7];
 const pointScale = { value: 400 }; // drawing-buffer height / 2, set by resize()
 
 // Additive round points, sized in world units: one draw call for every spark, flame and ember.
@@ -16,19 +20,25 @@ const glowMat = () => new THREE.ShaderMaterial({
   uniforms: { halfH: pointScale },
   vertexShader: `
     uniform float halfH;
-    attribute vec3 color; attribute float size;
-    varying vec3 vColor;
+    attribute vec3 color; attribute float size; attribute float shape;
+    varying vec3 vColor; varying float vShape;
     void main() {
       vec4 mv = modelViewMatrix * vec4(position, 1.0);
       gl_Position = projectionMatrix * mv;
       gl_PointSize = min(256.0, size * projectionMatrix[1][1] * halfH / max(0.1, -mv.z));
-      vColor = color;
+      vColor = color; vShape = shape;
     }`,
   fragmentShader: `
-    varying vec3 vColor;
+    varying vec3 vColor; varying float vShape;
     void main() {
       float a = max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0);
-      gl_FragColor = vec4(vColor * a * a, 1.0);
+      a *= a;
+      if (vShape > 0.5) { // a four-pointed star: thin bright arms over a small core
+        vec2 d = abs(gl_PointCoord - 0.5) * 2.0;
+        float arms = max((1.0 - d.x) * max(0.0, 1.0 - d.y * 7.0), (1.0 - d.y) * max(0.0, 1.0 - d.x * 7.0));
+        a = max(a * a * 1.5, arms * arms);
+      }
+      gl_FragColor = vec4(vColor * a, 1.0);
     }`,
   blending: THREE.AdditiveBlending, transparent: true, depthWrite: false,
 });
@@ -84,12 +94,13 @@ function attrs(geom, n, spec) {
 
 // Effects: sparks, burns, arcs, telegraph rings and fire strips share one pool capped at caps.effects;
 // damage numbers have their own pool. Records are reused, buffers are rewritten in place each frame.
-export function createFx(scene, caps) {
+// ghost: the hero's afterimage geometry (models.js userData.ghost); without it afterimage() does nothing.
+export function createFx(scene, caps, ghost = null) {
   const live = [], nums = [];
   const pool = createPool(caps.effects, () => ({ kind: 0, t: 0, dur: 0, x: 0, z: 0, x1: 0, z1: 0, r: 0, e: null, seed: 0 }));
   const numPool = createPool(caps.numbers, () => ({ x: 0, z: 0, n: 0, t: 0 }));
 
-  const pGeom = new THREE.BufferGeometry(), P = attrs(pGeom, caps.effects * PTS_PER, [["position", 3], ["color", 3], ["size", 1]]);
+  const pGeom = new THREE.BufferGeometry(), P = attrs(pGeom, caps.effects * PTS_PER, [["position", 3], ["color", 3], ["size", 1], ["shape", 1]]);
   const points = new THREE.Points(pGeom, glowMat());
   const lGeom = new THREE.BufferGeometry(), L = attrs(lGeom, caps.effects * SEGS * 2, [["position", 3], ["color", 3]]);
   const lines = new THREE.LineSegments(lGeom, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
@@ -124,6 +135,70 @@ export function createFx(scene, caps) {
   }
   let nextSlash = 0;
 
+  // Blade trail ribbon. Sample i (0 newest) is vertices 2i (tip) and 2i+1 (toward the hilt). In the world scene,
+  // like the swing arcs: depth-tested against walls, styled with the world, and drawn under the hero.
+  const tGeom = new THREE.BufferGeometry(), T = attrs(tGeom, (TRAIL_N + 1) * 2, [["position", 3], ["color", 3]]);
+  const tIdx = new Uint16Array(TRAIL_N * 6);
+  for (let i = 0; i < TRAIL_N; i++) tIdx.set([2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2], i * 6);
+  tGeom.setIndex(new THREE.BufferAttribute(tIdx, 1));
+  const tMat = new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  const ribbon = new THREE.Mesh(tGeom, tMat);
+  ribbon.frustumCulled = false;
+  ribbon.visible = false;
+  scene.add(ribbon);
+  const ages = new Float32Array(TRAIL_N + 1), tBase = new THREE.Color();
+  let tCount = 0, tFade = 0, tEnding = false, tWidth = 0.5;
+  const trailDraw = () => {
+    for (let i = 0; i < tCount; i++) {
+      const a = Math.max(0, 1 - ages[i] / TRAIL_LIFE), tipK = 1.5 * a * a, baseK = 0.3 * a * a; // over 1: the tip burns toward white
+      T.color.fill(tipK, i * 6, i * 6 + 3); T.color.fill(baseK, i * 6 + 3, i * 6 + 6);
+    }
+    ribbon.visible = tCount >= 2 && tFade > 0;
+    tMat.color.copy(tBase).multiplyScalar(tFade);
+    flush(tGeom, Math.max(0, tCount - 1) * 6);
+  };
+  const trail = {
+    begin(style) {
+      tBase.set(TRAIL_COLOR[style] ?? TRAIL_COLOR[0]);
+      tWidth = TRAIL_WIDTH[style] ?? TRAIL_WIDTH[0];
+      tCount = 0; tFade = 1; tEnding = false;
+      trailDraw();
+    },
+    // tip, hilt: world positions of the blade tip and the blade's root; the ribbon spans tWidth of that from the tip.
+    push(tip, hilt) {
+      if (tEnding || tFade <= 0) return;
+      const P0 = T.position;
+      if (tCount && Math.abs(P0[0] - tip.x) + Math.abs(P0[1] - tip.y) + Math.abs(P0[2] - tip.z) < 0.005) return; // held still (freeze-frame)
+      P0.copyWithin(6, 0, TRAIL_N * 6); ages.copyWithin(1, 0, TRAIL_N);
+      P0[0] = tip.x; P0[1] = tip.y; P0[2] = tip.z;
+      P0[3] = tip.x + (hilt.x - tip.x) * tWidth; P0[4] = tip.y + (hilt.y - tip.y) * tWidth; P0[5] = tip.z + (hilt.z - tip.z) * tWidth;
+      ages[0] = 0;
+      tCount = Math.min(TRAIL_N + 1, tCount + 1);
+      trailDraw();
+    },
+    end() { tEnding = true; },
+    get visible() { return ribbon.visible; },
+  };
+  // Ages the trail on sim time, so it holds still with the blade in a freeze-frame.
+  const trailUpdate = (dt) => {
+    if (tFade <= 0) return;
+    for (let i = 0; i < tCount; i++) ages[i] += dt;
+    while (tCount && ages[tCount - 1] >= TRAIL_LIFE) tCount--;
+    if (tEnding) tFade = Math.max(0, tFade - dt / TRAIL_FADE);
+    trailDraw();
+  };
+
+  // Dash afterimages: GHOSTS meshes reused round-robin, one material each (made once) for its own opacity.
+  const ghosts = [];
+  if (ghost) for (let i = 0; i < GHOSTS; i++) {
+    const m = new THREE.Mesh(ghost, new THREE.MeshBasicMaterial({ color: "#5ff4ff", blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+    m.visible = false;
+    m.userData.t = 0;
+    scene.add(m);
+    ghosts.push(m);
+  }
+  let nextGhost = 0;
+
   const add = (kind, dur, x, z) => {
     const f = pool.acquire();
     if (!f) return null;
@@ -133,19 +208,20 @@ export function createFx(scene, caps) {
   };
   const tmp = new THREE.Color(), m4 = new THREE.Matrix4();
   let np = 0, nl = 0, nr = 0;
-  const put = (x, y, z, r, g, b, s) => {
+  const put = (x, y, z, r, g, b, s, shape = 0) => {
     if (np >= caps.effects * PTS_PER) return;
     P.position[np * 3] = x; P.position[np * 3 + 1] = y; P.position[np * 3 + 2] = z;
     P.color[np * 3] = r; P.color[np * 3 + 1] = g; P.color[np * 3 + 2] = b;
+    P.shape[np] = shape;
     P.size[np++] = s;
   };
-  const ring = (x, z, s, k) => {
+  const ring = (x, z, s, k, r = 1, g = 0.25, b = 0.12) => {
     rings.setMatrixAt(nr, m4.makeScale(s, 1, s).setPosition(x, 0.04, z));
-    rings.setColorAt(nr++, tmp.setRGB(1 * k, 0.25 * k, 0.12 * k));
+    rings.setColorAt(nr++, tmp.setRGB(r * k, g * k, b * k));
   };
-  const vtx = (x, y, z, k) => {
+  const vtx = (x, y, z, k, r = 0.55, g = 0.95, b = 1) => {
     L.position[nl * 3] = x; L.position[nl * 3 + 1] = y; L.position[nl * 3 + 2] = z;
-    L.color[nl * 3] = 0.55 * k; L.color[nl * 3 + 1] = 0.95 * k; L.color[nl * 3 + 2] = 1 * k;
+    L.color[nl * 3] = r * k; L.color[nl * 3 + 1] = g * k; L.color[nl * 3 + 2] = b * k;
     nl++;
   };
   const flush = (g, n) => {
@@ -157,7 +233,49 @@ export function createFx(scene, caps) {
     get active() { return pool.active; },
     get numbersActive() { return numPool.active; },
     resize(bufferHeight) { pointScale.value = bufferHeight / 2; },
-    hitSpark(x, z) { add(SPARK, 0.3, x, z); },
+    trail,
+    // A spark sized to the damage dealt.
+    hitSpark(x, z, dmg = 10) {
+      const f = add(SPARK, 0.3, x, z);
+      if (f) f.r = Math.min(2, Math.max(0.6, 0.6 + dmg / 25));
+    },
+    // One fading cyan silhouette of the hero, in the rest pose, at (x, z) facing `facing`.
+    afterimage(x, z, facing) {
+      if (!ghosts.length) return;
+      const m = ghosts[nextGhost];
+      nextGhost = (nextGhost + 1) % ghosts.length;
+      m.position.set(x, 0, z);
+      m.rotation.y = facing;
+      m.userData.t = 0;
+      m.material.opacity = 0.5;
+      m.visible = true;
+    },
+    get ghostsVisible() {
+      let n = 0;
+      for (const m of ghosts) if (m.visible) n++;
+      return n;
+    },
+    dust(x, z) { add(DUST, 0.45, x, z); },
+    // The Spin slash: a ground ring growing to radius r and SPIN_SPARKS sparks flung out to it.
+    spinBurst(x, z, r) {
+      const f = add(SPIN, 0.45, x, z);
+      if (f) f.r = r;
+    },
+    // A knight's wind-up: a star on its blade at height y.
+    glint(x, y, z) {
+      const f = add(GLINT, 0.25, x, z);
+      if (f) f.x1 = y;
+    },
+    // An archer's draw: a line from the bow to its aim point, alpha p. Drawn for one frame: call it every frame.
+    bowLine(fromX, fromZ, toX, toZ, p) {
+      const f = add(BOW, 1, fromX, fromZ);
+      if (f) { f.x1 = toX; f.z1 = toZ; f.r = p; }
+    },
+    // Shows the trail and a ghost for one warm-up frame, so their programs compile before a fight (clear() hides them).
+    warm() {
+      ribbon.visible = true;
+      if (ghosts.length) ghosts[0].visible = true;
+    },
     // A dead enemy's burst of n Motes (one effect, at most MOTE_MAX particles).
     moteBurst(x, z, n) {
       const f = add(MOTES, 0.8, x, z);
@@ -173,6 +291,9 @@ export function createFx(scene, caps) {
       for (const d of nums) numPool.release(d);
       live.length = nums.length = 0;
       for (const m of slashes) m.visible = false;
+      for (const m of ghosts) m.visible = false;
+      tCount = 0; tFade = 0;
+      trailDraw();
       rings.count = 0;
       flush(pGeom, 0); flush(lGeom, 0); flush(dGeom, 0);
     },
@@ -210,11 +331,23 @@ export function createFx(scene, caps) {
       m.userData.base.set(color);
       m.visible = true;
     },
-    // enemies: the enemies system (fire strips hurt through enemies.damage).
-    update(dt, enemies) {
+    // dt: real time, for the visuals. enemies: the enemies system (fire strips hurt through enemies.damage).
+    // simDt: simulation time (0 in a freeze-frame), for fire-strip damage and the blade trail.
+    update(dt, enemies, simDt = dt) {
       np = nl = nr = 0;
+      trailUpdate(simDt);
       for (let i = live.length - 1; i >= 0; i--) {
         const f = live[i];
+        if (f.kind === BOW) { // one frame only
+          const k = f.r, dx = f.x1 - f.x, dz = f.z1 - f.z;
+          vtx(f.x, 1.25, f.z, k, 1, 0.3, 0.2); vtx(f.x1, 1.0, f.z1, k, 1, 0.3, 0.2);
+          for (let j = 1; j <= 5; j++) { const u = j / 6; put(f.x + dx * u, 1.25 - 0.25 * u, f.z + dz * u, 1.2 * k, 0.35 * k, 0.15 * k, 0.15 + 0.15 * k); }
+          put(f.x1, 1.0, f.z1, 1.2 * k, 0.3 * k, 0.15 * k, 0.5 * k); // the aim point
+          live[i] = live[live.length - 1];
+          live.pop();
+          pool.release(f);
+          continue;
+        }
         f.t += dt;
         const p = f.t / f.dur, k = 1 - p;
         if (p >= 1 || (f.kind === BURN && !f.e.alive)) {
@@ -225,17 +358,35 @@ export function createFx(scene, caps) {
           continue;
         }
         if (f.kind === SPARK) {
-          put(f.x, 1.1, f.z, 1 * k, 0.9 * k, 0.6 * k, 1.4 * k + 0.2);
+          const s = f.r;
+          put(f.x, 1.1, f.z, 1 * k, 0.9 * k, 0.6 * k, (1.4 * k + 0.2) * s);
           for (let j = 0; j < 4; j++) {
-            const a = f.seed + j * 1.57, d = 0.2 + p * 0.9;
-            put(f.x + Math.sin(a) * d, 1.1 + p * (0.6 - j * 0.3), f.z + Math.cos(a) * d, 1 * k, 0.55 * k, 0.15 * k, 0.35);
+            const a = f.seed + j * 1.57, d = (0.2 + p * 0.9) * s;
+            put(f.x + Math.sin(a) * d, 1.1 + p * (0.6 - j * 0.3) * s, f.z + Math.cos(a) * d, 1 * k, 0.55 * k, 0.15 * k, 0.35 * s);
           }
         } else if (f.kind === BURN) {
+          // Three flames licking up the body, circling it so they show from any side.
           const e = f.e;
-          for (let j = 0; j < 2; j++) {
-            const fl = 0.6 + 0.4 * Math.sin(f.t * 14 + j * 2 + f.seed);
-            put(e.x + (j ? 0.18 : -0.18), 0.5 + j * 0.6 + fl * 0.2, e.z, 1 * fl, 0.45 * fl, 0.1 * fl, 0.7);
+          for (let j = 0; j < 3; j++) {
+            const fl = 0.65 + 0.35 * Math.sin(f.t * 14 + j * 2.1 + f.seed), a = f.seed + j * 2.1 + f.t * 3;
+            put(e.x + Math.sin(a) * 0.28, 0.75 + j * 0.3 + fl * 0.15, e.z + Math.cos(a) * 0.28, 1.3 * fl, 0.6 * fl, 0.12 * fl, 0.95 - j * 0.15);
           }
+        } else if (f.kind === DUST) {
+          for (let j = 0; j < PTS_PER; j++) {
+            const a = f.seed + j * 1.26, d = 0.25 + p * 0.6;
+            put(f.x + Math.sin(a) * d, 0.12 + p * 0.35, f.z + Math.cos(a) * d, 0.35 * k, 0.5 * k, 0.55 * k, 0.4 + p * 0.6);
+          }
+        } else if (f.kind === SPIN) {
+          const u = 1 - k * k; // fast out, slowing
+          ring(f.x, f.z, Math.max(0.05, f.r * (0.35 + 0.65 * u)), 1.2 * k, 0.37, 0.96, 1);
+          ring(f.x, f.z, f.r, 0.5 * k, 0.37, 0.96, 1);
+          for (let j = 0; j < SPIN_SPARKS; j++) {
+            const a = f.seed + (j * Math.PI * 2) / SPIN_SPARKS, d = 0.4 + f.r * u * (0.8 + 0.2 * (j & 1));
+            put(f.x + Math.sin(a) * d, 1.0 + 0.5 * p - 1.2 * p * p, f.z + Math.cos(a) * d, 0.7 * k, 1 * k, 1 * k, 0.35);
+          }
+        } else if (f.kind === GLINT) {
+          const s = Math.sin(Math.PI * Math.min(1, p * 1.6)); // flares quickly, then dims
+          put(f.x, f.x1, f.z, 1.6 * s, 1.5 * s, 1.2 * s, 1.5 * s + 0.1, 1);
         } else if (f.kind === STRIP) {
           for (let j = 0; j < PTS_PER; j++) {
             const u = j / (PTS_PER - 1), fl = (0.6 + 0.4 * Math.sin(f.t * 12 + j * 1.7)) * Math.min(1, k * 3);
@@ -248,7 +399,7 @@ export function createFx(scene, caps) {
             if (!e.alive || e.flying) continue;
             const u = Math.max(0, Math.min(1, ((e.x - f.x) * sx + (e.z - f.z) * sz) / l2));
             if (Math.hypot(e.x - f.x - sx * u, e.z - f.z - sz * u) > 0.7 + e.radius) continue;
-            e.stripAcc += 8 * dt;
+            e.stripAcc += 8 * simDt;
             if (e.stripAcc >= 4) { e.stripAcc -= 4; enemies.damage(e, 4); }
           }
         } else if (f.kind === MOTES) {
@@ -262,15 +413,18 @@ export function createFx(scene, caps) {
           ring(f.x, f.z, f.r, 0.9);
           ring(f.x, f.z, Math.max(0.05, f.r * p), 0.45 + 0.4 * p);
         } else if (f.kind === ARC) {
-          let px = f.x, pz = f.z, py = 1.2;
+          // A jagged bolt at chest height; glow points on its joints, since lines are one pixel wide.
+          let px = f.x, pz = f.z, py = 1.0;
+          put(px, py, pz, 0.5 * k, 0.9 * k, 1 * k, 0.6);
           for (let j = 1; j <= SEGS; j++) {
-            const u = j / SEGS, jit = j < SEGS ? 0.35 : 0;
+            const u = j / SEGS, jit = j < SEGS ? 0.45 : 0;
             const x = f.x + (f.x1 - f.x) * u + (Math.random() - 0.5) * jit, z = f.z + (f.z1 - f.z) * u + (Math.random() - 0.5) * jit;
-            const y = 1.2 + (Math.random() - 0.5) * jit;
-            vtx(px, py, pz, k); vtx(x, y, z, k);
+            const y = 1.0 + (Math.random() - 0.5) * jit;
+            vtx(px, py, pz, 1.4 * k); vtx(x, y, z, 1.4 * k);
+            if (j < SEGS) put(x, y, z, 0.4 * k, 0.8 * k, 1 * k, 0.3);
             px = x; py = y; pz = z;
           }
-          put(f.x1, 1.2, f.z1, 0.5 * k, 0.9 * k, 1 * k, 0.8);
+          put(f.x1, 1.0, f.z1, 0.6 * k, 1 * k, 1 * k, 1.1);
         }
       }
 
@@ -300,6 +454,13 @@ export function createFx(scene, caps) {
         const p = u.t / u.dur, s = u.r * (0.75 + 0.25 * p);
         m.scale.set(s, 1, s);
         m.material.color.copy(u.base).multiplyScalar(1 - p * p);
+      }
+
+      for (const m of ghosts) {
+        if (!m.visible) continue;
+        m.userData.t += dt;
+        if (m.userData.t >= GHOST_LIFE) { m.visible = false; continue; }
+        m.material.opacity = 0.5 * (1 - m.userData.t / GHOST_LIFE);
       }
 
       flush(pGeom, np); flush(lGeom, nl); flush(dGeom, nd);
