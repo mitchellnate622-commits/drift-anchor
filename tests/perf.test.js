@@ -25,6 +25,11 @@ test("dynres recovers at a steady 60 Hz (16.7 ms) but not at 18 ms", () => {
   for (let i = 0; i < 240; i++) e.update(18);
   assert.equal(e.value, 1);
 });
+test("dynres does not rise on a GPU-bound 16.7/33.3 ms mix", () => {
+  const d = createDynRes({ start: 1 });
+  for (let i = 0; i < 120; i++) d.update(i % 2 ? 33.3 : 16.7);
+  assert.ok(d.value <= 1, `value ${d.value} <= 1`);
+});
 test("cap detector trips after 120 intervals in 32-35ms with work < 10, resets on 16ms", () => {
   const c = createCapDetector();
   for (let i = 0; i < 119; i++) c.add(33, 5);

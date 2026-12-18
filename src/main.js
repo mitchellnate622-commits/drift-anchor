@@ -131,7 +131,10 @@ function openMenu() {
   });
 }
 const pause = () => { if (state === "run") openMenu(); };
-document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pause();
+  else drawnPaused = false; // the paused backdrop may be gone after a tab switch: draw it again
+});
 
 function openShop() {
   if (state !== "hub") return;
@@ -224,7 +227,7 @@ else hero.reset({ facing: -0.4 }); // facing out of the hub, a little toward the
 hub.update(camera, 0);
 r.compileAll([hub.scene, heroScene], camera);
 
-let w = 0, h = 0, last = 0, first = true, ratio = 0, capToasted = false, lastWork = 0, drawnPaused = false;
+let w = 0, h = 0, last = 0, first = true, ratio = 0, capToasted = false, drawnPaused = false;
 let perfT = 0, frames = 0, msSum = 0;
 const buf = new THREE.Vector2();
 r.three.setAnimationLoop((t) => {
@@ -236,8 +239,9 @@ r.three.setAnimationLoop((t) => {
   if (rotateEl.hidden === portrait) rotateEl.hidden = !portrait;
   if (portrait) return void pause(); // nothing simulates or draws behind the rotate screen
 
-  // Not fed: hitches and tab switches (> 100 ms), and a 30 Hz cap (Low Power Mode) that is not our load.
-  const skipDyn = interval > 100 || capDetector.capped30 || (interval >= 30 && interval <= 36 && lastWork < 10);
+  // Not fed: hitches and tab switches (> 100 ms), and a detected 30 Hz cap (Low Power Mode) that is not our load.
+  // No per-frame 30 Hz guess: work time is JS only, so GPU-bound 33 ms frames must still reach dynres.
+  const skipDyn = interval > 100 || capDetector.capped30;
   const pr = Math.min(skipDyn ? dyn.value : dyn.update(interval), window.devicePixelRatio || 1);
   if (pr !== ratio) { ratio = pr; r.setPixelRatio(pr); w = 0; } // w = 0: redo the size-dependent setup below
   // Polled, not only on "resize": iOS reports the new size late after a rotation.
@@ -273,7 +277,6 @@ r.three.setAnimationLoop((t) => {
   }
 
   const work = performance.now() - t0;
-  lastWork = work;
   capDetector.add(interval, work);
   if (capDetector.capped30 && !capToasted) { capToasted = true; ui.toast("Running at 30 FPS. Low Power Mode may be on."); }
   frames++;
