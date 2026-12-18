@@ -537,13 +537,13 @@ const scenarios = {
       let dealt = 0;
       const enemies = { list: () => [e], damage: (_, n) => { dealt += n; } };
       fx.fireStrip(-2, 0, 2, 0);
-      for (let i = 0; i < 50; i++) fx.update(1 / 60, enemies, 0);
+      for (let i = 0; i < 150; i++) fx.update(1 / 60, enemies, 0); // 2.5 s frozen: longer than the strip's 2 s life
       const frozen = dealt;
       for (let i = 0; i < 50; i++) fx.update(1 / 60, enemies, 1 / 60);
       return { frozen, running: dealt };
     });
     console.log("strip", JSON.stringify(strip));
-    assert(strip.frozen === 0 && strip.running >= 4, `strip deals nothing frozen (${strip.frozen}), some running (${strip.running})`);
+    assert(strip.frozen === 0 && strip.running >= 4, `strip lives and deals nothing while frozen (${strip.frozen}), some running (${strip.running})`);
 
     let maxCalls = 0, maxFx = 0;
     const cap = await page.evaluate(() => window.__game.fxCap());
@@ -634,6 +634,62 @@ const scenarios = {
     assert(maxCalls <= 150, `calls ${maxCalls} <= 150`);
     assert(maxFx <= cap, `effects ${maxFx} <= ${cap}`);
   },
+  // The whole feature in one run: pause mid-swing (the hero's box is pixel-identical), finish the floor, the Screen shake setting survives a reload.
+  anim: async (page, h) => {
+    await h.waitReady();
+    let maxCalls = 0;
+    const sample = async () => { maxCalls = Math.max(maxCalls, (await h.info()).calls); };
+    const dir = await page.evaluate(() => {
+      const rs = window.__game.run.rooms();
+      window.__game.godMode(true);
+      return Object.entries(rs[0].doors).find(([, n]) => rs[n].type === "combat")?.[0];
+    });
+    assert(dir, "seed 7 has a combat room next to the start");
+    await page.evaluate((d) => window.__game.run.enterDoor(d), dir);
+    assert(await page.evaluate(() => window.__game.run.state()) === "fight", "the combat room starts a fight");
+    const atk = await page.evaluate(() => window.__game.buttons().find((b) => b.id === "attack"));
+    await page.evaluate(([x, y]) => window.__game.simulateTouch("start", 2, x, y), [atk.x, atk.y]);
+    await page.waitForFunction(() => window.__game.hero.anim.action === "swing", null, { timeout: 10000 });
+    await page.click(".menu-btn");
+    await page.waitForSelector("#menu .dialog");
+    assert(await page.evaluate(() => window.__game.paused()), "the menu pauses the run");
+    await page.waitForTimeout(300); // the one paused frame is drawn
+    const rect = await page.evaluate(() => window.__game.heroScreenRect());
+    assert(rect.w > 5 && rect.h > 5, `hero box ${JSON.stringify(rect)} is on screen`);
+    const clip = { x: rect.x, y: rect.y, width: rect.w, height: rect.h };
+    const a = await page.screenshot({ clip });
+    await page.waitForTimeout(500);
+    const b = await page.screenshot({ clip });
+    assert(a.equals(b), "the paused hero's box is pixel-identical 0.5 s apart");
+    await sample();
+    // Screen shake: off in the menu, saved, still off after a reload.
+    const was = await page.evaluate(() => window.__game.feel().enabled);
+    assert(was, "Screen shake starts on");
+    await page.click("#menu .toggle[data-key=shake]");
+    assert(!(await page.evaluate(() => window.__game.feel().enabled)), "the toggle turns Screen shake off");
+    await page.click("#menu .resume");
+    await page.evaluate(() => window.__game.simulateTouch("end", 2));
+    // Clear this room, take its Echo, step back to the start, then finish the floor as `floor` does.
+    await page.evaluate(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.state() === "choose", null, { timeout: 5000 });
+    await page.waitForTimeout(300);
+    await page.click("#overlay .card >> nth=0");
+    await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+    assert(await page.evaluate((d) => window.__game.run.enterDoor(d), { n: "s", s: "n", e: "w", w: "e" }[dir]), "the door back is open");
+    await page.waitForTimeout(150);
+    await walkFloor(page, h, false);
+    await sample();
+    assert(await page.evaluate(() => window.__game.save().settings.shake) === false, "Screen shake off is saved");
+    await page.reload();
+    await h.waitReady();
+    assert(await page.evaluate(() => window.__game.save().settings.shake) === false, "Screen shake is still off after a reload");
+    assert(!(await page.evaluate(() => window.__game.feel().enabled)), "feel is disabled after a reload");
+    await page.click(".menu-btn");
+    await page.waitForSelector("#menu .dialog");
+    assert(!(await page.evaluate(() => document.querySelector("#menu .toggle[data-key=shake]").classList.contains("on"))), "the menu shows Screen shake off");
+    console.log("anim", JSON.stringify({ maxCalls }));
+    assert(maxCalls <= 150, `calls ${maxCalls} <= 150`);
+  },
   storm: async (page, h) => {
     await h.waitReady();
     await page.evaluate(() => {
@@ -701,7 +757,7 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves"].includes(name) ? "&seed=7" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim"].includes(name) ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

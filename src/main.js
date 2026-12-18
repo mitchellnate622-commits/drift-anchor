@@ -413,6 +413,18 @@ function testHooks() {
     stats: () => hero.stats,
     hero: Object.assign(() => ({ x: hero.x, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing }), { anim: hero.anim }),
     hurt(n) { hero.hit(n); },
+    // The hero's on-screen bounding box in CSS px, clamped to the viewport.
+    heroScreenRect() {
+      const b = new THREE.Box3().setFromObject(hero.obj), v = new THREE.Vector3();
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
+        v.set(x, y, z).project(camera);
+        x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x); y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+      }
+      const cx = (n, max) => Math.min(max, Math.max(0, n));
+      const l = cx((x0 + 1) / 2 * w, w), r2 = cx((x1 + 1) / 2 * w, w), t = cx((1 - y1) / 2 * h, h), bt = cx((1 - y0) / 2 * h, h);
+      return { x: l, y: t, w: r2 - l, h: bt - t };
+    },
     feel: () => ({ freezeLeft: feel.freezeLeft, shakeMag: feel.mag, enabled: feel.enabled }),
     // Triangles of the hero meshes drawn now (body in third person, the hand in first).
     heroTris() {
