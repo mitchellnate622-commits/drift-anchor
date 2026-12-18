@@ -28,12 +28,12 @@ export function enemyPose(e, t, out) {
     else if (s === "recover") { a = A.recover; p = 1 - e.t / 0.8; }
   } else if (e.kind === "archer") {
     const rec = ENEMIES.archer.fireCd - SHOT_REC;
-    if (e.cd >= 0 && e.cd <= DRAW) { a = A.draw; p = 1 - e.cd / DRAW; }
+    if (e.cd <= DRAW) { a = A.draw; p = 1 - e.cd / DRAW; } // below 0 (re-entered range): a full draw until it shoots
     else if (e.cd > rec) { a = A.recover; p = 1 - (e.cd - rec) / SHOT_REC; }
   } else if (e.kind === BOSS.id) {
-    if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
-    else if (s === "slam") { a = A.slam; p = 1 - e.t / 0.8; }
+    if (s === "slam") { a = A.slam; p = 1 - e.t / 0.8; }
     else if (s === "sweep") { a = A.sweep; p = 1 - e.t / 0.6; }
+    else if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / (e.next === "sweep" ? 0.6 : 0.7); } // next=sweep means a slam just ended
   }
   out[0] = e.walkPh || 0; out[1] = a; out[2] = clamp01(p); out[3] = e.flashT > 0 ? 1 : 0;

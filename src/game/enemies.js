@@ -158,7 +158,7 @@ export function createEnemies(scene, quality = "low") {
         enemyPose(e, simT, out);
         e.act = out[1]; e.actP = out[2]; // for the test hooks and telegraphs
         if (e.act === ACTIONS.draw) { // the archer's aim line, to where the hero stood when the draw began
-          if (!e.drawing) { e.drawing = true; e.aimX = hero.x; e.aimZ = hero.z; }
+          e.drawing = true; e.aimX = hero.x; e.aimZ = hero.z; // follows the hero until the shot
           const dx = e.aimX - e.x, dz = e.aimZ - e.z, l = Math.hypot(dx, dz) || 1;
           fx?.bowLine(e.x + (dx / l) * 0.5, e.z + (dz / l) * 0.5, e.aimX, e.aimZ, e.actP);
         } else e.drawing = false;

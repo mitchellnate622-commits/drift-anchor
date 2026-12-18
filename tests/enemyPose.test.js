@@ -30,7 +30,8 @@ test("archer draws in last 0.6s then recovers after shot", () => {
   let o = pose({ kind: "archer", cd: 0.3 });
   assert.equal(o[1], A.draw); near(o[2], 0.5);
   assert.equal(pose({ kind: "archer", cd: 1 })[1], A.none);
-  assert.equal(pose({ kind: "archer", cd: -0.5 })[1], A.none);
+  o = pose({ kind: "archer", cd: -0.5 }); // re-entered range: holds a full draw
+  assert.equal(o[1], A.draw); near(o[2], 1);
   o = pose({ kind: "archer", cd: 1.875 });
   assert.equal(o[1], A.recover); near(o[2], 0.5);
 });
@@ -44,6 +45,8 @@ test("boss slam, sweep, recover, stagger", () => {
   assert.equal(o[1], A.recover); near(o[2], 0.5);
   o = pose({ kind: "hollow_regent", summoned: true, staggerT: 0.3 });
   assert.equal(o[1], A.stagger); near(o[2], 0.5);
+  o = pose({ kind: "hollow_regent", state: "slam", t: 0.4, summoned: true, staggerT: 0.3 }); // the slam wins over a stagger
+  assert.equal(o[1], A.slam);
 });
 
 test("die overrides everything", () => {
