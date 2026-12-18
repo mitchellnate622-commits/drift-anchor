@@ -81,7 +81,7 @@ const fx = createFx(world, caps, hero.obj.userData.ghost);
 const enemies = createEnemies(world, quality);
 const projectiles = createProjectiles(world, caps.projectiles);
 hero.onSound = enemies.onSound = audio.play;
-hero.onHitLanded = (dmg, isSkill) => { feel.freeze(isSkill ? 90 : 40); if (isSkill) feel.shake(1); };
+hero.onHitLanded = (dmg, isSkill, killed) => { feel.freeze(isSkill || killed ? 90 : 40); if (isSkill) feel.shake(1); };
 hero.onHeroHit = (dmg) => { if (dmg >= 15) feel.shake(1); };
 enemies.onSlamLanded = () => feel.shake(1.5);
 
@@ -209,7 +209,6 @@ function startRun(seed) {
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", audio.play);
-  run.on("kill", () => feel.freeze(90));
   run.on("end", (res) => {
     save.motes += res.motesEarned;
     save.runs++;
@@ -387,6 +386,7 @@ function testHooks() {
       const e = enemies.list().find((q) => q.kind === kind);
       return e ? (e.act ? Object.keys(ACTIONS)[e.act] : "move") : null;
     },
+    setEnemyHp(kind, hp) { const e = enemies.list().find((q) => q.kind === kind && q.alive); if (e) e.hp = hp; },
     enemyProgress: (kind) => enemies.list().find((q) => q.kind === kind)?.actP ?? 0,
     // Live enemies with AI at the room's spawn points.
     spawn(kind, n = 1) {

@@ -4,7 +4,7 @@ import { JOINTS, createPose, heroPose, copyPose, crossfade } from "../src/core/h
 
 const DT = 1 / 60, FADE = 0.08, SWING = 0.32, DASH = 0.18, SPIN = 0.35;
 
-// Mirrors hero.js animate(): action priority skill > dash > swing, crossfade over FADE on a switch.
+// Mirrors hero.js animate(): action priority skill > swing > dash, crossfade over FADE on a switch.
 // events: [time, "dash" | "skill"] during one held swing of `combo`. Returns the largest per-frame joint change
 // on the frames of a switch and its fade window (elsewhere the strike itself is the fastest motion, by design).
 function maxStep(combo, events, fade) {
@@ -14,7 +14,7 @@ function maxStep(combo, events, fade) {
   for (let t = 0; t < 1; t += DT) {
     for (const [at, kind] of events) if (Math.abs(at - t) < DT / 2) kind === "dash" ? (dashT = DASH) : (skillT = SPIN);
     s.t = t;
-    s.action = skillT > 0 ? "skill" : dashT > 0 ? "dash" : swingT > 0 ? "swing" : "none";
+    s.action = skillT > 0 ? "skill" : swingT > 0 ? "swing" : dashT > 0 ? "dash" : "none";
     s.p = s.action === "skill" ? 1 - skillT / SPIN : s.action === "dash" ? 1 - dashT / DASH : s.action === "swing" ? 1 - swingT / SWING : 0;
     copyPose(pose, prev);
     if (s.action !== last) {
@@ -38,12 +38,16 @@ function maxStep(combo, events, fade) {
 }
 
 test("an action switch mid-swing crossfades instead of snapping", () => {
-  // Dash at swing p ~ 0.15 (ends at p ~ 0.7, the swing still running), and a skill mid-swing.
-  for (const [combo, events] of [[0, [[0.05, "dash"]]], [2, [[0.05, "dash"]]], [1, [[0.1, "skill"]]], [2, [[0.15, "skill"]]]]) {
+  // A skill mid-swing.
+  for (const [combo, events] of [[1, [[0.1, "skill"]]], [2, [[0.15, "skill"]]]]) {
     const snap = maxStep(combo, events, false), smooth = maxStep(combo, events, true);
     assert.ok(snap > 1.2, `combo ${combo} ${events[0][1]}: the unfaded switch snaps (${snap.toFixed(2)} rad in a frame)`);
     assert.ok(smooth <= 0.8 && smooth < 0.6 * snap, `combo ${combo} ${events[0][1]}: faded step ${smooth.toFixed(2)} rad (snap ${snap.toFixed(2)})`);
   }
+});
+
+test("a dash that starts mid-swing does not change the action (the swing keeps its pose and trail)", () => {
+  assert.ok(maxStep(2, [[0.05, "dash"]], false) < 0.05); // only the swing ending, no dash pose switch
 });
 
 test("crossfade: k = 1 keeps the old pose, k = 0 the new; hips.y takes the short way", () => {

@@ -22,6 +22,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
   const anim = { t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1 };
   const pose = createPose(), from = createPose(), { gear, halo } = obj.userData;
+  let killed = false; // set by strike(): this hit or its arcs killed something
   let skillT = 0, px = 0, pz = 0, pf = 0, fadeT = 0, lastAction = "none"; // fade: crossfade from the pose shown at an action switch
 
   const self = {
@@ -30,7 +31,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     onDash: null, // (x, z, facing) when a dash starts
     onSwing: null, // (combo) when a swing starts
     anim, pose,
-    setVictory(on) { anim.victoryP = on ? 0 : -1; },
+    setVictory(on) { anim.victoryP = on ? 0 : -1; if (on) swingT = dashT = 0; }, // ends a swing/dash so the pose and trail do not freeze
     get dashCharges() { return Math.floor(charges); },
     get skillCooldown() { return Math.max(0, skillCd); },
     setStats(s) {
@@ -144,11 +145,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
           hitDone = true;
           const base = RIFT_BLADE.combo[combo];
           let landed = 0;
+          killed = false;
           for (let j = list.length - 1; j >= 0; j--) {
             const e = list[j];
             if (e.alive && inSwing(self, e, range + e.radius, RIFT_BLADE.arcDeg)) landed = Math.max(landed, strike(e, base, enemies, fx));
           }
-          if (landed) self.onHitLanded?.(landed, false);
+          if (landed) self.onHitLanded?.(landed, false, killed);
         }
         if (swingT <= 0) { combo = (combo + 1) % RIFT_BLADE.combo.length; sinceSwing = 0; }
       }
@@ -160,11 +162,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         fx.slash(self.x, self.z, self.facing, K.radius, 360, CYAN, 0.35);
         self.onSound?.("swing");
         let landed = 0;
+        killed = false;
         for (let j = list.length - 1; j >= 0; j--) {
           const e = list[j];
           if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) landed = Math.max(landed, strike(e, K.dmg, enemies, fx));
         }
-        if (landed) self.onHitLanded?.(landed, true);
+        if (landed) self.onHitLanded?.(landed, true, killed);
       }
 
       obj.position.set(self.x, 0, self.z);
@@ -195,8 +198,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     if (a.deathP >= 0) a.deathP = Math.min(1, a.deathP + dt / 0.9);
     if (a.victoryP >= 0) a.victoryP = Math.min(1, a.victoryP + dt / 0.8);
     if (skillT > 0) { a.action = "skill"; a.p = 1 - skillT / SPIN; }
+    else if (swingT > 0) { a.action = "swing"; a.p = 1 - swingT / swingDur; a.combo = combo; a.hitFrac = 1 - hitAt / swingDur; } // a swing under a dash keeps its pose and trail
     else if (dashT > 0) { a.action = "dash"; a.p = 1 - dashT / HERO.dashTime; }
-    else if (swingT > 0) { a.action = "swing"; a.p = 1 - swingT / swingDur; a.combo = combo; a.hitFrac = 1 - hitAt / swingDur; }
     else { a.action = "none"; a.p = 0; }
     if (a.action !== lastAction) { copyPose(pose, from); fadeT = FADE; lastAction = a.action; } // e.g. a dash mid-swing
     heroPose(a, pose);
@@ -227,6 +230,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   function strike(e, base, enemies, fx) {
     const r = hitDamage(base, self.stats, rng);
     enemies.damage(e, r.dmg, r.burn);
+    if (!e.alive) killed = true;
     if (!r.arc) return r.dmg;
     const list = enemies.list();
     for (let j = 0, n = 0; j < list.length && n < self.stats.arcTargets; j++) {
@@ -234,6 +238,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       if (o === e || !o.alive || Math.hypot(o.x - e.x, o.z - e.z) > ARC_RANGE) continue;
       fx.arc(e, o);
       enemies.damage(o, ARC_DMG);
+      if (!o.alive) killed = true;
       n++;
     }
     return r.dmg; // the damage dealt to the target itself
