@@ -143,6 +143,9 @@ export function buildRoom(room, world, rng) {
   } else if (room.type === "treasure") {
     block(stone, 0, 0, 1.2, 0.8, 1.2);
     props.add(gold, place(Box(1.4, 0.12, 1.4), 0, 0.86, 0));
+    const glow = glowSprite(P.gold, 1.8);
+    glow.position.set(0, 1.3, 0);
+    group.add(glow);
   } else if (room.type === "shrine") {
     block(stone, 0, -4.2, 2.4, 1, 1);
     props.add(gold, place(Box(2.6, 0.1, 1.2), 0, 1.05, -4.2));

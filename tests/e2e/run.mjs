@@ -53,7 +53,72 @@ async function fight(page, h, view) {
   assert(max <= 150, `calls ${max} <= 150`);
 }
 
+// Shortest door path between two rooms (ids), as directions; the boss room is only ever a destination.
+function path(rooms, from, to, bossId) {
+  const prev = new Map([[from, null]]);
+  for (const id of prev.keys()) {
+    if (id === to) break;
+    if (id === bossId) continue;
+    for (const [d, n] of Object.entries(rooms[id].doors)) if (!prev.has(n)) prev.set(n, [id, d]);
+  }
+  const dirs = [];
+  for (let id = to; prev.get(id); id = prev.get(id)[0]) dirs.unshift(prev.get(id)[1]);
+  return dirs;
+}
+
 const scenarios = {
+  // Seed 7: visit every room in BFS order (clearing fights, taking the first Echo, leaving the shrine), then the boss.
+  floor: async (page, h) => {
+    await h.waitReady();
+    const run = () => page.evaluate(() => ({ state: window.__game.run.state(), id: window.__game.run.roomId() }));
+    const rooms = await page.evaluate(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
+    const boss = rooms.find((r) => r.type === "boss").id;
+    const order = [0];
+    for (const id of order) for (const n of Object.values(rooms[id].doors)) if (!order.includes(n) && n !== boss) order.push(n);
+    order.push(boss);
+    let here = 0, echoShot = false, picks = 0;
+    const settle = async () => {
+      let s = await run();
+      if (s.state === "boss") {
+        await page.waitForTimeout(1500);
+        await h.shot("floor-boss");
+        await page.evaluate(() => window.__game.killAll());
+        await page.waitForFunction(() => window.__game.run.state() === "victory", null, { timeout: 5000 });
+        return;
+      }
+      if (s.state === "fight") {
+        await page.evaluate(() => window.__game.killAll());
+        await page.waitForFunction(() => window.__game.run.state() === "choose", null, { timeout: 5000 });
+        s = await run();
+      }
+      if (s.state === "choose") {
+        const kind = await page.getAttribute("#overlay .dialog", "data-kind");
+        if (kind === "echo") {
+          await page.waitForTimeout(300);
+          if (!echoShot) { await h.shot("floor-echo"); echoShot = true; }
+          picks++;
+          await page.click("#overlay .card >> nth=0");
+        } else await page.click("#overlay .card >> nth=-1"); // shrine: leave
+        await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+      }
+    };
+    for (const target of order.slice(1)) {
+      for (const d of path(rooms, here, target, boss)) {
+        const ok = await page.evaluate((d) => window.__game.run.enterDoor(d), d);
+        assert(ok, `door ${d} from room ${here} is open`);
+        here = rooms[here].doors[d];
+        await page.waitForTimeout(150);
+        await settle();
+      }
+    }
+    const end = await page.evaluate(() => ({ state: window.__game.run.state(), motes: window.__game.run.motes(), items: window.__game.run.items(), echoes: window.__game.run.echoes() }));
+    console.log("floor", JSON.stringify({ rooms: rooms.length, picks, ...end }));
+    assert(echoShot && picks >= 1, "an Echo choice was shown and screenshotted");
+    assert(end.state === "victory", `state ${end.state} is victory`);
+    assert(Object.keys(end.items).length >= 1, "the treasure room gave an item");
+    const i = await h.info();
+    assert(i.calls <= 150, `calls ${i.calls} <= 150`);
+  },
   smoke: async (page, h) => {
     await h.waitReady();
     await page.waitForTimeout(500);
@@ -158,7 +223,7 @@ try {
     info: () => page.evaluate(() => window.__game.info()),
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
-  await page.goto("http://localhost:8080/?test=1");
+  await page.goto(`http://localhost:8080/?test=1${name === "floor" ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

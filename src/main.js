@@ -15,15 +15,17 @@ import { createHero } from "./game/hero.js";
 import { createEnemies } from "./game/enemies.js";
 import { createProjectiles } from "./game/projectiles.js";
 import { createFx, CAPS } from "./game/fx.js";
+import { createRun } from "./game/run.js";
+import * as ui from "./ui.js";
 
-const test = new URLSearchParams(location.search).has("test");
+const params = new URLSearchParams(location.search);
+const test = params.has("test");
 const quality = matchMedia("(pointer: coarse)").matches ? "low" : "medium";
 const canvas = document.getElementById("c");
 const r = createRenderer(canvas, quality);
 const def = MEDIEVAL;
 const style = STYLES[def.style];
 
-// Sandbox until the game state machine lands: one combat room, a controllable hero, enemies from the test hooks.
 const world = new THREE.Scene();
 world.background = new THREE.Color(def.palette.sky);
 world.fog = new THREE.Fog(style.fog, 24, 60);
@@ -32,29 +34,17 @@ const rig = createLightRig(def, r.shadowSize);
 world.add(...rig.world);
 heroScene.add(...rig.hero);
 
-const room = buildRoom({ id: 1, gx: 0, gy: 0, type: "combat", doors: { n: 0, e: 2 } }, def, createRng(7));
-world.add(room.group);
-const items = {};
-const hero = createHero(heroScene, computeStats(items));
+const hero = createHero(heroScene, computeStats({}, {}, []));
 const caps = CAPS[quality];
 const fx = createFx(world, caps);
 const enemies = createEnemies(world, quality);
 const projectiles = createProjectiles(world, caps.projectiles);
-let kills = 0, bossDead = false;
-enemies.onKill = () => { kills++; hero.onKill(); };
-enemies.onBossDead = () => { bossDead = true; };
 
 // On-screen buttons, CSS px from the canvas's bottom-right corner: [id, right, bottom, radius].
-const BUTTONS = [["attack", 92, 84, 50], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["camera", 186, 162, 26]];
+const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["camera", 186, 162, 32]];
 const router = createTouchRouter();
 const input = createInput(canvas, router);
-const btnEls = BUTTONS.map(([id, , , rad]) => {
-  const el = document.createElement("div");
-  el.textContent = id === "camera" ? "\u25ce" : id[0].toUpperCase() + id.slice(1);
-  el.style.cssText = `position:absolute;width:${rad * 2}px;height:${rad * 2}px;margin:-${rad}px 0 0 -${rad}px;border-radius:50%;border:2px solid rgba(239,230,216,.55);background:rgba(18,14,22,.35);display:flex;align-items:center;justify-content:center;font-size:12px`;
-  document.getElementById("hud").append(el);
-  return el;
-});
+const btnEls = ui.makeButtons(BUTTONS);
 const layoutButtons = (w, h) => {
   const b = BUTTONS.map(([id, right, bottom, rad]) => ({ id, x: w - right, y: h - bottom, r: rad }));
   b.forEach((q, i) => { btnEls[i].style.left = `${q.x}px`; btnEls[i].style.top = `${q.y}px`; });
@@ -66,9 +56,22 @@ let buttons = [];
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 80);
 const cam = createCamera(camera);
 cam.preset("third");
-cam.update(hero.obj.position, room.walls, 0);
+
+// One run (one floor). Task 11 wraps this in the title / hub state machine.
+let run = null;
+function startRun(seed, unlocks = []) {
+  run?.dispose();
+  hero.setStats(computeStats({}, {}, unlocks));
+  hero.reset();
+  run = createRun({ seed, unlocks, def, scene: world, renderer: r, hero, enemies, projectiles, fx, quality });
+  run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); }); // look into the new room
+  run.on("end", (res) => ui.showEnd(res).then(() => startRun(Date.now() >>> 0, unlocks)));
+  cam.snap();
+  return run;
+}
+startRun(Number(params.get("seed")) || Date.now() >>> 0);
+cam.update(hero.obj.position, run.room().walls, 0);
 r.compileAll([world, heroScene], camera);
-r.renderShadows();
 
 let w = 0, h = 0, last = 0, first = true;
 const buf = new THREE.Vector2();
@@ -88,11 +91,9 @@ r.three.setAnimationLoop((t) => {
   const s = input.poll();
   if (s.pressed.has("camera")) cam.cycle();
   cam.apply(s.lookDelta, s.pinch);
-  hero.update(dt, s, cam, room, enemies, fx);
-  enemies.update(dt, hero, room, projectiles, fx);
-  projectiles.update(dt, hero, enemies, room);
-  fx.update(dt, enemies);
-  cam.update(hero.obj.position, room.walls, dt);
+  run.update(dt, s, cam);
+  ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, items: run.items });
+  cam.update(hero.obj.position, run.room().walls, dt);
   poseHero(hero.obj, camera, cam.firstPerson);
   r.render(world, heroScene, camera, def.style, t / 1000);
   if (first) {
@@ -132,7 +133,7 @@ function testHooks() {
     },
     // Static models only (no AI), for the draw-call crowd check.
     spawnTest(kind, n) {
-      const pts = room.spawnPoints;
+      const pts = run.room().spawnPoints;
       for (let i = 0; i < n; i++) {
         const e = makeEnemy(kind), p = pts[i % pts.length], o = Math.floor(i / pts.length) * 0.5;
         e.position.set(p.x + o, 0, p.z + o);
@@ -143,16 +144,13 @@ function testHooks() {
     modelTris: () => Object.fromEntries([["hero", tris(hero.obj.userData.body)], ...[...def.enemies, def.boss].map((k) => [k, tris(makeEnemy(k))])]),
     // Live enemies with AI at the room's spawn points.
     spawn(kind, n = 1) {
-      const pts = room.spawnPoints;
+      const pts = run.room().spawnPoints;
       for (let i = 0; i < n; i++) {
         const p = pts[(enemies.list().length + i) % pts.length];
         enemies.spawn(kind, p.x, p.z);
       }
     },
-    giveItem(id, n = 1) {
-      items[id] = (items[id] ?? 0) + n;
-      hero.setStats(computeStats(items));
-    },
+    giveItem(id, n = 1) { run.grant(id, n); },
     killAll() { for (const e of [...enemies.list()]) enemies.damage(e, e.hp); },
     godMode(on = true) { hero.god = on; },
     // What a room change does: drop enemies, projectiles and effects.
@@ -169,8 +167,17 @@ function testHooks() {
     stats: () => hero.stats,
     hero: () => ({ x: hero.x, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing }),
     enemies: () => enemies.list().filter((e) => e.alive).map((e) => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp })),
-    kills: () => kills,
-    bossDead: () => bossDead,
+    kills: () => run.kills,
+    bossDead: () => run.state === "victory",
+    run: {
+      state: () => run.state,
+      roomId: () => run.roomId,
+      enterDoor: (dir) => run.enterDoor(dir),
+      rooms: () => run.rooms.map(({ id, gx, gy, type, doors }) => ({ id, gx, gy, type, doors })),
+      motes: () => run.motesEarned,
+      items: () => ({ ...run.items }),
+      echoes: () => ({ ...run.echoes }),
+    },
     projectilesActive: () => projectiles.active,
     fxActive: () => ({ effects: fx.active, numbers: fx.numbersActive }),
   };

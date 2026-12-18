@@ -16,6 +16,31 @@ html,body{margin:0;height:100%;overflow:hidden;background:#120e16;color:#efe6d8;
 #perf{position:fixed;top:env(safe-area-inset-top);right:env(safe-area-inset-right);font:11px monospace;opacity:.7;pointer-events:none}
 h1{margin:0 0 8px;font-size:32px;letter-spacing:2px}
 [hidden]{display:none!important}
+.hud-tl{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:calc(env(safe-area-inset-left) + 10px);display:flex;flex-direction:column;gap:4px;text-shadow:0 1px 2px #000}
+.hp{position:relative;width:170px;height:18px;border:2px solid rgba(239,230,216,.6);border-radius:9px;background:rgba(18,14,22,.55);overflow:hidden}
+.hp-fill{position:absolute;left:0;top:0;bottom:0;background:#c8423f}
+.hp-text{position:relative;display:block;text-align:center;font-size:12px;line-height:18px}
+.motes{font-size:13px;color:#9fe8ff}
+.items{display:flex;flex-wrap:wrap;gap:4px;max-width:240px}
+.items span{min-width:26px;height:22px;padding:0 4px;box-sizing:border-box;border:1px solid #d0a548;border-radius:5px;background:rgba(208,165,72,.25);font-size:11px;line-height:20px;text-align:center}
+.minimap{position:absolute;top:calc(env(safe-area-inset-top) + 18px);right:calc(env(safe-area-inset-right) + 10px)}
+.minimap div{position:absolute;box-sizing:border-box}
+.cell{width:18px;height:13px;border-radius:2px;font-size:10px;line-height:11px;text-align:center;color:#ff8a3d}
+.cell.seen{background:rgba(239,230,216,.6)}
+.cell.ghost{border:1px solid rgba(239,230,216,.35)}
+.cell.cur{background:#5ff4ff;box-shadow:0 0 6px #5ff4ff}
+.link{background:rgba(239,230,216,.6)}
+.toast{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:50%;transform:translateX(-50%);max-width:46%;padding:8px 14px;border-radius:8px;background:rgba(18,14,22,.82);text-align:center}
+.btn{position:absolute;border-radius:50%;border:2px solid rgba(239,230,216,.55);background:rgba(18,14,22,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;line-height:1.2}
+.btn small{font-size:10px;opacity:.85}
+.btn.off{opacity:.45}
+#overlay.dim{background:rgba(18,14,22,.72)}
+.dialog{max-width:100%}
+.dialog h2{margin:0 0 6px;font-size:22px}
+.dialog p{margin:0 0 6px}
+.choices{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:8px}
+.card{min-width:44px;min-height:44px;width:200px;padding:12px;box-sizing:border-box;border:2px solid #d0a548;border-radius:10px;background:#241b2c;color:#efe6d8;font:inherit;display:flex;flex-direction:column;gap:4px;align-items:center;cursor:pointer;touch-action:manipulation}
+.card strong{font-size:16px}
 </style>
 </head>
 <body>

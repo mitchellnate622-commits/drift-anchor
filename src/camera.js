@@ -28,6 +28,7 @@ export function createCamera(cam) {
       self.pitch = p * RAD;
       self.firstPerson = d < 0.6;
     },
+    snap() { started = false; }, // the next update jumps to the target (a room change)
     cycle() { self.preset(ORDER[(ORDER.indexOf(last) + 1) % ORDER.length]); },
     // look: drag in px, pinch: px of finger spread (positive zooms in), sens: user multiplier.
     apply(l, pinch = 0, sens = 1) {

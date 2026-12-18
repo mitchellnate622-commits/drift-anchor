@@ -1,0 +1,154 @@
+import { generateFloor } from "../core/floorgen.js";
+import { createRng } from "../core/rng.js";
+import { ITEMS, computeStats, rollItem, rollEchoes, itemPool } from "../core/loot.js";
+import { MOTE_DROPS } from "../core/meta.js";
+import { BOSS } from "../core/combat.js";
+import { buildRoom } from "../world/room.js";
+import * as ui from "../ui.js";
+
+const OUT = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
+const OPP = { n: "s", s: "n", e: "w", w: "e" };
+const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6;
+
+// One floor of one world. Owns the current room; hero, enemies, projectiles and fx are shared systems.
+// state: "fight" | "clear" | "choose" (a dialog is open, the simulation pauses) | "boss" | "victory" | "dead".
+export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enemies, projectiles, fx, quality }) {
+  const rng = createRng(seed);
+  const { rooms, startId } = generateFloor(rng);
+  const depth = new Map([[startId, 0]]);
+  for (const id of depth.keys())
+    for (const n of Object.values(rooms[id].doors)) if (!depth.has(n)) depth.set(n, depth.get(id) + 1);
+  const visited = new Set(), cleared = new Set(), listeners = {};
+  const emit = (ev, data) => { for (const fn of listeners[ev] ?? []) fn(data); };
+  let room = null, cur = null, disposed = false;
+
+  const self = {
+    state: "clear", items: {}, echoes: {}, motesEarned: 0, kills: 0, rooms, visited,
+    get roomId() { return cur.id; },
+    room: () => room,
+    on(ev, fn) { (listeners[ev] ??= []).push(fn); },
+    grant(id, n = 1) {
+      self.items[id] = (self.items[id] ?? 0) + n;
+      restat();
+    },
+    enterDoor(dir) {
+      const d = room.doors.find((q) => q.dir === dir);
+      if (!d?.isOpen || self.state === "choose" || self.state === "dead") return false;
+      enter(cur.doors[dir], OPP[dir]);
+      return true;
+    },
+    update(dt, input, cam) {
+      if (self.state === "choose" || self.state === "dead") return void fx.update(dt, enemies); // effects fade out behind the dialog
+      hero.update(dt, input, cam, room, enemies, fx);
+      enemies.update(dt, hero, room, projectiles, fx);
+      projectiles.update(dt, hero, enemies, room);
+      fx.update(dt, enemies);
+      if (self.state === "victory") return;
+      if (hero.dead) return end(false);
+      const alive = enemies.aliveCount();
+      if (self.state === "fight" && enemies.list().length === 0) { // after the last death animation
+        cleared.add(cur.id);
+        for (const d of room.doors) d.open();
+        choose();
+      } else if (alive === 0 && self.state !== "fight") walkThrough(input, cam);
+    },
+    dispose() {
+      disposed = true;
+      enemies.clear(); projectiles.clear(); fx.clear();
+      room.dispose();
+      enemies.onKill = enemies.onBossDead = null;
+    },
+  };
+
+  enemies.onKill = (k) => {
+    const kind = k.kind; // k is reused by enemies.js: read it now
+    self.kills++;
+    self.motesEarned += MOTE_DROPS[kind === BOSS.id ? "boss" : kind] ?? 0;
+    hero.onKill();
+  };
+  enemies.onBossDead = () => {
+    for (const e of enemies.list()) if (e.alive) enemies.damage(e, e.hp); // the Regent's summons fall with it
+    end(true);
+  };
+
+  const restat = () => hero.setStats(computeStats(self.items, self.echoes, unlocks));
+  function end(won) {
+    if (self.state === "victory" || self.state === "dead") return;
+    self.state = won ? "victory" : "dead";
+    emit("end", { won, motesEarned: self.motesEarned });
+  }
+  function giveItem() {
+    const id = rollItem(rng, itemPool(unlocks), Object.keys(self.items));
+    self.grant(id);
+    const it = ITEMS.find((i) => i.id === id);
+    ui.toast(`${it.name}: ${it.text}`);
+  }
+  function choose() {
+    self.state = "choose";
+    ui.showEchoChoice(rollEchoes(rng, 3)).then((id) => {
+      if (disposed) return;
+      self.echoes[id] = (self.echoes[id] ?? 0) + 1;
+      restat();
+      if (id === "second_wind") hero.heal(20);
+      self.state = "clear";
+    });
+  }
+  function shrine() {
+    self.state = "choose";
+    ui.showShrine({ hp: hero.hp > 15, motes: self.motesEarned >= 10 }).then((pay) => {
+      if (disposed) return;
+      if (pay === "hp") hero.hp -= 15;
+      else if (pay === "motes") self.motesEarned -= 10;
+      if (pay) giveItem();
+      self.state = "clear";
+    });
+  }
+
+  // Leaves through an open door the hero stands in while pushing outward (or pinned at the room edge).
+  function walkThrough(input, cam) {
+    const fx_ = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), mx = input.move.x, my = input.move.y;
+    const vx = -fz * mx + fx_ * my, vz = fx_ * mx + fz * my; // stick in world space, as in hero.js
+    for (const d of room.doors) {
+      if (!d.isOpen || Math.hypot(hero.x - d.x, hero.z - d.z) > REACH) continue;
+      const [ox, oz] = OUT[d.dir];
+      const edge = ox ? Math.abs(hero.x) >= W - R - 0.01 : Math.abs(hero.z) >= D - R - 0.01;
+      if (vx * ox + vz * oz > 0.3 || edge) return self.enterDoor(d.dir);
+    }
+  }
+
+  function enter(id, fromDir) {
+    enemies.clear(); projectiles.clear(); fx.clear();
+    room?.dispose(); // never two rooms in the scene
+    cur = rooms[id];
+    room = buildRoom(cur, def, createRng(seed + id * 7919)); // per-room seed: a revisit rebuilds the same layout
+    scene.add(room.group);
+    renderer.renderShadows();
+    if (fromDir) {
+      const d = room.doors.find((q) => q.dir === fromDir), [ox, oz] = OUT[fromDir];
+      hero.place(d.x - ox * INSET, d.z - oz * INSET, Math.atan2(-ox, -oz));
+    }
+    const first = !visited.has(id);
+    visited.add(id);
+    ui.drawMinimap(rooms, id, visited);
+    const fight = cur.type === "combat" && !cleared.has(id);
+    for (const d of room.doors) (fight || cur.type === "boss" ? d.close() : d.open());
+    self.state = "clear";
+    if (fight) {
+      const n = Math.min(2 + depth.get(id), quality === "low" ? 5 : 7);
+      const far = room.spawnPoints.filter((p) => Math.hypot(p.x - hero.x, p.z - hero.z) >= 5);
+      const pts = far.length >= n ? far : room.spawnPoints;
+      for (let i = 0; i < n; i++) enemies.spawn(rng.pick(def.enemies), pts[i % pts.length].x, pts[i % pts.length].z);
+      self.state = "fight";
+    } else if (cur.type === "boss") {
+      const [ox, oz] = OUT[fromDir ?? "s"];
+      enemies.spawn(def.boss, -ox * 2.5, -oz * 2.5); // centre, on the far side from the entry door
+      ui.toast(BOSS.name);
+      self.state = "boss";
+    } else if (first && cur.type === "treasure") giveItem();
+    else if (first && cur.type === "shrine") shrine();
+    emit("room", cur);
+  }
+
+  enter(startId);
+  return self;
+}

@@ -28,9 +28,11 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       self.stats = s;
       charges = Math.min(charges, s.dashCharges);
     },
-    // Moves the hero (door transitions) without touching hp or cooldowns.
+    // Moves the hero (door transitions) without touching hp or cooldowns. Ends a dash, so it cannot
+    // carry on (or lay a fire strip from old-room coordinates) after a door.
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
+      dashT = 0;
       obj.position.set(x, 0, z);
       obj.rotation.y = facing;
     },
