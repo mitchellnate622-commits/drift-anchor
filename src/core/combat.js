@@ -1,0 +1,29 @@
+export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 0.9 };
+export const RIFT_BLADE = { combo: [10, 10, 18], swing: 0.32, comboWindow: 0.5, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
+export const ENEMIES = {
+  knight: { hp: 40, dmg: 12, speed: 2.6, range: 1.6, windup: 0.5 },
+  gargoyle: { hp: 25, dmg: 10, speed: 5, swoopCd: 2.5 },
+  archer: { hp: 20, dmg: 8, arrowSpeed: 12, fireCd: 2, keepDist: 6 },
+};
+export const BOSS = { id: "hollow_regent", name: "The Hollow Regent", hp: 600, slam: { dmg: 20, radius: 3.5, cd: 4 }, sweep: { dmg: 15, range: 5, cd: 6 }, summonAt: 0.5, summon: 2 };
+
+export function hitDamage(base, stats, rng) {
+  const dmg = Math.max(1, Math.round(base * stats.damageMul));
+  const burn = rng.next() < stats.burnChance; // both rolls always consumed
+  const arc = rng.next() < stats.arcChance;
+  return { dmg, burn, arc };
+}
+
+export function takeDamage(hp, dmg, stats, invulnerable) {
+  if (invulnerable) return hp;
+  return Math.max(0, hp - Math.round(dmg * stats.damageTakenMul));
+}
+
+export function inSwing(hero, target, range, arcDeg) {
+  const dx = target.x - hero.x, dz = target.z - hero.z;
+  const d = Math.hypot(dx, dz);
+  if (d > range) return false;
+  if (d === 0) return true;
+  const cos = (dx * Math.sin(hero.facing) + dz * Math.cos(hero.facing)) / d;
+  return Math.acos(Math.min(1, Math.max(-1, cos))) <= (arcDeg / 2) * Math.PI / 180 + 1e-9;
+}
