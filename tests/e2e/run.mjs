@@ -19,6 +19,26 @@ const scenarios = {
     assert(i.triangles <= 150000, `triangles ${i.triangles} <= 150000`);
     await h.shot("smoke");
   },
+  views: async (page, h) => {
+    await h.waitReady();
+    const tris = await page.evaluate(() => window.__game.modelTris());
+    console.log("model tris", JSON.stringify(tris));
+    for (const [k, n] of Object.entries(tris)) assert(n <= (k === "hollow_regent" ? 2000 : 300), `${k} has ${n} triangles`);
+    // Third person last, with the hero near the south wall so that wall sits between camera and hero.
+    for (const [view, x, z] of [["top", 0, 0], ["first", 0, 0], ["third", -2, 4.4]]) {
+      await page.evaluate(([v, x, z]) => { window.__game.placeHero(x, z); window.__game.camera.preset(v); }, [view, x, z]);
+      await page.waitForTimeout(2500);
+      const i = await h.info();
+      console.log(view, JSON.stringify(i));
+      assert(i.calls > 0 && i.calls <= 150, `${view}: calls ${i.calls} in (0, 150]`);
+      assert(i.triangles <= 150000, `${view}: triangles ${i.triangles} <= 150000`);
+      if (view === "third") {
+        const faded = await page.evaluate(() => window.__game.fadedWalls());
+        assert(faded >= 1, `third: ${faded} faded walls >= 1`);
+      }
+      await h.shot(`view-${view}`);
+    }
+  },
 };
 
 const name = process.argv[2] ?? "smoke";

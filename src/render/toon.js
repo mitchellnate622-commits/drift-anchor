@@ -54,17 +54,21 @@ export const heroUniforms = {
   resolution: { value: new THREE.Vector2(1, 1) },
 };
 
-export function heroMaterial(color) {
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.5 });
+// Patches a hero-scene material so it discards pixels behind the stored world depth.
+export function withHeroDepth(m, key, patch = (f) => f) {
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, heroUniforms);
-    s.fragmentShader = "uniform sampler2D worldDepth;\nuniform vec2 resolution;\n" + s.fragmentShader
+    s.fragmentShader = "uniform sampler2D worldDepth;\nuniform vec2 resolution;\n" + patch(s.fragmentShader)
       .replace("void main() {", `void main() {
-        if (gl_FragCoord.z > texture2D(worldDepth, gl_FragCoord.xy / resolution).r + 1e-4) discard;`)
-      .replace("#include <opaque_fragment>", `
-        outgoingLight += vec3(0.35, 0.85, 1.0) * pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.0);
-        #include <opaque_fragment>`);
+        if (gl_FragCoord.z > texture2D(worldDepth, gl_FragCoord.xy / resolution).r + 1e-4) discard;`);
   };
-  m.customProgramCacheKey = () => "hero-v1";
+  m.customProgramCacheKey = () => key;
   return m;
+}
+
+export function heroMaterial(color) {
+  return withHeroDepth(new THREE.MeshStandardMaterial({ color, roughness: 0.5 }), "hero-v1", (f) => f
+    .replace("#include <opaque_fragment>", `
+        outgoingLight += vec3(0.35, 0.85, 1.0) * pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.0);
+        #include <opaque_fragment>`));
 }

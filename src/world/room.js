@@ -1,0 +1,158 @@
+import * as THREE from "three";
+import { toonMaterial, outlineFor } from "../render/toon.js";
+import { STYLES } from "../render/styles.js";
+import { kit, place, mergeGeometries } from "./merge.js";
+import { glowSprite } from "./models.js";
+
+// Room space: centered on the origin, x in [-9, 9], z in [-6, 6], north = -z. Walls stand outside that box.
+const W = 9, D = 6, T = 0.6, BODY = 2.8, MERLON = 0.4, GAP = 1.2;
+const Box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const Cyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
+const SIDES = { n: [true, -D - T / 2], s: [true, D + T / 2], w: [false, -W - T / 2], e: [false, W + T / 2] };
+const TOWERS = new Set(["boss", "shrine", "treasure"]);
+
+const gapTo = (b, x, z) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1));
+
+export function buildRoom(room, world, rng) {
+  const P = world.palette;
+  const ink = STYLES[world.style].outline;
+  const mat = (color, emissive) => toonMaterial({ color, emissive });
+  const group = new THREE.Group();
+  const walls = [], doors = [], solids = [];
+  const props = kit(), bare = kit(), floor = kit();
+  const solid = (x, z, hw, hd, wall = false) => solids.push({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, wall });
+
+  // Walls are collected first: pillars and banners mounted on a wall join its mesh (vertex colors),
+  // so they fade with it. Each wall is then its own mesh with its own material, so the camera can fade it alone.
+  const wallDefs = [];
+  const addWall = (x0, x1, z0, z1) => {
+    const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const gs = [place(Box(w, BODY, d), cx, BODY / 2, cz)];
+    const alongX = w >= d, len = alongX ? w : d, n = Math.max(1, Math.round(len / 1.2));
+    for (let i = 0; i < n; i++) {
+      const o = (alongX ? x0 : z0) + ((i + 0.5) * len) / n;
+      gs.push(alongX ? place(Box(0.6, MERLON, d), o, BODY + MERLON / 2, cz) : place(Box(w, MERLON, 0.6), cx, BODY + MERLON / 2, o));
+    }
+    const wallColor = new THREE.Color(P.wall);
+    wallDefs.push({ x0, x1, z0, z1, gs, cs: gs.map(() => wallColor) });
+    solid(cx, cz, w / 2, d / 2, true);
+  };
+  const mount = (x, z, hex, geom) => {
+    const def = wallDefs.find((d) => gapTo(d, x, z) < 0.8);
+    def.gs.push(geom);
+    def.cs.push(new THREE.Color(hex));
+  };
+
+  const stone = mat(P.stone), metal = mat(P.metal), gold = mat(P.gold), wood = mat(P.wood), fire = mat(P.fire, P.fire);
+  for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
+    const L = alongX ? W + T : D; // north and south walls run long to close the corners
+    const door = room.doors[dir] !== undefined;
+    for (const [a, b] of door ? [[-L, -GAP], [GAP, L]] : [[-L, L]])
+      alongX ? addWall(a, b, c - T / 2, c + T / 2) : addWall(c - T / 2, c + T / 2, a, b);
+    if (!door) continue;
+    const at = (o, y) => (alongX ? [o, y, c] : [c, y, o]);
+    const bars = [];
+    for (let i = 0; i < 7; i++) bars.push(place(Cyl(0.045, 0.045, 2.5, 6), ...at(-1.05 + i * 0.35, 1.25)));
+    for (const y of [0.6, 1.9]) bars.push(place(alongX ? Box(2.4, 0.1, 0.08) : Box(0.08, 0.1, 2.4), ...at(0, y)));
+    const mesh = new THREE.Mesh(mergeGeometries(bars), metal); // no shadow: the map is not redrawn when it opens
+    group.add(mesh);
+    props.add(stone, place(alongX ? Box(2.6, 0.4, T + 0.1) : Box(T + 0.1, 0.4, 2.6), ...at(0, BODY - 0.2)));
+    floor.add(mat(P.floor), place(new THREE.PlaneGeometry(alongX ? 2.3 : T + 0.6, alongX ? T + 0.6 : 2.3), ...at(0, 0.01), -Math.PI / 2));
+    const [x, , z] = at(0, 0);
+    doors.push({ dir, x, z, mesh, open() { mesh.visible = false; }, close() { mesh.visible = true; } });
+  }
+
+  if (TOWERS.has(room.type))
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x0 = sx * 6.8, z0 = sz * 3.8;
+      addWall(Math.min(x0, sx * W), Math.max(x0, sx * W), Math.min(z0, sz * D), Math.max(z0, sz * D));
+    }
+
+  // Floor: flagstones over dark mortar (one tone: posterize turns close tones into a checkerboard).
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(2 * W + 6, 2 * D + 6).rotateX(-Math.PI / 2), mat(P.mortar));
+  base.receiveShadow = true;
+  group.add(base);
+  for (let x = -W + 1; x < W; x += 2) for (let z = -D + 1; z < D; z += 2)
+    floor.add(mat(P.floor), place(new THREE.PlaneGeometry(1.88, 1.88), x, 0.01, z, -Math.PI / 2));
+
+  const pillar = (x, z) => {
+    mount(x, z, P.stone, place(Box(0.9, 0.3, 0.9), x, 0.15, z));
+    mount(x, z, P.stone, place(Cyl(0.3, 0.3, 2.5, 8), x, 1.55, z));
+    mount(x, z, P.stone, place(Box(0.8, 0.3, 0.8), x, 2.95, z));
+    solid(x, z, 0.45, 0.45);
+  };
+  for (const x of [-5, 5]) for (const sz of [-1, 1]) pillar(x, sz * (D - 0.2));
+  if (room.type === "boss" || rng.next() < 0.5) for (const sx of [-1, 1]) for (const z of [-2.6, 2.6]) pillar(sx * (W - 0.2), z);
+
+  const cloth = rng.pick(P.banners);
+  const banner = (x, z, sz) => {
+    mount(x, z, cloth, place(Box(0.9, 1.5, 0.05), x, 1.85, z));
+    mount(x, z, P.gold, place(Box(1.1, 0.06, 0.08), x, 2.62, z));
+    mount(x, z, P.gold, place(Box(0.28, 0.28, 0.04), x, 2.0, z + 0.03 * sz, 0, 0, Math.PI / 4));
+  };
+  for (const x of [-3, 3]) banner(x, -D + 0.05, 1);
+  if (rng.next() < 0.5) for (const x of [-3, 3]) banner(x, D - 0.05, -1);
+
+  for (const d of wallDefs) {
+    const m = mat("#ffffff").clone();
+    m.vertexColors = true;
+    m.transparent = true; // always: toggling it would recompile the shader (OPAQUE define) on the first fade
+    const mesh = new THREE.Mesh(mergeGeometries(d.gs, d.cs), m);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.add(outlineFor(mesh, { color: ink, thickness: 0.04 }));
+    group.add(mesh);
+    walls.push(mesh);
+  }
+
+  // Always two braziers, so every room has the same light count and shares compiled programs.
+  const spots = rng.pick([[[-2.8, -4.4], [2.8, -4.4]], [[-2.8, 4.4], [2.8, 4.4]], [[-5.5, -3.4], [5.5, 3.4]], [[-5.5, 3.4], [5.5, -3.4]]]);
+  for (const [x, z] of spots) {
+    props.add(metal, place(Cyl(0.3, 0.3, 0.08, 8), x, 0.04, z));
+    props.add(metal, place(Cyl(0.07, 0.12, 0.9, 6), x, 0.5, z));
+    props.add(metal, place(Cyl(0.42, 0.24, 0.26, 8), x, 1.05, z));
+    bare.add(fire, place(new THREE.ConeGeometry(0.28, 0.55, 6), x, 1.42, z));
+    const glow = glowSprite(P.fire, 2.4);
+    glow.position.set(x, 1.5, z);
+    const light = new THREE.PointLight(P.fire, 4, 7, 2);
+    light.position.set(x, 1.9, z);
+    group.add(glow, light);
+    solid(x, z, 0.45, 0.45);
+  }
+
+  const block = (m, x, z, w, h, d) => {
+    props.add(m, place(Box(w, h, d), x, h / 2, z));
+    solid(x, z, w / 2, d / 2);
+  };
+  if (room.type === "combat") {
+    const layout = rng.pick(["blocks", "crates", "low walls"]);
+    if (layout === "blocks")
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) block(stone, sx * (4.2 + rng.next() * 0.6), sz * (2 + rng.next() * 0.5), 1.2, 1.1, 1.2);
+    else if (layout === "low walls") for (const sx of [-1, 1]) block(stone, sx * 4.5, 0, 0.5, 1, 3);
+    else
+      for (let n = rng.int(3, 5), tries = 0; n > 0 && tries < 50; tries++) {
+        const x = (rng.next() * 2 - 1) * 6, z = (rng.next() * 2 - 1) * 3.4;
+        if (Math.hypot(x, z) < 3 || solids.some((b) => gapTo(b, x, z) < 1.4)) continue;
+        block(wood, x, z, 0.9, 0.9, 0.9);
+        if (rng.next() < 0.4) props.add(wood, place(Box(0.6, 0.6, 0.6), x, 1.2, z, 0, 0.5));
+        n--;
+      }
+  } else if (room.type === "treasure") {
+    block(stone, 0, 0, 1.2, 0.8, 1.2);
+    props.add(gold, place(Box(1.4, 0.12, 1.4), 0, 0.86, 0));
+  } else if (room.type === "shrine") {
+    block(stone, 0, -4.2, 2.4, 1, 1);
+    props.add(gold, place(Box(2.6, 0.1, 1.2), 0, 1.05, -4.2));
+  } else if (room.type === "start") {
+    bare.add(mat(P.gold, P.gold), place(new THREE.RingGeometry(1.4, 1.6, 24), 0, 0.02, 0, -Math.PI / 2));
+  }
+
+  props.build(group, { outline: { color: ink, thickness: 0.03 }, cast: true });
+  bare.build(group);
+  floor.build(group, { receive: true });
+
+  const spawnPoints = [];
+  for (let x = -7; x <= 7; x++) for (let z = -4; z <= 4; z++)
+    if (Math.hypot(x, z) >= 4 && !solids.some((b) => gapTo(b, x, z) < (b.wall ? 2 : 1.2))) spawnPoints.push({ x, z });
+
+  return { group, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids };
+}

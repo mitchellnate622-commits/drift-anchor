@@ -1,67 +1,88 @@
 import * as THREE from "three";
 import { createRenderer } from "./render/renderer.js";
-import { toonMaterial, outlineFor, heroMaterial } from "./render/toon.js";
+import { createLightRig } from "./render/lights.js";
 import { STYLES } from "./render/styles.js";
+import { MEDIEVAL } from "./world/medieval.js";
+import { buildRoom } from "./world/room.js";
+import { makeHero, makeEnemy, poseHero } from "./world/models.js";
+import { createCamera } from "./camera.js";
+import { createRng } from "./core/rng.js";
+import { clampDt } from "./core/aim.js";
 
 const test = new URLSearchParams(location.search).has("test");
 const quality = matchMedia("(pointer: coarse)").matches ? "low" : "medium";
 const canvas = document.getElementById("c");
 const r = createRenderer(canvas, quality);
-const style = STYLES.medieval;
+const def = MEDIEVAL;
+const style = STYLES[def.style];
 
-// Test scene: a room of four outlined walls, one hero half hidden behind the front wall.
+// Stub until the game loop lands: one combat room, the hero, and one of each enemy.
 const world = new THREE.Scene();
-world.background = new THREE.Color(style.fog);
-world.fog = new THREE.Fog(style.fog, 12, 40);
-const hero = new THREE.Scene();
-for (const s of [world, hero]) s.add(new THREE.HemisphereLight(style.light.sun, style.light.ambient, 2.0));
-const sun = new THREE.DirectionalLight(style.light.sun, 1.8);
-sun.position.set(5, 10, 4);
-sun.castShadow = true;
-sun.shadow.normalBias = 0.03;
-sun.shadow.mapSize.setScalar(r.shadowSize);
-Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 }).updateProjectionMatrix();
-world.add(sun);
-const heroSun = sun.clone();
-heroSun.castShadow = false; // actors get blob shadows; only the world casts
-hero.add(heroSun);
+world.background = new THREE.Color(def.palette.sky);
+world.fog = new THREE.Fog(style.fog, 24, 60);
+const heroScene = new THREE.Scene();
+const rig = createLightRig(def, r.shadowSize);
+world.add(...rig.world);
+heroScene.add(...rig.hero);
 
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), toonMaterial({ color: "#8a7458" }));
-floor.rotation.x = -Math.PI / 2;
-floor.receiveShadow = true;
-world.add(floor);
-const wallMat = toonMaterial({ color: "#b8a07c" });
-for (const [w, h, d, x, z] of [[4, 2.2, 0.5, -1, 2], [12, 3, 0.5, 0, -6], [0.5, 3, 12, -6, 0], [0.5, 3, 12, 6, 0]]) {
-  const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
-  wall.position.set(x, h / 2, z);
-  wall.castShadow = wall.receiveShadow = true;
-  wall.add(outlineFor(wall, { color: style.outline }));
-  world.add(wall);
-}
-const capsule = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 1, 8, 16), heroMaterial("#d9dde6"));
-capsule.position.set(1.65, 0.9, 0);
-hero.add(capsule);
+const room = buildRoom({ id: 1, gx: 0, gy: 0, type: "combat", doors: { n: 0, e: 2 } }, def, createRng(7));
+world.add(room.group);
+const hero = makeHero();
+hero.rotation.y = Math.PI; // face north, away from the camera
+heroScene.add(hero);
+world.add(hero.userData.blob);
+const enemies = [...def.enemies, def.boss].map((kind, i) => {
+  const e = makeEnemy(kind);
+  e.position.set(room.spawnPoints[i].x, 0, room.spawnPoints[i].z);
+  e.lookAt(hero.position);
+  world.add(e);
+  return e;
+});
 
-const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 80);
-camera.position.set(0, 4.5, 9);
-camera.lookAt(0, 1, 0);
-
-function resize() {
-  r.resize();
-  camera.aspect = canvas.clientWidth / canvas.clientHeight;
-  camera.updateProjectionMatrix();
-}
-addEventListener("resize", resize);
-resize();
-r.compileAll([world, hero], camera);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 80);
+const cam = createCamera(camera);
+cam.preset("third");
+cam.update(hero.position, room.walls, 0);
+r.compileAll([world, heroScene], camera);
 r.renderShadows();
 
-let first = true;
+let w = 0, h = 0, last = 0, first = true;
 r.three.setAnimationLoop((t) => {
-  r.render(world, hero, camera, "medieval", t / 1000);
+  const dt = clampDt((t - last) / 1000);
+  last = t;
+  // Polled, not only on "resize": iOS reports the new size late after a rotation.
+  if (canvas.clientWidth !== w || canvas.clientHeight !== h) {
+    w = canvas.clientWidth;
+    h = canvas.clientHeight;
+    r.resize();
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  hero.userData.blob.position.set(hero.position.x, 0.02, hero.position.z);
+  cam.update(hero.position, room.walls, dt);
+  poseHero(hero, camera, cam.firstPerson);
+  r.render(world, heroScene, camera, def.style, t / 1000);
   if (first) {
     first = false;
     document.getElementById("overlay").hidden = true;
-    if (test) window.__game = { info: () => r.info(), ready: true };
+    if (test) window.__game = testHooks();
   }
 });
+
+function testHooks() {
+  const tris = (o) => {
+    let n = 0;
+    o.traverse((m) => {
+      if (m.isMesh && m.material.side !== THREE.BackSide) n += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3;
+    });
+    return n;
+  };
+  return {
+    ready: true,
+    info: () => r.info(),
+    camera: cam,
+    fadedWalls: () => cam.faded.size,
+    placeHero(x, z) { hero.position.set(x, 0, z); },
+    modelTris: () => Object.fromEntries([["hero", tris(hero.userData.body)], ...enemies.map((e) => [e.userData.kind, tris(e)])]),
+  };
+}
