@@ -348,7 +348,7 @@ export function createFx(scene, caps, ghost = null) {
           pool.release(f);
           continue;
         }
-        f.t += f.kind === STRIP ? simDt : dt; // a strip's life ages with its damage: a freeze-frame never shortens it
+        f.t += (f.kind === STRIP || f.kind === RING || f.kind === BURN) ? simDt : dt; // these age with the simulation they telegraph: a freeze-frame never shortens them
         const p = f.t / f.dur, k = 1 - p;
         if (p >= 1 || (f.kind === BURN && !f.e.alive)) {
           if (f.kind === BURN) f.e.burnFx = null;
