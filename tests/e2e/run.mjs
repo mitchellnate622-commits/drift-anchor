@@ -459,6 +459,21 @@ const scenarios = {
     a = await page.evaluate(() => ({ ...window.__game.hero.anim }));
     assert(a.deathP === -1 && a.victoryP === -1 && a.action === "none", `new run is idle: ${JSON.stringify(a)}`);
     await h.shot("hero-idle");
+
+    // The boss dies to a real swing: the hero leaves the swing for the victory pose, the trail ends, victoryP reaches 1.
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.clearAll(); g.godMode(true); g.spawn("hollow_regent"); g.setEnemyHp("hollow_regent", 1);
+      const b = g.enemies().find((q) => q.kind === "hollow_regent");
+      g.placeHero(b.x - 1.2, b.z);
+      g.camera.yaw = -Math.PI / 2; // looking along +x, at the boss
+    });
+    await page.evaluate(([x, y]) => window.__game.simulateTouch("start", 2, x, y), await page.evaluate(() => { const b = window.__game.buttons().find((q) => q.id === "attack"); return [b.x, b.y]; }));
+    await page.waitForFunction(() => window.__game.hero.anim.victoryP >= 0, null, { timeout: 10000 });
+    await page.evaluate(() => window.__game.simulateTouch("end", 2));
+    await page.waitForFunction(() => window.__game.hero.anim.victoryP === 1, null, { timeout: 1500 });
+    const v = await page.evaluate(() => ({ action: window.__game.hero.anim.action, trail: window.__game.moveFx().trail }));
+    assert(v.action !== "swing" && !v.trail, `victory ends the swing and its trail: ${JSON.stringify(v)}`);
   },
   // Each kind alone, the hero untouchable: pause on each telegraphed attack (moving the hero aside so the camera
   // sees the enemy side-on), then all four together for the death crumble and the Mote bursts.
@@ -542,6 +557,17 @@ const scenarios = {
       for (let i = 0; i < 50; i++) fx.update(1 / 60, enemies, 1 / 60);
       return { frozen, running: dealt };
     });
+    const ring = await page.evaluate(async () => {
+      const THREE = await import("three"), { createFx, CAPS } = await import("/src/game/fx.js");
+      const fx = createFx(new THREE.Scene(), CAPS.low), enemies = { list: () => [], damage() {} };
+      fx.ring(0, 0, 3, 0.8);
+      for (let i = 0; i < 100; i++) fx.update(1 / 60, enemies, 0); // 1.7 s frozen: longer than the 0.8 s telegraph
+      const frozen = fx.active;
+      for (let i = 0; i < 60; i++) fx.update(1 / 60, enemies, 1 / 60);
+      return { frozen, running: fx.active };
+    });
+    console.log("ring", JSON.stringify(ring));
+    assert(ring.frozen === 1 && ring.running === 0, `a telegraph ring outlives a freeze (${ring.frozen}) and ends once running (${ring.running})`);
     console.log("strip", JSON.stringify(strip));
     assert(strip.frozen === 0 && strip.running >= 4, `strip lives and deals nothing while frozen (${strip.frozen}), some running (${strip.running})`);
 
