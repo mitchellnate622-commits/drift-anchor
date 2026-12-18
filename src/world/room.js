@@ -11,6 +11,8 @@ const Cyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
 const SIDES = { n: [true, -D - T / 2], s: [true, D + T / 2], w: [false, -W - T / 2], e: [false, W + T / 2] };
 const TOWERS = new Set(["boss", "shrine", "treasure"]);
 
+// Invisible door-gap quads: camera ray targets only, so a camera behind a doorway fades the wall around it.
+const GAP_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const gapTo = (b, x, z) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1));
 
 export function buildRoom(room, world, rng) {
@@ -18,7 +20,7 @@ export function buildRoom(room, world, rng) {
   const ink = STYLES[world.style].outline;
   const mat = (color, emissive) => toonMaterial({ color, emissive });
   const group = new THREE.Group();
-  const walls = [], doors = [], solids = [], lights = [];
+  const walls = [], doors = [], solids = [], lights = [], gaps = [];
   const props = kit(), bare = kit(), floor = kit();
   const solid = (x, z, hw, hd, wall = false) => solids.push({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, wall });
 
@@ -54,9 +56,21 @@ export function buildRoom(room, world, rng) {
     const bars = [];
     for (let i = 0; i < 7; i++) bars.push(place(Cyl(0.045, 0.045, 2.5, 6), ...at(-1.05 + i * 0.35, 1.25)));
     for (const y of [0.6, 1.9]) bars.push(place(alongX ? Box(2.4, 0.1, 0.08) : Box(0.08, 0.1, 2.4), ...at(0, y)));
-    const mesh = new THREE.Mesh(mergeGeometries(bars), metal); // no shadow: the map is not redrawn when it opens
+    // No shadow: the map is not redrawn when it opens. Own transparent material: the bars fade with their wall.
+    const mesh = new THREE.Mesh(mergeGeometries(bars), Object.assign(metal.clone(), { transparent: true }));
+    mesh.renderOrder = -1;
     group.add(mesh);
-    props.add(stone, place(alongX ? Box(2.6, 0.4, T + 0.1) : Box(T + 0.1, 0.4, 2.6), ...at(0, BODY - 0.2)));
+    wallDefs.at(-1).bars = wallDefs.at(-2).bars = mesh;
+    const gap = new THREE.Mesh(new THREE.PlaneGeometry(2 * GAP, BODY + MERLON), GAP_MAT);
+    gap.position.set(...at(0, (BODY + MERLON) / 2));
+    if (!alongX) gap.rotation.y = Math.PI / 2;
+    gap.visible = false;
+    group.add(gap);
+    gaps.push([gap, wallDefs.at(-2), wallDefs.at(-1)]);
+    for (const s of [-1, 1]) { // the lintel in two halves, each part of the wall segment beside it
+      const [x, y, z] = at(s * 0.65, BODY - 0.2);
+      mount(x, z, P.stone, place(alongX ? Box(1.3, 0.4, T + 0.1) : Box(T + 0.1, 0.4, 1.3), x, y, z));
+    }
     floor.add(mat(P.floor), place(new THREE.PlaneGeometry(alongX ? 2.3 : T + 0.6, alongX ? T + 0.6 : 2.3), ...at(0, 0.01), -Math.PI / 2));
     const [x, , z] = at(0, 0);
     const d = { dir, x, z, mesh, isOpen: false, open() { mesh.visible = false; d.isOpen = true; }, close() { mesh.visible = true; d.isOpen = false; } };
@@ -103,8 +117,14 @@ export function buildRoom(room, world, rng) {
     mesh.add(outlineFor(mesh, { color: ink, thickness: 0.04 }));
     // Walls sit in the transparent list; -1 draws them before additive glows so they never cover one.
     mesh.renderOrder = mesh.children[0].renderOrder = -1;
+    mesh.userData.bars = d.bars;
+    d.mesh = mesh;
     group.add(mesh);
     walls.push(mesh);
+  }
+  for (const [gap, a, b] of gaps) {
+    gap.userData.fadeWith = [a.mesh, b.mesh];
+    walls.push(gap);
   }
 
   // Always two braziers, so every room has the same light count and shares compiled programs.
@@ -169,7 +189,8 @@ export function buildRoom(room, world, rng) {
       if (o.isMesh) o.geometry.dispose(); // outlines share their wall's geometry; a second dispose is a no-op
       if (o.isSprite) o.material.dispose();
     });
-    for (const w of walls) w.material.dispose();
+    for (const w of walls) if (w.material !== GAP_MAT) w.material.dispose();
+    for (const d of doors) d.mesh.material.dispose();
     for (const l of lights) group.remove(l);
   };
   return { group, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids, dispose };

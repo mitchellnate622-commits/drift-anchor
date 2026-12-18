@@ -11,6 +11,12 @@ function setFade(wall, on) {
   m.depthWrite = !on; // a faded wall must not hide the hero through the depth texture
   wall.renderOrder = on ? 0 : -1; // opaque-looking walls draw before glows in the transparent list
   for (const c of wall.children) c.visible = !on; // the outline
+  const b = wall.userData.bars; // door bars between two wall segments: faded while either one is
+  if (b) {
+    b.userData.fades = (b.userData.fades ?? 0) + (on ? 1 : -1);
+    b.material.opacity = b.userData.fades > 0 ? 0.25 : 1;
+    b.material.depthWrite = b.userData.fades <= 0;
+  }
 }
 
 // Orbit camera: yaw 0 looks north (-z); positive pitch looks down. Distance 0 is first person.
@@ -56,7 +62,7 @@ export function createCamera(cam) {
         ray.far = look.length();
         ray.set(from, look.normalize());
         ray.intersectObjects(walls, false, hits);
-        for (const h of hits) hitNow.add(h.object);
+        for (const h of hits) for (const w of h.object.userData.fadeWith ?? [h.object]) hitNow.add(w);
       }
       for (const w of faded) if (!hitNow.has(w)) { setFade(w, false); faded.delete(w); }
       for (const w of hitNow) if (!faded.has(w)) { setFade(w, true); faded.add(w); }
