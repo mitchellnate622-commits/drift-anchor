@@ -73,19 +73,28 @@ world.fog = new THREE.Fog(style.fog, 24, 60);
 const heroScene = new THREE.Scene();
 const rig = createLightRig(def, r.shadowSize);
 world.add(...rig.world);
-// Target marker: one ring under the enemy the next swing goes for (red when manually locked).
+// Lock-on marker: a red ring under the locked target.
 const marker = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.8, 32).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false }));
 marker.renderOrder = 1;
 marker.visible = false;
 world.add(marker);
-function placeMarker(e, locked) {
+marker.material.color.set(0xff5a5a);
+let lockShown = false;
+function placeMarker(e) {
   marker.visible = !!e && e.alive;
+  if (lockShown !== marker.visible) { lockShown = marker.visible; btnEls[BUTTONS.findIndex(([id]) => id === "target")].classList.toggle("on", lockShown); }
   if (!marker.visible) return;
   marker.position.set(e.x, 0.04, e.z);
   marker.scale.setScalar(Math.max(0.8, (e.radius ?? 0.5) / 0.5));
-  marker.material.color.set(locked ? 0xff5a5a : 0xefe6d8);
-  marker.material.opacity = locked ? 0.95 : 0.5;
+}
+// Locked on, the camera swings round behind the hero to look at the target; dragging only tilts it.
+function lockCamera(dt) {
+  const t = hero.target;
+  if (!t) return;
+  const want = Math.atan2(hero.x - t.x, hero.z - t.z); // the yaw whose forward runs from the hero to the target
+  const d = Math.atan2(Math.sin(want - cam.yaw), Math.cos(want - cam.yaw));
+  cam.yaw += d * (1 - Math.exp(-8 * dt));
 }
 heroScene.add(...rig.hero);
 
@@ -128,16 +137,14 @@ const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 19
 const router = createTouchRouter();
 const input = createInput(canvas, router);
 const btnEls = ui.makeButtons(BUTTONS);
-const shownBtn = (id) => id !== "target" || save.settings.targeting === "manual"; // Target only cycles a manual lock
 const layoutButtons = (w, h) => {
   const b = BUTTONS.map(([id, right, bottom, rad]) => ({ id, x: w - right, y: h - bottom, r: rad }));
   b.forEach((q, i) => {
-    Object.assign(btnEls[i].style, { left: `${q.x}px`, top: `${q.y}px`, display: shownBtn(q.id) ? "" : "none" });
+    btnEls[i].style.left = `${q.x}px`; btnEls[i].style.top = `${q.y}px`;
   });
   btnEls[BUTTONS.findIndex(([id]) => id === "lock")].classList.toggle("on", !!save.settings.shiftLock);
-  const live = b.filter((q) => shownBtn(q.id));
-  input.setButtons(live);
-  return live;
+  input.setButtons(b);
+  return b;
 };
 let buttons = [], relayout = true;
 
@@ -166,9 +173,8 @@ function applySettings() {
   perfEl.hidden = !s.perf;
   hero.shiftLock = !!s.shiftLock;
   hero.targetMode = s.targeting ?? "auto";
-  if (hero.targetMode === "auto") hero.target = null;
   input.setPointerLock(hero.shiftLock && state === "run" && !ui.menuOpen());
-  relayout = true; // Target shows in manual mode; Lock lights up with shift lock
+  relayout = true; // Lock lights up with shift lock
   if (q !== dynQ) { dynQ = q; dyn = createDynRes(DYN[q]); }
 }
 
@@ -319,8 +325,9 @@ r.three.setAnimationLoop((t) => {
     if (!paused) {
       if (s.pressed.has("camera")) cam.cycle();
       if (s.pressed.has("lock")) setSetting("shiftLock", !save.settings.shiftLock);
-      if (s.pressed.has("target") && hero.targetMode === "manual") hero.cycleTarget(enemies.list());
+      if (s.pressed.has("target")) hero.pressTarget(enemies.list());
       cam.apply(s.lookDelta, s.pinch, save.settings.sens);
+      lockCamera(dt);
       const f = feel.update(dt); // real dt: the freeze counts down in wall time
       run.update(dt * f.simScale, s, cam, dt);
       moveFx();
@@ -333,7 +340,7 @@ r.three.setAnimationLoop((t) => {
       cam.update(hero.obj.position, run.room().walls, paused ? 0 : dt);
       if (!paused) cam.shakeOffset(shake.x, shake.y);
       poseHero(hero.obj, camera, cam.firstPerson, hero.pose);
-      placeMarker(hero.marked, !!hero.target);
+      placeMarker(hero.target);
       r.render(world, heroScene, camera, def.style, t / 1000);
     }
     drawnPaused = paused;
@@ -386,7 +393,7 @@ function testHooks() {
     info: () => r.info(),
     camera: cam,
     fadedWalls: () => cam.faded.size,
-    placeHero(x, z) { hero.place(x, z); },
+    placeHero(x, z, facing) { hero.place(x, z, facing); },
     // Builds, draws once and disposes n rooms; returns GPU geometry counts after the first and the last.
     cycleRooms(n) {
       const types = ["start", "combat", "treasure", "shrine", "boss"];
@@ -431,7 +438,12 @@ function testHooks() {
     // An idle enemy at an exact spot, for aiming checks.
     spawnAt(kind, x, z) { const e = enemies.spawn(kind, x, z); e.idle = true; },
     setSetting,
-    aim: () => ({ shiftLock: hero.shiftLock, mode: hero.targetMode, target: !!hero.target, marked: !!hero.marked, marker: marker.visible }),
+    aim: () => ({ shiftLock: hero.shiftLock, mode: hero.targetMode, target: hero.target ? [hero.target.x, hero.target.z] : null, marker: marker.visible,
+      camOff: hero.target ? Math.abs(Math.atan2(Math.sin(Math.atan2(hero.x - hero.target.x, hero.z - hero.target.z) - cam.yaw), Math.cos(Math.atan2(hero.x - hero.target.x, hero.z - hero.target.z) - cam.yaw))) : null }),
+    killNear(x, z) {
+      const e = enemies.list().filter((q) => q.alive).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
+      if (e) enemies.damage(e, e.hp);
+    },
     killAll() { for (const e of [...enemies.list()]) enemies.damage(e, e.hp); },
     godMode(on = true) { hero.god = on; },
     // What a room change does: drop enemies, projectiles and effects.

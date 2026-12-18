@@ -14,7 +14,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   const mats = [];
   obj.userData.body.traverse((m) => { if (m.isMesh && m.material.emissive && !mats.includes(m.material)) mats.push(m.material); });
   const emissive0 = mats.map((m) => m.emissive.clone());
-  const aim = { x: 0, z: 1 }, fwd = { x: 0, z: -1 };
+  const fwd = { x: 0, z: -1 };
 
   let swingT = 0, swingDur = 0, hitAt = 0, hitDone = true, combo = 0, sinceSwing = 9;
   let skillCd = 0, dashT = 0, dashDx = 0, dashDz = 0, iT = 0, hurtT = 0, dashX0 = 0, dashZ0 = 0;
@@ -31,16 +31,17 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     onDash: null, // (x, z, facing) when a dash starts
     onSwing: null, // (combo) when a swing starts
     anim, pose,
-    // Aim settings (main.js sets them from the save): shift lock aims with the camera; without it the hero
-    // swings where it faces, at the auto-picked enemy ("auto") or the locked one ("manual").
+    // Aim settings (main.js sets them from the save). Shift lock: the hero faces where the camera looks.
+    // Target: a lock-on; the camera turns to keep the locked enemy ahead and the hero faces and swings at it.
+    // "auto" picks the nearest enemy and re-picks as they move or die; "manual" keeps the player's pick.
     shiftLock: false, targetMode: "auto",
-    target: null, // the manually locked enemy record
-    marked: null, // the enemy the next swing will go for (target marker), or null
-    // Manual lock: nearest-first through living enemies within 20 m; past the farthest, the lock clears.
-    cycleTarget(list) {
-      const near = list.filter((e) => e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= TARGET_RANGE)
-        .sort((a, b) => Math.hypot(a.x - self.x, a.z - self.z) - Math.hypot(b.x - self.x, b.z - self.z));
-      self.target = near[near.indexOf(self.target) + 1] ?? null;
+    target: null, // the locked-on enemy record
+    // The Target button. Auto: lock on to the nearest enemy, or let go. Manual: step nearest-first through
+    // living enemies within 20 m; past the farthest, let go.
+    pressTarget(list) {
+      const near = nearest(list);
+      if (self.targetMode === "auto") self.target = self.target ? null : near[0] ?? null;
+      else self.target = near[near.indexOf(self.target) + 1] ?? null;
     },
     setVictory(on) { anim.victoryP = on ? 0 : -1; if (on) swingT = dashT = 0; }, // ends a swing/dash so the pose and trail do not freeze
     get dashCharges() { return Math.floor(charges); },
@@ -55,7 +56,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
       dashT = 0;
-      self.target = self.marked = null; // a new room's enemies are new records
+      self.target = null; // a new room's enemies are new records
       px = x; pz = z; pf = facing; // a teleport is not a run
       obj.position.set(x, 0, z);
       obj.rotation.y = facing;
@@ -121,33 +122,27 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         if (swingT <= 0) self.facing = Math.atan2(vx, vz);
       }
       collide(self, R, room.solids, room.doors);
-      const camAim = cam.firstPerson || self.shiftLock;
-      if (camAim && swingT <= 0) self.facing = Math.atan2(fwd.x, fwd.z); // the body looks where the camera does
-
       const list = enemies.list();
       const range = RIFT_BLADE.range * s.rangeMul;
+      keepLock(list, dt);
       const t = self.target;
-      if (t && (!t.alive || Math.hypot(t.x - self.x, t.z - self.z) > TARGET_RANGE + 5)) self.target = null;
-      // Auto target: the nearest enemy within 12 m, preferring ones ahead of where the hero moves or faces.
-      let auto = -1;
-      if (!self.target && !camAim && self.targetMode === "auto") {
-        aim.x = moving ? vx : Math.sin(self.facing);
-        aim.z = moving ? vz : Math.cos(self.facing);
-        auto = pickTarget(self, aim, list, true);
+      const camAim = cam.firstPerson || self.shiftLock;
+      if (swingT <= 0) {
+        if (t) self.facing = Math.atan2(t.x - self.x, t.z - self.z); // locked on: face the target, strafe around it
+        else if (camAim) self.facing = Math.atan2(fwd.x, fwd.z); // shift lock: the body looks where the camera does
       }
-      self.marked = self.target ?? (auto >= 0 ? list[auto] : null);
       if (sinceSwing > RIFT_BLADE.comboWindow) combo = 0;
       if (swingT <= 0 && input.held.has("attack")) {
-        // Aim: a locked target first; with shift lock (or in first person) the camera's forward, nudged to
-        // the assist target; otherwise where the hero moves or faces, at the auto target if there is one.
-        // With no target, melee magnetism snaps to the nearest enemy within 1.5x range and +-60 degrees.
-        let i = self.target ? list.indexOf(self.target) : -1;
+        // Aim: the locked target first; with shift lock (or in first person) the camera's forward, nudged to
+        // the assist target; otherwise where the hero moves or faces. With no target, melee magnetism snaps
+        // to the nearest enemy within 1.5x range and +-60 degrees.
+        let i = t ? list.indexOf(t) : -1;
         if (i < 0 && camAim) {
           i = pickTarget(self, fwd, list, false);
           if (i < 0) { self.facing = Math.atan2(fwd.x, fwd.z); i = magnet(list, range * 1.5); }
         } else if (i < 0) {
           if (moving) self.facing = Math.atan2(vx, vz);
-          i = auto >= 0 ? auto : magnet(list, range * 1.5);
+          i = magnet(list, range * 1.5);
         }
         if (i >= 0) self.facing = Math.atan2(list[i].x - self.x, list[i].z - self.z);
         swingDur = swingT = RIFT_BLADE.swing / s.attackSpeedMul;
@@ -232,6 +227,23 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
 
   const COS60 = 0.5;
   const TARGET_RANGE = 20;
+  const dist = (e) => Math.hypot(e.x - self.x, e.z - self.z);
+  // Living enemies within lock range, nearest first (only on a Target press or a re-pick: allocation is fine).
+  const nearest = (list) => list.filter((e) => e.alive && dist(e) <= TARGET_RANGE).sort((a, b) => dist(a) - dist(b));
+  // Keeps the lock valid. A dead or far target lets go; auto mode then re-picks the nearest, and every
+  // half second it switches to an enemy clearly closer than the current one.
+  let repickT = 0;
+  function keepLock(list, dt) {
+    const t = self.target;
+    if (!t) return;
+    const lost = !t.alive || dist(t) > TARGET_RANGE + 5;
+    if (self.targetMode !== "auto") { if (lost) self.target = null; return; }
+    repickT -= dt;
+    if (!lost && repickT > 0) return;
+    repickT = 0.5;
+    const near = nearest(list)[0] ?? null;
+    if (lost || (near && dist(near) < dist(t) * 0.6)) self.target = near;
+  }
   function magnet(list, reach) {
     const fx = Math.sin(self.facing), fz = Math.cos(self.facing);
     let best = -1, bestD = Infinity;

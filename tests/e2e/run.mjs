@@ -139,48 +139,65 @@ async function enterRun(page) {
 }
 
 const scenarios = {
-  // Shift lock and targeting: auto aims at the enemy ahead or nearby, shift lock aims with the camera,
-  // manual locks with Tab/Target and always swings at the lock.
+  // Shift lock: the hero faces where the camera looks. Target: the camera locks on to an enemy and the hero
+  // faces and swings at it; auto picks and re-picks the nearest, manual steps through them with Tab/Target.
   aim: async (page, h) => {
     const g = (f, ...a) => page.evaluate(f, ...a);
     const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
     const swing = async () => { await page.keyboard.down("j"); await page.waitForTimeout(250); await page.keyboard.up("j"); await page.waitForTimeout(400); };
-    await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.placeHero(0, 0); G.camera.yaw = 0; G.spawnAt("knight", 0, 3); });
+    // No lock, no shift lock: the camera looks at -z, the hero faces +z; the swing does not turn to the camera.
+    await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.placeHero(0, 0, 0); G.camera.yaw = 0; G.spawnAt("knight", 3, -3); });
     await page.waitForTimeout(300);
-    // Auto, no shift lock: the camera looks at -z, the knight is behind at +z; the swing turns to it.
     let a = await g(() => window.__game.aim());
-    assert(a.mode === "auto" && !a.shiftLock && a.marked && a.marker, "auto target marked: " + JSON.stringify(a));
-    assert(!(await g(() => window.__game.buttons().some((b) => b.id === "target"))), "Target button hidden in auto mode");
+    assert(a.mode === "auto" && !a.shiftLock && !a.target && !a.marker, "starts unlocked: " + JSON.stringify(a));
+    assert(await g(() => window.__game.buttons().some((b) => b.id === "target")), "Target button shown");
     await swing();
     let f = await g(() => window.__game.hero().facing);
-    assert(off(f, 0) < 0.3, "auto swing faces the knight, facing " + f);
+    assert(off(f, 0) < 0.3, "free swing keeps the hero's facing, not the camera's: " + f);
     // Shift lock: the hero turns with the camera and the swing stays on the camera's line.
     await page.keyboard.press("Shift");
     await page.waitForTimeout(300);
-    a = await g(() => window.__game.aim());
-    assert(a.shiftLock && !a.marked, "shift lock on, no auto mark: " + JSON.stringify(a));
-    await swing();
     f = await g(() => window.__game.hero().facing);
-    assert(off(f, Math.PI) < 0.3, "shift-lock swing follows the camera, facing " + f);
+    assert(off(f, Math.PI) < 0.3, "shift lock faces the camera's way: " + f);
     assert(await g(() => window.__game.save().settings.shiftLock === true), "shift lock saved");
-    // Manual: Tab locks nearest-first, the swing goes to the lock, past the last Tab clears it.
     await page.keyboard.press("Shift");
-    await g(() => { window.__game.setSetting("targeting", "manual"); window.__game.spawnAt("knight", 4, 0); });
+    // Auto lock-on: Tab locks the nearest, the camera swings round to it, the hero faces it.
+    await g(() => { window.__game.camera.yaw = 0; window.__game.spawnAt("knight", 0, 6); });
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(900);
+    a = await g(() => window.__game.aim());
+    assert(a.target && Math.abs(a.target[0] - 3) < 1 && a.marker, "auto locks the nearest: " + JSON.stringify(a));
+    assert(a.camOff < 0.15, "the camera turns to the target: " + a.camOff);
+    f = await g(() => window.__game.hero().facing);
+    assert(off(f, Math.atan2(3, -3)) < 0.3, "the hero faces the target: " + f);
+    await h.shot("aim-lock");
+    // Auto re-picks when the target dies, and lets go when none are left.
+    await g(() => window.__game.killNear(3, -3));
+    await page.waitForTimeout(800);
+    a = await g(() => window.__game.aim());
+    assert(a.target && Math.abs(a.target[0]) < 1 && a.target[1] > 4, "auto moves to the next enemy: " + JSON.stringify(a));
+    await g(() => window.__game.killAll());
+    await page.waitForTimeout(800);
+    a = await g(() => window.__game.aim());
+    assert(!a.target && !a.marker, "auto lets go with no enemies left: " + JSON.stringify(a));
+    // Manual: Tab steps nearest-first, swings go to the lock, past the last it lets go; a dead lock lets go.
+    await g(() => { const G = window.__game; G.setSetting("targeting", "manual"); G.spawnAt("knight", 0, 3); G.spawnAt("knight", 4, 0); });
     await page.waitForTimeout(300);
-    assert(await g(() => window.__game.buttons().some((b) => b.id === "target")), "Target button shown in manual mode");
-    a = await g(() => window.__game.aim());
-    assert(!a.shiftLock && !a.target && !a.marked, "manual starts unlocked: " + JSON.stringify(a));
     await page.keyboard.press("Tab"); await page.waitForTimeout(100);
-    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    await page.keyboard.press("Tab"); await page.waitForTimeout(900);
     a = await g(() => window.__game.aim());
-    assert(a.target && a.marker, "second Tab locks a target: " + JSON.stringify(a));
+    assert(a.target && Math.abs(a.target[0] - 4) < 1 && a.camOff < 0.15, "second Tab locks the second-nearest and turns the camera: " + JSON.stringify(a));
     await swing();
     f = await g(() => window.__game.hero().facing);
-    assert(off(f, Math.PI / 2) < 0.3, "manual swing faces the second-nearest knight at +x, facing " + f);
-    await h.shot("aim-manual");
+    assert(off(f, Math.PI / 2) < 0.3, "manual swing faces the lock: " + f);
     await page.keyboard.press("Tab"); await page.waitForTimeout(100);
     a = await g(() => window.__game.aim());
-    assert(!a.target, "Tab past the last clears the lock");
+    assert(!a.target, "Tab past the last lets go");
+    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    await g(() => window.__game.killNear(0, 3));
+    await page.waitForTimeout(300);
+    a = await g(() => window.__game.aim());
+    assert(!a.target, "manual lock lets go when its enemy dies (no auto re-pick)");
     // The pause menu carries both settings and still fits a landscape phone.
     await page.click(".menu-btn");
     await page.click("#menu .toggle[data-key=shiftLock]");
@@ -517,8 +534,8 @@ const scenarios = {
       const g = window.__game;
       g.clearAll(); g.godMode(true); g.spawn("hollow_regent"); g.setEnemyHp("hollow_regent", 1);
       const b = g.enemies().find((q) => q.kind === "hollow_regent");
-      g.placeHero(b.x - 1.2, b.z);
-      g.camera.yaw = -Math.PI / 2; // looking along +x, at the boss
+      g.placeHero(b.x - 1.2, b.z, Math.PI / 2); // facing +x, at the boss: without shift lock, swings follow the hero's facing
+      g.camera.yaw = -Math.PI / 2;
     });
     await page.evaluate(([x, y]) => window.__game.simulateTouch("start", 2, x, y), await page.evaluate(() => { const b = window.__game.buttons().find((q) => q.id === "attack"); return [b.x, b.y]; }));
     await page.waitForFunction(() => window.__game.hero.anim.victoryP >= 0, null, { timeout: 10000 });
