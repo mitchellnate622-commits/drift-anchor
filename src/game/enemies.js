@@ -5,12 +5,13 @@ import { collide } from "../core/collide.js";
 
 const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, hollow_regent: 1.0 };
 const DIE = 0.35, FLASH = 0.1;
-const flashMat = new THREE.MeshBasicMaterial({ color: "#ffffff" }); // shared: hit flash swaps to it, never edits a material
+export const flashMat = new THREE.MeshBasicMaterial({ color: "#ffffff" }); // shared: hit flash swaps to it, never edits a material
 
 const turn = (e, tx, tz) => { e.facing = Math.atan2(tx - e.x, tz - e.z); };
 
 // Enemy: { kind, obj, x, z, facing, hp, maxHp, alive, radius, flying, ... }.
-// Callbacks (set by the game): onKill({kind, x, z}) on every death, onBossDead() when the Hollow Regent dies.
+// Callbacks (set by the game): onKill({kind, x, z}) on every death, onBossDead() when the Hollow Regent dies,
+// onSound(name) for "hit" and "kill".
 export function createEnemies(scene, quality = "low") {
   const list = [];
   const blobs = createBlobs(48);
@@ -21,6 +22,7 @@ export function createEnemies(scene, quality = "low") {
     quality,
     onKill: null,
     onBossDead: null,
+    onSound: null,
     list: () => list,
     aliveCount() { let n = 0; for (const e of list) if (e.alive) n++; return n; },
     spawn(kind, x, z) {
@@ -46,6 +48,7 @@ export function createEnemies(scene, quality = "low") {
       e.flashT = FLASH;
       fx?.damageNumber(e.x, e.z, n);
       fx?.hitSpark(e.x, e.z);
+      self.onSound?.("hit");
       if (burn) { e.burnT = 3; fx?.burn(e); }
       if (e.kind === BOSS.id && !e.summoned && e.hp > 0 && e.hp <= e.maxHp * BOSS.summonAt) {
         e.summoned = true;
@@ -55,6 +58,7 @@ export function createEnemies(scene, quality = "low") {
       e.hp = 0;
       e.alive = false;
       e.dieT = DIE;
+      self.onSound?.("kill");
       killInfo.kind = e.kind; killInfo.x = e.x; killInfo.z = e.z;
       self.onKill?.(killInfo);
       if (e.kind === BOSS.id) self.onBossDead?.();

@@ -21,6 +21,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
 
   const self = {
     obj, x: 0, z: 0, facing: Math.PI, hp: stats.maxHp, stats, dead: false, god: false,
+    onSound: null, // (name) for "swing", "dash" and "hurt"
     get dashCharges() { return Math.floor(charges); },
     get skillCooldown() { return Math.max(0, skillCd); },
     setStats(s) {
@@ -43,6 +44,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       charges = self.stats.dashCharges;
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
       skillCd = dashT = iT = hurtT = 0;
+      for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
       self.place(x, z, facing);
     },
     heal(n) { if (!self.dead) self.hp = Math.min(self.stats.maxHp, self.hp + n); },
@@ -54,6 +56,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       if (hp === self.hp) return;
       self.hp = hp;
       hurtT = HURT;
+      self.onSound?.("hurt");
       if (hp <= 0) self.dead = true;
     },
     update(dt, input, cam, room, enemies, fx) {
@@ -80,6 +83,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         dashDx = moving ? vx / l : Math.sin(self.facing);
         dashDz = moving ? vz / l : Math.cos(self.facing);
         dashX0 = self.x; dashZ0 = self.z;
+        self.onSound?.("dash");
       }
       if (dashT > 0) {
         const step = (HERO.dashDist / HERO.dashTime) * Math.min(dt, dashT); // exactly dashDist in total
@@ -119,6 +123,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         hitAt = swingDur * 0.6;
         hitDone = false;
         fx.slash(self.x, self.z, self.facing, range, RIFT_BLADE.arcDeg, CYAN, swingDur * 0.8);
+        self.onSound?.("swing");
       }
       if (swingT > 0) {
         swingT -= dt;
@@ -137,6 +142,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         const K = RIFT_BLADE.skill;
         skillCd = K.cd * s.skillCdMul;
         fx.slash(self.x, self.z, self.facing, K.radius, 360, CYAN, 0.35);
+        self.onSound?.("swing");
         for (let j = list.length - 1; j >= 0; j--) {
           const e = list[j];
           if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) strike(e, K.dmg, enemies, fx);

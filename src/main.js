@@ -12,16 +12,49 @@ import { computeStats } from "./core/loot.js";
 import { createTouchRouter } from "./core/touchRouter.js";
 import { createInput } from "./input.js";
 import { createHero } from "./game/hero.js";
-import { createEnemies } from "./game/enemies.js";
+import { createEnemies, flashMat } from "./game/enemies.js";
 import { createProjectiles } from "./game/projectiles.js";
 import { createFx, CAPS } from "./game/fx.js";
 import { createRun } from "./game/run.js";
+import { createHub } from "./game/hub.js";
+import { createAudio } from "./audio.js";
+import { createStore, defaultSave, migrate } from "./core/save.js";
+import { buy } from "./core/meta.js";
+import { createDynRes, createCapDetector } from "./core/perf.js";
 import * as ui from "./ui.js";
 
 const params = new URLSearchParams(location.search);
 const test = params.has("test");
-const quality = matchMedia("(pointer: coarse)").matches ? "low" : "medium";
+const skipToRun = test && params.get("skip") === "run"; // older e2e scenarios boot straight into a run
 const canvas = document.getElementById("c");
+const perfEl = document.getElementById("perf"), rotateEl = document.getElementById("rotate");
+
+// Saves. The local copy is read synchronously so the quality preset (fixed when the renderer is made) and the
+// Motes are right from the first frame; the cloud save arrives later through store.load() and is adopted.
+const local = (() => { try { return window.localStorage; } catch { return null; } })();
+let save = (() => { try { return migrate(JSON.parse(local?.getItem("drift-anchor-save") ?? "null")); } catch { return defaultSave(); } })();
+const store = createStore({
+  getDb: () => window.claude?.use?.("db") ?? Promise.resolve(null),
+  getUserId: async () => { const u = await window.claude?.use?.("user"); return u ? await u.id() : null; },
+  local,
+  onRemoteNewer: (s) => adopt(s),
+});
+let savedEarly = false;
+const persist = () => { savedEarly = true; store.save(save); };
+store.load().then((s) => {
+  if (s.runs < save.runs) return; // a run already ended here, and that save went out
+  adopt(s);
+  if (savedEarly) store.save(save); // a settings write in the meantime must not leave a stale local copy
+});
+
+// Quality: shadow map size and effect caps are fixed at start; the pixel-ratio range applies at once.
+const quality = save.settings.quality ?? (matchMedia("(pointer: coarse)").matches ? "low" : "medium");
+const DYN = { low: { start: 1, max: 1.5 }, medium: { start: 1.25, max: 1.5 }, high: { start: 1.5, max: 1.5 } };
+let dynQ = quality, dyn = createDynRes(DYN[quality]);
+const capDetector = createCapDetector();
+const audio = createAudio();
+for (const ev of ["touchend", "click"]) window.addEventListener(ev, audio.unlock, true); // resume after iOS interruptions
+
 const r = createRenderer(canvas, quality);
 const def = MEDIEVAL;
 const style = STYLES[def.style];
@@ -35,10 +68,11 @@ world.add(...rig.world);
 heroScene.add(...rig.hero);
 
 const hero = createHero(heroScene, computeStats({}, {}, []));
-const caps = CAPS[quality];
+const caps = CAPS[quality === "high" ? "medium" : quality];
 const fx = createFx(world, caps);
 const enemies = createEnemies(world, quality);
 const projectiles = createProjectiles(world, caps.projectiles);
+hero.onSound = enemies.onSound = audio.play;
 
 // On-screen buttons, CSS px from the canvas's bottom-right corner: [id, right, bottom, radius].
 const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["camera", 186, 162, 32]];
@@ -56,28 +90,149 @@ let buttons = [];
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 80);
 const cam = createCamera(camera);
 cam.preset("third");
+const hub = createHub();
 
-// One run (one floor). Task 11 wraps this in the title / hub state machine.
-let run = null;
-function startRun(seed, unlocks = []) {
+// States: "title" -> "hub" -> "run" -> "end" (the end dialog over the run) -> "hub".
+let state = "title", paused = false, run = null;
+ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onKeeper: openShop });
+ui.setMode("title");
+applySettings();
+
+function adopt(s) {
+  save = s;
+  applySettings();
+  ui.updateHub(save);
+  ui.refreshShop();
+}
+
+function applySettings() {
+  const s = save.settings, q = s.quality ?? quality;
+  audio.setEnabled(s.sound);
+  perfEl.hidden = !s.perf;
+  if (q !== dynQ) { dynQ = q; dyn = createDynRes(DYN[q]); }
+}
+
+function setSetting(key, value) {
+  save.settings[key] = value;
+  if (key === "quality" && value !== quality) ui.toast("Shadow and effect limits change next time you open the game.");
+  applySettings();
+  persist();
+}
+
+function openMenu() {
+  if (ui.menuOpen() || state === "title") return;
+  const inRun = state === "run";
+  paused = inRun;
+  ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality }, { inRun, onChange: setSetting }).then((v) => {
+    paused = false;
+    if (v === "abandon" && state === "run") run.abandon(); // banks the run's Motes, like a death
+  });
+}
+const pause = () => { if (state === "run") openMenu(); };
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+
+function openShop() {
+  if (state !== "hub") return;
+  ui.showShop(() => save, (id) => {
+    const res = buy(save, id);
+    if (!res.ok) return;
+    save = res.save;
+    persist();
+    ui.updateHub(save);
+    audio.play("pickup");
+  });
+}
+
+function goHub() {
   run?.dispose();
+  run = null;
+  state = "hub";
+  paused = false;
+  ui.setMode("hub");
+  ui.updateHub(save);
+  hero.reset({ facing: -0.4 });
+}
+
+function enterRift() {
+  if (state === "hub") startRun(Number(params.get("seed")) || Date.now() >>> 0);
+}
+
+function startRun(seed) {
+  run?.dispose();
+  ui.closeDialog();
+  const unlocks = save.unlocks;
   hero.setStats(computeStats({}, {}, unlocks));
   hero.reset();
-  run = createRun({ seed, unlocks, def, scene: world, renderer: r, hero, enemies, projectiles, fx, quality });
+  const me = createRun({ seed, unlocks, def, scene: world, renderer: r, hero, enemies, projectiles, fx, quality });
+  run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); }); // look into the new room
-  run.on("end", (res) => ui.showEnd(res).then(() => startRun(Date.now() >>> 0, unlocks)));
+  run.on("sound", audio.play);
+  run.on("end", (res) => {
+    save.motes += res.motesEarned;
+    save.runs++;
+    if (res.won) save.wins++;
+    persist();
+    state = "end";
+    ui.showEnd(res).then(() => { if (run === me) goHub(); });
+  });
+  state = "run";
+  paused = false;
+  ui.setMode("run");
   cam.snap();
-  return run;
+  cam.update(hero.obj.position, run.room().walls, 0);
+  warm();
+  if (!skipToRun) ui.showIntro(def.intro, def.name);
 }
-startRun(Number(params.get("seed")) || Date.now() >>> 0);
-cam.update(hero.obj.position, run.room().walls, 0);
-r.compileAll([world, heroScene], camera);
 
-let w = 0, h = 0, last = 0, first = true;
+// Compiles every program a fight can need (each enemy kind, the hit flash, swing arcs) before the first room
+// is shown, and draws one styled frame, so nothing compiles mid-fight.
+function warm() {
+  const tmp = new THREE.Group();
+  tmp.position.y = -50;
+  for (const k of [...def.enemies, def.boss]) tmp.add(makeEnemy(k));
+  const flash = new THREE.Mesh(new THREE.BoxGeometry(), flashMat);
+  tmp.add(flash);
+  world.add(tmp);
+  fx.slash(0, 0, 0, 1, 360, "#5ff4ff", 0.01); // the skill's full ring; the swing arc is built with the fx
+  projectiles.fire({ x: 0, z: 0, dx: 1, dz: 0, speed: 0, dmg: 0, from: "enemy" });
+  r.compileAll([world, heroScene], camera);
+  r.render(world, heroScene, camera, def.style, 0);
+  world.remove(tmp);
+  flash.geometry.dispose();
+  fx.clear();
+  projectiles.clear();
+}
+
+// Hub taps on the 3D portal and keeper (the DOM buttons do the same).
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+canvas.addEventListener("pointerup", (e) => {
+  if (state !== "hub" || !w) return;
+  ndc.set((e.clientX / w) * 2 - 1, -(e.clientY / h) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = hub.pick(ray);
+  if (hit === "portal") enterRift();
+  else if (hit === "keeper") openShop();
+});
+
+if (skipToRun) startRun(Number(params.get("seed")) || Date.now() >>> 0);
+else hero.reset({ facing: -0.4 }); // facing out of the hub, a little toward the portal
+hub.update(camera, 0);
+r.compileAll([hub.scene, heroScene], camera);
+
+let w = 0, h = 0, last = 0, first = true, ratio = 0, capToasted = false;
+let perfT = 0, frames = 0, msSum = 0;
 const buf = new THREE.Vector2();
 r.three.setAnimationLoop((t) => {
-  const dt = clampDt((t - last) / 1000);
+  const t0 = performance.now();
+  const interval = last ? t - last : 16.7;
+  const dt = clampDt(interval / 1000);
   last = t;
+  const portrait = innerHeight > innerWidth;
+  if (rotateEl.hidden === portrait) rotateEl.hidden = !portrait;
+  if (portrait) return void pause(); // nothing simulates or draws behind the rotate screen
+
+  const pr = Math.min(dyn.update(interval), window.devicePixelRatio || 1);
+  if (pr !== ratio) { ratio = pr; r.setPixelRatio(pr); w = 0; } // w = 0: redo the size-dependent setup below
   // Polled, not only on "resize": iOS reports the new size late after a rotation.
   if ((canvas.clientWidth !== w || canvas.clientHeight !== h) && canvas.clientWidth && canvas.clientHeight) {
     w = canvas.clientWidth; // a hidden 0-size canvas keeps the last good size
@@ -89,16 +244,43 @@ r.three.setAnimationLoop((t) => {
     buttons = layoutButtons(w, h);
   }
   const s = input.poll();
-  if (s.pressed.has("camera")) cam.cycle();
-  cam.apply(s.lookDelta, s.pinch);
-  run.update(dt, s, cam);
-  ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, items: run.items });
-  cam.update(hero.obj.position, run.room().walls, dt);
-  poseHero(hero.obj, camera, cam.firstPerson);
-  r.render(world, heroScene, camera, def.style, t / 1000);
+  if (run) {
+    if (!paused) {
+      if (s.pressed.has("camera")) cam.cycle();
+      cam.apply(s.lookDelta, s.pinch, save.settings.sens);
+      run.update(dt, s, cam);
+      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, items: run.items });
+    }
+    cam.update(hero.obj.position, run.room().walls, paused ? 0 : dt);
+    poseHero(hero.obj, camera, cam.firstPerson);
+    r.render(world, heroScene, camera, def.style, t / 1000);
+  } else {
+    hub.update(camera, t / 1000);
+    poseHero(hero.obj, camera, false);
+    r.render(hub.scene, heroScene, camera, "hub", t / 1000);
+  }
+
+  const work = performance.now() - t0;
+  capDetector.add(interval, work);
+  if (capDetector.capped30 && !capToasted) { capToasted = true; ui.toast("Running at 30 FPS. Low Power Mode may be on."); }
+  frames++;
+  msSum += interval;
+  if (t - perfT >= 500) {
+    if (save.settings.perf) {
+      const i = r.info();
+      perfEl.textContent = `${Math.round((frames * 1000) / (t - perfT))} FPS  ${(msSum / frames).toFixed(1)} ms  ${i.calls} calls  ${(i.triangles / 1000).toFixed(1)}k tris  ${ratio.toFixed(2)}x`;
+    }
+    perfT = t; frames = 0; msSum = 0;
+  }
+
   if (first) {
     first = false;
-    document.getElementById("overlay").hidden = true;
+    if (skipToRun) document.getElementById("overlay").hidden = true;
+    else ui.showTitle().then(() => {
+      audio.unlock();
+      try { document.documentElement.requestFullscreen?.()?.catch(() => {}); } catch (e) { /* iPhone Safari has none */ }
+      goHub();
+    });
     if (test) window.__game = testHooks();
   }
 });
@@ -113,6 +295,9 @@ function testHooks() {
   };
   return {
     ready: true,
+    state: () => state,
+    paused: () => paused,
+    save: () => JSON.parse(JSON.stringify(save)),
     info: () => r.info(),
     camera: cam,
     fadedWalls: () => cam.faded.size,

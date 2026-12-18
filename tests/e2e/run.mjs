@@ -66,56 +66,163 @@ function path(rooms, from, to, bossId) {
   return dirs;
 }
 
+// Seed 7: visit every room in BFS order (clearing fights, taking the first Echo, leaving the shrine), then the boss.
+async function walkFloor(page, h, shots = true) {
+  const run = () => page.evaluate(() => ({ state: window.__game.run.state(), id: window.__game.run.roomId() }));
+  const rooms = await page.evaluate(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
+  const boss = rooms.find((r) => r.type === "boss").id;
+  const order = [0];
+  for (const id of order) for (const n of Object.values(rooms[id].doors)) if (!order.includes(n) && n !== boss) order.push(n);
+  order.push(boss);
+  let here = 0, echoShot = !shots, picks = 0;
+  const settle = async () => {
+    let s = await run();
+    if (s.state === "boss") {
+      await page.waitForTimeout(1500);
+      if (shots) await h.shot("floor-boss");
+      await page.evaluate(() => window.__game.killAll());
+      await page.waitForFunction(() => window.__game.run.state() === "victory", null, { timeout: 5000 });
+      return;
+    }
+    if (s.state === "fight") {
+      await page.evaluate(() => window.__game.killAll());
+      await page.waitForFunction(() => window.__game.run.state() === "choose", null, { timeout: 5000 });
+      s = await run();
+    }
+    if (s.state === "choose") {
+      const kind = await page.getAttribute("#overlay .dialog", "data-kind");
+      if (kind === "echo") {
+        await page.waitForTimeout(300);
+        if (!echoShot) { await h.shot("floor-echo"); echoShot = true; }
+        picks++;
+        await page.click("#overlay .card >> nth=0");
+      } else await page.click("#overlay .card >> nth=-1"); // shrine: leave
+      await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+    }
+  };
+  for (const target of order.slice(1)) {
+    for (const d of path(rooms, here, target, boss)) {
+      const ok = await page.evaluate((d) => window.__game.run.enterDoor(d), d);
+      assert(ok, `door ${d} from room ${here} is open`);
+      here = rooms[here].doors[d];
+      await page.waitForTimeout(150);
+      await settle();
+    }
+  }
+  const end = await page.evaluate(() => ({ state: window.__game.run.state(), motes: window.__game.run.motes(), items: window.__game.run.items(), echoes: window.__game.run.echoes() }));
+  console.log("floor", JSON.stringify({ rooms: rooms.length, picks, ...end }));
+  assert(picks >= 1 && (echoShot || !shots), "an Echo choice was shown");
+  assert(end.state === "victory", `state ${end.state} is victory`);
+  assert(Object.keys(end.items).length >= 1, "the treasure room gave an item");
+  return end;
+}
+
+// Title -> hub, through the real DOM taps.
+async function toHub(page, h, shot) {
+  await h.waitReady();
+  assert(await page.evaluate(() => window.__game.state()) === "title", "boots to the title");
+  await page.waitForTimeout(400);
+  if (shot) await h.shot("title");
+  await page.click("#overlay");
+  await page.waitForFunction(() => window.__game.state() === "hub");
+  await page.waitForTimeout(600);
+}
+const hubMotes = async (page) => Number((await page.textContent(".hub-stats")).match(/Motes (\d+)/)[1]);
+const vitalityRow = ".shop-row[data-id=vitality] .buy";
+
+async function enterRun(page) {
+  await page.click(".hub-btn.enter");
+  await page.waitForFunction(() => window.__game.state() === "run");
+  await page.waitForSelector("#overlay .dialog[data-kind=intro]");
+  await page.click("#overlay"); // a tap dismisses the world intro
+  await page.waitForSelector("#overlay", { state: "hidden" });
+}
+
 const scenarios = {
-  // Seed 7: visit every room in BFS order (clearing fights, taking the first Echo, leaving the shrine), then the boss.
+  full: async (page, h) => {
+    await toHub(page, h, true);
+    const hi = await h.info();
+    console.log("hub", JSON.stringify(hi));
+    assert(hi.calls > 0 && hi.calls <= 150, `hub calls ${hi.calls} in (0, 150]`);
+    await h.shot("hub");
+    assert(await hubMotes(page) === 0, "a fresh save has 0 Motes");
+
+    // Settings from the hub, then a run: the pause menu stops the simulation.
+    await enterRun(page);
+    await page.click(".menu-btn");
+    await page.waitForSelector("#menu .dialog");
+    assert(await page.evaluate(() => window.__game.paused()), "the menu pauses the run");
+    await h.shot("pause");
+    await page.click("#menu .resume");
+    assert(!(await page.evaluate(() => window.__game.paused())), "resume unpauses");
+
+    await walkFloor(page, h, false);
+    await page.waitForSelector("#overlay .dialog[data-kind=end]");
+    await page.waitForTimeout(300);
+    await h.shot("victory");
+    await page.click("#overlay .card");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    const banked = await page.evaluate(() => window.__game.save());
+    console.log("after victory", JSON.stringify(banked));
+    assert(banked.motes > 0 && banked.runs === 1 && banked.wins === 1, "the run was banked");
+
+    // Reload: the local fallback keeps the Motes.
+    await page.reload();
+    await toHub(page, h);
+    const motes = await hubMotes(page);
+    assert(motes === banked.motes, `hub shows ${motes} Motes after reload (want ${banked.motes})`);
+
+    // Buy Vitality at the keeper, reload, still owned.
+    await page.click(".hub-btn.keeper");
+    await page.waitForSelector("#overlay .dialog[data-kind=shop]");
+    await page.click(vitalityRow);
+    assert((await page.textContent(vitalityRow)) === "Owned", "vitality shows Owned after buying");
+    await h.shot("shop");
+    await page.click("#overlay .back");
+    await page.reload();
+    await toHub(page, h);
+    await page.click(".hub-btn.keeper");
+    assert((await page.textContent(vitalityRow)) === "Owned", "vitality is still owned after reload");
+    await page.click("#overlay .back");
+
+    // Rotate to portrait mid-fight: paused behind #rotate; back to landscape, the hero is still in the room.
+    await enterRun(page);
+    const maxHp = await page.evaluate(() => window.__game.stats().maxHp);
+    assert(maxHp === 115, `vitality gives max health ${maxHp} = 115`);
+    await page.evaluate(() => { window.__game.godMode(true); window.__game.spawn("knight", 3); window.__game.spawn("archer", 2); });
+    await page.waitForTimeout(800);
+    await page.evaluate(() => document.fullscreenElement && document.exitFullscreen()); // the title tap went fullscreen
+    await page.waitForTimeout(200);
+    await page.setViewportSize({ width: 414, height: 896 });
+    await page.waitForTimeout(300);
+    assert(await page.isVisible("#rotate"), "#rotate shows in portrait");
+    assert(await page.evaluate(() => window.__game.paused()), "portrait pauses the run");
+    await h.shot("rotate");
+    const before = await page.evaluate(() => window.__game.enemies());
+    await page.waitForTimeout(600);
+    const after = await page.evaluate(() => window.__game.enemies());
+    assert(JSON.stringify(before) === JSON.stringify(after), "nothing moves while paused");
+    await page.setViewportSize({ width: 896, height: 414 });
+    await page.waitForTimeout(300);
+    assert(!(await page.isVisible("#rotate")), "#rotate hides in landscape");
+    await page.click("#menu .resume");
+    await page.waitForTimeout(800);
+    const me = await page.evaluate(() => window.__game.hero());
+    console.log("hero after rotate", JSON.stringify(me));
+    assert(Math.abs(me.x) <= 9 && Math.abs(me.z) <= 6, `hero at ${me.x}, ${me.z} is inside the room`);
+
+    // Abandon banks the run like a death and returns to the hub.
+    await page.click(".menu-btn");
+    await page.click("#menu .abandon");
+    await page.waitForSelector("#overlay .dialog[data-kind=end]");
+    await page.click("#overlay .card");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    const s2 = await page.evaluate(() => window.__game.save());
+    assert(s2.runs === 2 && s2.wins === 1, `abandon counts as a run (${s2.runs} runs, ${s2.wins} wins)`);
+  },
   floor: async (page, h) => {
     await h.waitReady();
-    const run = () => page.evaluate(() => ({ state: window.__game.run.state(), id: window.__game.run.roomId() }));
-    const rooms = await page.evaluate(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
-    const boss = rooms.find((r) => r.type === "boss").id;
-    const order = [0];
-    for (const id of order) for (const n of Object.values(rooms[id].doors)) if (!order.includes(n) && n !== boss) order.push(n);
-    order.push(boss);
-    let here = 0, echoShot = false, picks = 0;
-    const settle = async () => {
-      let s = await run();
-      if (s.state === "boss") {
-        await page.waitForTimeout(1500);
-        await h.shot("floor-boss");
-        await page.evaluate(() => window.__game.killAll());
-        await page.waitForFunction(() => window.__game.run.state() === "victory", null, { timeout: 5000 });
-        return;
-      }
-      if (s.state === "fight") {
-        await page.evaluate(() => window.__game.killAll());
-        await page.waitForFunction(() => window.__game.run.state() === "choose", null, { timeout: 5000 });
-        s = await run();
-      }
-      if (s.state === "choose") {
-        const kind = await page.getAttribute("#overlay .dialog", "data-kind");
-        if (kind === "echo") {
-          await page.waitForTimeout(300);
-          if (!echoShot) { await h.shot("floor-echo"); echoShot = true; }
-          picks++;
-          await page.click("#overlay .card >> nth=0");
-        } else await page.click("#overlay .card >> nth=-1"); // shrine: leave
-        await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
-      }
-    };
-    for (const target of order.slice(1)) {
-      for (const d of path(rooms, here, target, boss)) {
-        const ok = await page.evaluate((d) => window.__game.run.enterDoor(d), d);
-        assert(ok, `door ${d} from room ${here} is open`);
-        here = rooms[here].doors[d];
-        await page.waitForTimeout(150);
-        await settle();
-      }
-    }
-    const end = await page.evaluate(() => ({ state: window.__game.run.state(), motes: window.__game.run.motes(), items: window.__game.run.items(), echoes: window.__game.run.echoes() }));
-    console.log("floor", JSON.stringify({ rooms: rooms.length, picks, ...end }));
-    assert(echoShot && picks >= 1, "an Echo choice was shown and screenshotted");
-    assert(end.state === "victory", `state ${end.state} is victory`);
-    assert(Object.keys(end.items).length >= 1, "the treasure room gave an item");
+    await walkFloor(page, h);
     const i = await h.info();
     assert(i.calls <= 150, `calls ${i.calls} <= 150`);
   },
@@ -223,7 +330,8 @@ try {
     info: () => page.evaluate(() => window.__game.info()),
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
-  await page.goto(`http://localhost:8080/?test=1${name === "floor" ? "&seed=7" : ""}`);
+  // Every scenario but "full" boots straight into a run, past the title and hub.
+  await page.goto(`http://localhost:8080/?test=1${name === "full" ? "" : "&skip=run"}${name === "floor" || name === "full" ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

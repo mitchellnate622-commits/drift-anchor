@@ -10,15 +10,17 @@
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#120e16;color:#efe6d8;font:15px/1.4 system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#hud,#overlay,#rotate{position:fixed;inset:0;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#hud,#overlay,#rotate,#menu{position:fixed;inset:0;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #hud{pointer-events:none}
-#overlay,#rotate{display:flex;flex-direction:column;align-items:center;justify-content:center;background:#120e16;text-align:center}
-#perf{position:fixed;top:env(safe-area-inset-top);right:env(safe-area-inset-right);font:11px monospace;opacity:.7;pointer-events:none}
+#overlay,#rotate,#menu{display:flex;flex-direction:column;align-items:center;justify-content:center;background:#120e16;text-align:center}
+#menu{background:rgba(18,14,22,.8)}
+#rotate{z-index:2;font-size:20px}
+#perf{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 4px);left:50%;transform:translateX(-50%);padding:2px 8px;border-radius:4px;background:rgba(0,0,0,.45);font:11px/1.4 monospace;white-space:pre;pointer-events:none}
 h1{margin:0 0 8px;font-size:32px;letter-spacing:2px}
 [hidden]{display:none!important}
-.hud-tl{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:calc(env(safe-area-inset-left) + 10px);display:flex;flex-direction:column;gap:4px;text-shadow:0 1px 2px #000}
+.hud-tl{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:calc(env(safe-area-inset-left) + 64px);display:flex;flex-direction:column;gap:4px;text-shadow:0 1px 2px #000}
 .hp{position:relative;width:170px;height:18px;border:2px solid rgba(239,230,216,.6);border-radius:9px;background:rgba(18,14,22,.55);overflow:hidden}
-.hp-fill{position:absolute;left:0;top:0;bottom:0;background:#c8423f}
+.hp-fill{position:absolute;inset:0;background:#c8423f;transform-origin:left}
 .hp-text{position:relative;display:block;text-align:center;font-size:12px;line-height:18px}
 .motes{font-size:13px;color:#9fe8ff}
 .items{display:flex;flex-wrap:wrap;gap:4px;max-width:240px}
@@ -30,7 +32,7 @@ h1{margin:0 0 8px;font-size:32px;letter-spacing:2px}
 .cell.ghost{border:1px solid rgba(239,230,216,.35)}
 .cell.cur{background:#5ff4ff;box-shadow:0 0 6px #5ff4ff}
 .link{background:rgba(239,230,216,.6)}
-.toast{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:50%;transform:translateX(-50%);max-width:46%;padding:8px 14px;border-radius:8px;background:rgba(18,14,22,.82);text-align:center}
+.toast{position:fixed;z-index:3;top:calc(env(safe-area-inset-top) + 12px);left:50%;transform:translateX(-50%);max-width:46%;padding:8px 14px;border-radius:8px;background:rgba(18,14,22,.82);text-align:center}
 .btn{position:absolute;border-radius:50%;border:2px solid rgba(239,230,216,.55);background:rgba(18,14,22,.35);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;line-height:1.2}
 .btn small{font-size:10px;opacity:.85}
 .btn.off{opacity:.45}
@@ -41,14 +43,44 @@ h1{margin:0 0 8px;font-size:32px;letter-spacing:2px}
 .choices{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:8px}
 .card{min-width:44px;min-height:44px;width:200px;padding:12px;box-sizing:border-box;border:2px solid #d0a548;border-radius:10px;background:#241b2c;color:#efe6d8;font:inherit;display:flex;flex-direction:column;gap:4px;align-items:center;cursor:pointer;touch-action:manipulation}
 .card strong{font-size:16px}
+button{-webkit-tap-highlight-color:transparent}
+#hud:not([data-mode=run]) .run-only,#hud:not([data-mode=hub]) .hub-only,#hud[data-mode=title] .menu-btn{display:none}
+.menu-btn,.hub-btn{position:absolute;pointer-events:auto;font:inherit;color:#efe6d8;cursor:pointer;touch-action:manipulation}
+.menu-btn{top:calc(env(safe-area-inset-top) + 6px);left:calc(env(safe-area-inset-left) + 8px);width:46px;height:46px;border-radius:12px;border:2px solid rgba(239,230,216,.55);background:rgba(18,14,22,.45);font-size:14px;letter-spacing:-2px}
+.hub-stats{position:absolute;top:calc(env(safe-area-inset-top) + 18px);left:calc(env(safe-area-inset-left) + 66px);font-size:15px;color:#9fe8ff;text-shadow:0 1px 3px #000;white-space:pre}
+.hub-btn{bottom:calc(env(safe-area-inset-bottom) + 18px);min-height:52px;padding:0 22px;border-radius:26px;font-size:17px;font-weight:600;letter-spacing:.5px}
+.hub-btn.keeper{left:calc(env(safe-area-inset-left) + 18px);border:2px solid #d0a548;background:rgba(36,27,44,.8)}
+.hub-btn.enter{right:calc(env(safe-area-inset-right) + 18px);border:2px solid #5ff4ff;background:rgba(14,40,56,.85);box-shadow:0 0 16px rgba(95,244,255,.45)}
+#overlay.title{background:radial-gradient(ellipse at center,rgba(10,9,18,.25),rgba(10,9,18,.75));cursor:pointer}
+.title-box h1{font-size:46px;letter-spacing:6px;text-shadow:0 0 18px rgba(95,244,255,.6),0 2px 4px #000}
+.title-box .sub{margin:0 0 28px;font-style:italic;opacity:.9;text-shadow:0 1px 3px #000}
+.title-box .tap{margin:0;font-size:17px;letter-spacing:2px;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+.dialog.shop,.dialog.menu{width:min(560px,100%);text-align:left}
+.dialog.shop h2,.dialog.menu h2,.dialog.shop>p{text-align:center}
+.shop-row,.menu .row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:4px 0;border-top:1px solid rgba(239,230,216,.15)}
+.shop-row .info{display:flex;flex-direction:column}
+.shop-row .info span{font-size:13px;opacity:.85}
+.buy,.seg button,.toggle{min-width:96px;min-height:44px;border:2px solid #d0a548;border-radius:10px;background:#241b2c;color:#efe6d8;font:inherit;cursor:pointer;touch-action:manipulation}
+.buy:disabled{opacity:.4;border-color:#6d5f78}
+.seg{display:flex;gap:6px}
+.seg button{min-width:76px}
+.seg button.on,.toggle.on{background:#d0a548;color:#120e16;font-weight:600}
+.sens{display:flex;align-items:center;gap:10px}
+.sens input{width:180px;height:44px;accent-color:#d0a548}
+.sens .val{min-width:48px;font-weight:400}
+.back,.dialog.shop .card,.dialog.menu .card{width:180px;min-height:46px;padding:8px}
+.dialog.shop .back{display:flex;margin:10px auto 0}
+.menu .choices{margin-top:10px}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud"></div>
 <div id="overlay"><h1>Drift Anchor</h1><p id="loading">Loading…</p></div>
-<div id="rotate" hidden><p>Turn your phone sideways to play.</p></div>
-<div id="perf"></div>
+<div id="menu" hidden></div>
+<div id="rotate" hidden><p style="font-size:44px;margin:0">&#8635;</p><p>Turn your phone sideways</p></div>
+<div id="perf" hidden></div>
 <script type="module" src="src/main.js" onerror="document.getElementById('loading').textContent='Could not load the game. Check your connection and reload.'"></script>
 </body>
 </html>

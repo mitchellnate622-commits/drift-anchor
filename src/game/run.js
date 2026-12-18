@@ -12,6 +12,7 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6;
 
 // One floor of one world. Owns the current room; hero, enemies, projectiles and fx are shared systems.
 // state: "fight" | "clear" | "choose" (a dialog is open, the simulation pauses) | "boss" | "victory" | "dead".
+// Events: "room" (room def), "end" ({ won, motesEarned }), "sound" (name: "door" | "pickup" | "boss").
 export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enemies, projectiles, fx, quality }) {
   const rng = createRng(seed);
   const { rooms, startId } = generateFloor(rng);
@@ -52,8 +53,11 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
         choose();
       } else if (alive === 0 && self.state !== "fight") walkThrough(input, cam);
     },
+    // Gives up: ends as a loss, so the run's Motes are banked like a death.
+    abandon() { end(false); },
     dispose() {
       disposed = true;
+      ui.closeDialog();
       enemies.clear(); projectiles.clear(); fx.clear();
       room.dispose();
       enemies.onKill = enemies.onBossDead = null;
@@ -80,6 +84,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
   function giveItem() {
     const id = rollItem(rng, itemPool(unlocks), Object.keys(self.items));
     self.grant(id);
+    emit("sound", "pickup");
     const it = ITEMS.find((i) => i.id === id);
     ui.toast(`${it.name}: ${it.text}`);
   }
@@ -89,6 +94,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
       if (disposed) return;
       self.echoes[id] = (self.echoes[id] ?? 0) + 1;
       restat();
+      emit("sound", "pickup");
       if (id === "second_wind") hero.heal(20);
       self.state = "clear";
     });
@@ -124,6 +130,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
     scene.add(room.group);
     renderer.renderShadows();
     if (fromDir) {
+      emit("sound", "door");
       const d = room.doors.find((q) => q.dir === fromDir), [ox, oz] = OUT[fromDir];
       hero.place(d.x - ox * INSET, d.z - oz * INSET, Math.atan2(-ox, -oz));
     }
@@ -143,6 +150,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
       const [ox, oz] = OUT[fromDir ?? "s"];
       enemies.spawn(def.boss, -ox * 2.5, -oz * 2.5); // centre, on the far side from the entry door
       ui.toast(BOSS.name);
+      emit("sound", "boss");
       self.state = "boss";
     } else if (first && cur.type === "treasure") giveItem();
     else if (first && cur.type === "shrine") shrine();
