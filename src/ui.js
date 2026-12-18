@@ -25,7 +25,7 @@ toastEl.hidden = true;
 hud.append(corner, map);
 document.body.append(toastEl); // outside #hud, so a toast also shows above the menu
 const btns = {};
-let itemsKey = "", toastTimer = 0;
+let shownItems = null, shownRev = -1, toastTimer = 0;
 
 // defs: [id, right, bottom, radius]. Returns the button elements (main.js positions them).
 export function makeButtons(defs) {
@@ -39,10 +39,10 @@ export function makeButtons(defs) {
   });
 }
 
-export function updateHud({ hp, maxHp, motes, skillCd, dash, items }) {
+export function updateHud({ hp, maxHp, motes, skillCd, dash, items, itemsRev }) {
   set(hpText, `${Math.ceil(hp)} / ${maxHp}`);
-  const w = `scaleX(${Math.max(0, Math.min(1, hp / maxHp)).toFixed(3)})`; // a transform: no layout per frame
-  if (hpFill._w !== w) { hpFill._w = w; hpFill.style.transform = w; }
+  const f = Math.round(Math.max(0, Math.min(1, hp / maxHp)) * 1000) / 1000; // compared before building a string
+  if (hpFill._f !== f) { hpFill._f = f; hpFill.style.transform = `scaleX(${f})`; } // a transform: no layout per frame
   set(motesEl, `Motes ${motes}`);
   if (btns.dash) {
     set(btns.dash.sub, `\u00d7${dash}`);
@@ -52,9 +52,8 @@ export function updateHud({ hp, maxHp, motes, skillCd, dash, items }) {
     set(btns.skill.sub, skillCd > 0 ? skillCd.toFixed(1) : "");
     btns.skill.b.classList.toggle("off", skillCd > 0);
   }
-  const key = Object.entries(items).join();
-  if (key === itemsKey) return;
-  itemsKey = key;
+  if (items === shownItems && itemsRev === shownRev) return; // a new run brings a new items object
+  shownItems = items; shownRev = itemsRev;
   itemsEl.replaceChildren(...ITEMS.filter((i) => items[i.id] > 0).map((i) => {
     const s = el("span", "", i.name.split(" ").map((w) => w[0]).join("") + (items[i.id] > 1 ? `\u00d7${items[i.id]}` : ""));
     s.title = i.name;

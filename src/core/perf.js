@@ -12,7 +12,7 @@ export function createDynRes({ min = 0.5, max = 1.5, start = max } = {}) {
         slow = [];
       }
       if (fast.length >= 120) {
-        if (avg(fast) < 14) self.value = r2(Math.min(max, self.value + 0.05));
+        if (avg(fast) < 17.5) self.value = r2(Math.min(max, self.value + 0.05));
         fast = [];
       }
       return self.value;

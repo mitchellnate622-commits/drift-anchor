@@ -194,7 +194,7 @@
   - `pickTarget top-down prefers nearest in front cone (90°) within 12 m, else nearest overall within 12 m, ignores dead`.
   - `pickTarget third-person picks smallest angle within 12° cone and 15 m, else -1`.
   - `clampDt(2) === 0.05`, and `clampDt(-1) === 0`.
-  - `dynres drops 0.1 after 30 frames averaging > 18.5 ms, rises 0.05 after 120 frames averaging < 14 ms, clamps to [0.5, 1.5]`.
+  - `dynres drops 0.1 after 30 frames averaging > 18.5 ms, rises 0.05 after 120 frames averaging < 17.5 ms (a 60 Hz display never beats 16.7 ms), clamps to [0.5, 1.5]`.
   - `cap detector trips after 120 intervals in 32–35 ms with work < 10 ms, and resets on a 16 ms interval`.
 - [ ] **Step 2:** Run the tests and check that they fail.
 - [ ] **Step 3:** Implement.

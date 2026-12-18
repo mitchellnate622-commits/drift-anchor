@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createDynRes, createCapDetector } from "../src/core/perf.js";
 
-test("dynres drops 0.1 after 30 slow frames, rises 0.05 after 120 fast, clamps", () => {
+test("dynres drops 0.1 after 30 slow frames (> 18.5 ms), rises 0.05 after 120 fast (< 17.5 ms), clamps", () => {
   const d = createDynRes({ min: 0.5, max: 1.5 });
   assert.equal(d.value, 1.5);
   for (let i = 0; i < 29; i++) d.update(25);
@@ -16,6 +16,14 @@ test("dynres drops 0.1 after 30 slow frames, rises 0.05 after 120 fast, clamps",
   for (let i = 0; i < 3000; i++) d.update(8);
   assert.equal(d.value, 1.5);
   assert.equal(createDynRes({ start: 1 }).value, 1);
+});
+test("dynres recovers at a steady 60 Hz (16.7 ms) but not at 18 ms", () => {
+  const d = createDynRes({ start: 1 });
+  for (let i = 0; i < 120; i++) d.update(16.7);
+  assert.equal(d.value, 1.05);
+  const e = createDynRes({ start: 1 });
+  for (let i = 0; i < 240; i++) e.update(18);
+  assert.equal(e.value, 1);
 });
 test("cap detector trips after 120 intervals in 32-35ms with work < 10, resets on 16ms", () => {
   const c = createCapDetector();

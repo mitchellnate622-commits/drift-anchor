@@ -4,7 +4,10 @@ const STICK_R = 60;
 export function createTouchRouter({ buttons = [] } = {}) {
   let btns = buttons;
   const touches = new Map(); // id -> { role, x, y, ox, oy, btn }
-  let look = { x: 0, y: 0 }, pinch = 0, pressed = new Set();
+  const look = { x: 0, y: 0 }, pressed = new Set();
+  let pinch = 0;
+  // Reused by every state() call (no per-frame garbage): valid until the next call.
+  const out = { move: { x: 0, y: 0 }, lookDelta: { x: 0, y: 0 }, pinch: 0, held: new Set(), pressed: new Set() };
 
   const looks = () => [...touches.values()].filter((t) => t.role === "look");
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -44,11 +47,15 @@ export function createTouchRouter({ buttons = [] } = {}) {
       for (const t of touches.values()) if (t.role === "stick") { mx = (t.x - t.ox) / STICK_R; my = (t.oy - t.y) / STICK_R; }
       const len = Math.hypot(mx, my);
       if (len > 1) { mx /= len; my /= len; }
-      const held = new Set();
-      for (const t of touches.values()) if (t.role === "btn") held.add(t.btn);
-      const s = { move: { x: mx, y: my }, lookDelta: look, pinch, held, pressed };
-      look = { x: 0, y: 0 }; pinch = 0; pressed = new Set();
-      return s;
+      out.move.x = mx; out.move.y = my;
+      out.lookDelta.x = look.x; out.lookDelta.y = look.y;
+      out.pinch = pinch;
+      out.held.clear();
+      for (const t of touches.values()) if (t.role === "btn") out.held.add(t.btn);
+      out.pressed.clear();
+      for (const id of pressed) out.pressed.add(id);
+      look.x = look.y = pinch = 0; pressed.clear();
+      return out;
     },
   };
 }

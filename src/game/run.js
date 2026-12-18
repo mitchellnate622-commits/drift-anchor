@@ -24,12 +24,13 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
   let room = null, stale = null, cur = null, disposed = false;
 
   const self = {
-    state: "clear", items: {}, echoes: {}, motesEarned: 0, kills: 0, rooms, visited,
+    state: "clear", items: {}, itemsRev: 0, echoes: {}, motesEarned: 0, kills: 0, rooms, visited,
     get roomId() { return cur.id; },
     room: () => room,
     on(ev, fn) { (listeners[ev] ??= []).push(fn); },
     grant(id, n = 1) {
       self.items[id] = (self.items[id] ?? 0) + n;
+      self.itemsRev++; // the HUD rebuilds its item list only when this changes
       restat();
     },
     enterDoor(dir) {
@@ -59,8 +60,8 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
       disposed = true;
       ui.closeDialog();
       enemies.clear(); projectiles.clear(); fx.clear();
-      room.dispose();
       stale?.dispose();
+      room.dispose();
       enemies.onKill = enemies.onBossDead = null;
     },
   };
@@ -116,12 +117,12 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
     const fx_ = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), mx = input.move.x, my = input.move.y;
     const vx = -fz * mx + fx_ * my, vz = fx_ * mx + fz * my; // stick in world space, as in hero.js
     for (const d of room.doors) {
-      if (!d.isOpen || Math.hypot(hero.x - d.x, hero.z - d.z) > REACH) continue;
+      if (!d.isOpen) continue;
       const [ox, oz] = OUT[d.dir];
-      const edge = ox ? Math.abs(hero.x) >= W - R - 0.01 : Math.abs(hero.z) >= D - R - 0.01;
       // A box, not a circle: the hero fits anywhere across the 2.4 m gap, up to GAP_HALF - R off its centre.
       const along = ox ? Math.abs(hero.z - d.z) : Math.abs(hero.x - d.x), depth = ox ? Math.abs(hero.x - d.x) : Math.abs(hero.z - d.z);
       if (along > GAP_HALF - R + 0.05 || depth > REACH) continue;
+      const edge = ox ? Math.abs(hero.x) >= W - R - 0.01 : Math.abs(hero.z) >= D - R - 0.01;
       if (vx * ox + vz * oz > 0.3 || edge) return self.enterDoor(d.dir);
     }
   }

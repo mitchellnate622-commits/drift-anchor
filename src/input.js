@@ -1,7 +1,8 @@
 // Thin DOM wrapper: touch -> router, plus keyboard/mouse for desktop.
 export function createInput(canvas, router) {
   const keys = new Set();
-  let kbPressed = new Set(), mouseLook = { x: 0, y: 0 }, wheel = 0, dragging = false, usedTouch = false;
+  const kbPressed = new Set(), mouseLook = { x: 0, y: 0 };
+  let wheel = 0, dragging = false, usedTouch = false;
   const KEYMAP = { j: "attack", k: "dash", l: "skill", c: "camera" };
   const rect = () => canvas.getBoundingClientRect();
 
@@ -40,14 +41,14 @@ export function createInput(canvas, router) {
         let y = (keys.has("w") ? 1 : 0) - (keys.has("s") ? 1 : 0);
         const len = Math.hypot(x, y);
         if (len > 1) { x /= len; y /= len; }
-        s.move = { x, y };
+        s.move.x = x; s.move.y = y;
       }
       for (const [k, id] of Object.entries(KEYMAP)) if (id !== "camera" && keys.has(k)) s.held.add(id);
       for (const id of kbPressed) { s.pressed.add(id); if (id === "attack") s.held.add(id); }
       s.lookDelta.x += mouseLook.x; s.lookDelta.y += mouseLook.y;
       s.pinch += wheel;
-      kbPressed = new Set(); mouseLook = { x: 0, y: 0 }; wheel = 0;
-      return s;
+      kbPressed.clear(); mouseLook.x = mouseLook.y = wheel = 0;
+      return s; // the router's reused state object: valid until the next poll()
     },
   };
 }

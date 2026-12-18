@@ -85,3 +85,13 @@ test("cancelAll clears held, stick and look", () => {
   r.move(2, 700, 100);
   assert.deepEqual(r.state().lookDelta, { x: 0, y: 0 });
 });
+test("state() reuses one object, refilled each call (valid until the next call)", () => {
+  const r = mk();
+  r.start(1, 800, 340, W, H);
+  const a = r.state();
+  assert.ok(a.pressed.has("attack"));
+  r.end(1);
+  const b = r.state();
+  assert.equal(a, b);
+  assert.equal(b.held.size + b.pressed.size, 0);
+});
