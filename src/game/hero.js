@@ -1,11 +1,11 @@
 import { makeHero, applyHeroPose } from "../world/models.js";
-import { createPose, heroPose } from "../core/heroPose.js";
+import { createPose, heroPose, copyPose, crossfade } from "../core/heroPose.js";
 import { HERO, RIFT_BLADE, hitDamage, takeDamage, inSwing } from "../core/combat.js";
 import { pickTarget, isTopDown } from "../core/aim.js";
 import { collide, moveCollide } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
 
-const R = 0.4, HURT = 0.15, SPIN = 0.35, TAU = Math.PI * 2, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
+const R = 0.4, HURT = 0.15, SPIN = 0.35, FADE = 0.08, TAU = Math.PI * 2, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
 
 // Facing f points along (sin f, cos f); 0 is +z, as in core/combat.js.
 export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
@@ -21,8 +21,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   let charges = stats.dashCharges;
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
   const anim = { t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1 };
-  const pose = createPose(), { gear, halo } = obj.userData;
-  let skillT = 0, px = 0, pz = 0, pf = 0;
+  const pose = createPose(), from = createPose(), { gear, halo } = obj.userData;
+  let skillT = 0, px = 0, pz = 0, pf = 0, fadeT = 0, lastAction = "none"; // fade: crossfade from the pose shown at an action switch
 
   const self = {
     obj, x: 0, z: 0, facing: Math.PI, hp: stats.maxHp, stats, dead: false, god: false,
@@ -55,7 +55,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
       skillCd = dashT = iT = hurtT = 0;
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
-      skillT = 0;
+      skillT = fadeT = 0;
+      lastAction = "none";
       Object.assign(anim, { phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hurtT: Infinity, deathP: -1, victoryP: -1 });
       self.place(x, z, facing);
       animate(0); // back to the idle pose, blade in hand
@@ -192,7 +193,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     else if (dashT > 0) { a.action = "dash"; a.p = 1 - dashT / HERO.dashTime; }
     else if (swingT > 0) { a.action = "swing"; a.p = 1 - swingT / swingDur; a.combo = combo; a.hitFrac = 1 - hitAt / swingDur; }
     else { a.action = "none"; a.p = 0; }
+    if (a.action !== lastAction) { copyPose(pose, from); fadeT = FADE; lastAction = a.action; } // e.g. a dash mid-swing
     heroPose(a, pose);
+    if (fadeT > 0) { fadeT -= dt; crossfade(from, pose, Math.max(fadeT, 0) / FADE); }
     applyHeroPose(obj, pose);
     // The Anchor gear pulses; on death it flickers out.
     const life = a.deathP < 0 ? 1 : (1 - a.deathP) * (Math.sin(a.t * 47) > 0.3 ? 1 : 0.3), pulse = 0.8 + 0.2 * Math.sin(a.t * 2.4);

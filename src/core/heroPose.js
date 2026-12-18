@@ -14,7 +14,7 @@ const smooth = (k) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
 
 // 0 -> small wind-up dip -> fast strike peaking near hitFrac -> recovery to 0. Returns about -0.3..1.
 function swingCurve(p, hitFrac) {
-  const a = Math.max(hitFrac - 0.15, 0.05), b = hitFrac + 0.1;
+  const a = Math.max(hitFrac - 0.11, 0.05), b = hitFrac + 0.1;
   if (p < a) return -0.3 * smooth(p / a);
   if (p < b) return lerp(-0.3, 1, smooth((p - a) / (b - a)));
   return 1 - smooth((p - b) / (1 - b));
@@ -54,11 +54,18 @@ export function heroPose(s, out) {
     if (action === "swing") {
       const u = swingCurve(p, hitFrac);
       q.lean = 0.15 + 0.2 * u;
-      q.lThigh.x = 0.5; q.rThigh.x = -0.4; q.lShin.x = 0.2;
-      if (c === 0) { q.rArm.y = lerp(0.9, -0.9, u); q.rArm.x = -1.3; q.hips.y = lerp(-0.3, 0.4, u); }
-      else if (c === 1) { q.rArm.y = lerp(-0.9, 0.9, u); q.rArm.x = -1.0; q.rArm.z = 0.5; q.hips.y = lerp(0.3, -0.4, u); }
-      else { q.rArm.x = lerp(-2.6, 0.6, u); q.spine.x = lerp(-0.2, 0.5, u); q.hips.y = 0.2; q.lean = 0.3 * u; }
-      q.rFore.x = -0.3; q.lArm.x = -0.6 - 0.4 * u; q.coat.x += 0.4 * u;
+      q.lThigh.x = 0.5; q.rThigh.x = -0.4; q.lShin.x = 0.2; q.coat.x += 0.4 * u;
+      if (c === 0) { // forehand: wide and flat at chest height, right to left (+y), blade in line with the arm
+        q.rArm.x = -1.45; q.rArm.y = lerp(-0.6, 1.6, u); q.rFore.x = -0.15; q.blade.x = 0.95; // rArm.y ~0.2 at the hit offsets the blade's outward rest yaw
+        q.hips.y = lerp(-0.4, 0.5, u); q.spine.y = lerp(-0.3, 0.3, u); q.lArm.x = 0.5; q.lArm.z = 0.5;
+      } else if (c === 1) { // backhand: arm across the chest, left to right, elbow bent, blade rising
+        q.rArm.x = -1.1; q.rArm.z = 0.5; q.rArm.y = lerp(1.3, -1.1, u); q.rFore.x = -0.6; q.blade.x = 0.4;
+        q.hips.y = lerp(0.5, -0.5, u); q.spine.y = lerp(0.3, -0.3, u); q.lArm.x = -0.9; q.lArm.z = 0.3;
+      } else { // overhead slam: both arms up behind the head, down through the shoulder line, landing in front
+        q.rArm.x = lerp(-2.6, -0.1, u); q.rFore.x = lerp(-0.6, 0, u); q.blade.x = lerp(-0.2, 1.4, u); // forearm still above the shoulder at the hit
+        q.lArm.x = lerp(-2.4, -0.4, u); q.lArm.z = -0.3;
+        q.spine.x = lerp(-0.5, 0.45, u); q.hips.y = 0.1; q.lean = 0.35 * u;
+      }
     } else if (action === "dash") {
       const k = Math.sin(Math.PI * clamp(p, 0, 1));
       q.y = -0.25 * k; q.spine.x = 0.7 * k; q.lean = 0.4 * k;
@@ -92,6 +99,29 @@ export function heroPose(s, out) {
     const v = smooth(victoryP);
     out.rArm.x = lerp(out.rArm.x, -2.4, v); out.rArm.z = lerp(out.rArm.z, -0.2, v); out.rFore.x = lerp(out.rFore.x, -0.2, v);
     out.spine.x = lerp(out.spine.x, -0.25, v); out.head.x = lerp(out.head.x, -0.2, v); out.lean = lerp(out.lean, -0.1, v);
+  }
+  return out;
+}
+
+export function copyPose(src, dst) {
+  dst.y = src.y; dst.lean = src.lean; dst.tilt = src.tilt;
+  for (let i = 0; i < JOINTS.length; i++) {
+    const a = src[JOINTS[i]], b = dst[JOINTS[i]];
+    b.x = a.x; b.y = a.y; b.z = a.z;
+  }
+  return dst;
+}
+
+// Pulls `out` back toward `from` by smooth(k), k = 1 at an action switch falling to 0 (hides the snap).
+// hips.y takes the short way round, so the Spin slash's 2*pi never unwinds.
+export function crossfade(from, out, k) {
+  const w = smooth(k);
+  out.y += w * (from.y - out.y); out.lean += w * (from.lean - out.lean); out.tilt += w * (from.tilt - out.tilt);
+  for (let i = 0; i < JOINTS.length; i++) {
+    const a = from[JOINTS[i]], b = out[JOINTS[i]];
+    let dy = a.y - b.y;
+    if (i === 0) dy -= Math.round(dy / TAU) * TAU; // JOINTS[0] is hips
+    b.x += w * (a.x - b.x); b.y += w * dy; b.z += w * (a.z - b.z);
   }
   return out;
 }

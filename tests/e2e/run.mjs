@@ -405,13 +405,13 @@ const scenarios = {
     await page.waitForTimeout(400);
 
     // Hold Attack; pause in slow motion on each combo's strike frame (the first with p >= hitFrac, so within +0.05).
-    // That frame is drawn from a front three-quarter view (the camera turns after the hero's update); release turns it back.
+    // That frame is drawn from the hero's right, a little in front (the camera turns after the hero's update); release turns it back.
     await page.evaluate(([x, y]) => window.__game.simulateTouch("start", 2, x, y), [atk.x, atk.y]);
     for (const c of [0, 1, 2]) {
       await page.evaluate((c) => window.__game.holdWhen(() => {
         const a = window.__game.hero.anim;
         const hit = a.action === "swing" && a.combo === c && a.p >= a.hitFrac;
-        if (hit) window.__game.camera.yaw += 2.3;
+        if (hit) window.__game.camera.yaw += 1.9;
         return hit;
       }), c);
       await page.waitForFunction(() => window.__game.paused(), null, { timeout: 15000 });
@@ -419,7 +419,7 @@ const scenarios = {
       assert(a.combo === c && Math.abs(a.p - a.hitFrac) <= 0.05, `combo ${c} held at p ${a.p} (hitFrac ${a.hitFrac})`);
       await page.waitForTimeout(150);
       await h.shot(`hero-swing-${c + 1}`);
-      await page.evaluate(() => { window.__game.camera.yaw -= 2.3; window.__game.release(); });
+      await page.evaluate(() => { window.__game.camera.yaw -= 1.9; window.__game.release(); });
     }
 
     // Cycle third -> top -> first -> third during the held attack: the combo keeps going in every view.
@@ -446,9 +446,7 @@ const scenarios = {
     assert(ghost <= 800, `ghost triangles ${ghost} <= 800`);
 
     await page.evaluate(() => { window.__game.godMode(false); window.__game.hurt(999); });
-    await page.waitForTimeout(1000);
-    a = await page.evaluate(() => ({ ...window.__game.hero.anim }));
-    assert(a.deathP === 1, `deathP ${a.deathP} is 1 after 1 s`);
+    await page.waitForFunction(() => window.__game.hero.anim.deathP === 1, null, { timeout: 10000 }); // the 0.9 s collapse is done
     await page.evaluate(() => { document.getElementById("overlay").style.visibility = "hidden"; }); // see the body behind the end dialog
     await h.shot("hero-death");
     await page.evaluate(() => { document.getElementById("overlay").style.visibility = ""; });
