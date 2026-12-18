@@ -17,11 +17,11 @@ test("idle breathes", () => {
 
 test("run alternates legs", () => {
   for (const t of [0.1, 0.4]) {
-    const o = at({ t, speed: 1 });
+    const o = at({ t, speed: 1, phase: t * 14 });
     assert.ok(o.lThigh.x * o.rThigh.x < 0);
     assert.ok(Math.abs(o.lThigh.x) >= 0.5);
   }
-  const amp = (s) => Math.max(...Array.from({ length: 100 }, (_, i) => Math.abs(at({ t: i * 0.02, speed: s }).lThigh.x)));
+  const amp = (s) => Math.max(...Array.from({ length: 100 }, (_, i) => Math.abs(at({ t: i * 0.02, speed: s, phase: i * 0.02 * (8 + 6 * s) }).lThigh.x)));
   assert.ok(amp(0.3) < amp(1));
 });
 
@@ -75,7 +75,7 @@ test("hurt flinches briefly", () => {
 test("death overrides action", () => {
   const d = at({ action: "swing", p: 0.4, deathP: 1, t: 1 });
   assert.ok(d.y < -0.6);
-  assert.deepEqual(d, at({ action: "none", deathP: 1, t: 1 }));
+  assert.ok(maxDiff(d, at({ action: "none", deathP: 1, t: 1 })) < 1e-9);
 });
 
 test("victory raises the blade", () => {
@@ -87,4 +87,38 @@ test("no allocation", () => {
   const out = createPose(), joints = JOINTS.map((j) => out[j]);
   assert.equal(heroPose(base, out), out);
   JOINTS.forEach((j, i) => assert.equal(out[j], joints[i]));
+});
+
+const maxDiff = (a, b, wrap) => {
+  let m = Math.abs(a.y - b.y);
+  for (const j of JOINTS) for (const k of ["x", "y", "z"]) {
+    let d = Math.abs(a[j][k] - b[j][k]);
+    if (wrap) d = Math.min(d, Math.abs(d - Math.PI * 2));
+    m = Math.max(m, d);
+  }
+  return m;
+};
+
+test("run phase does not jump with speed", () => {
+  const a = at({ t: 300, phase: 777, speed: 0.5 }), b = at({ t: 300, phase: 777, speed: 0.51 });
+  assert.ok(maxDiff(a, b) < 0.05);
+});
+
+test("actions start and end at the base pose", () => {
+  for (const [action, combo] of [["swing", 0], ["swing", 1], ["swing", 2], ["dash", 0], ["skill", 0]]) {
+    for (const p of [0, 1]) {
+      const s = { action, combo, p, t: 2, speed: 0.6, phase: 5 };
+      assert.ok(maxDiff(at(s), at({ ...s, action: "none" }), true) < 0.05, `${action}${combo} p=${p}`);
+    }
+  }
+});
+
+test("death blends from the live action pose", () => {
+  const s = { action: "swing", p: 0.5, deathP: 0 };
+  assert.ok(maxDiff(at(s), at({ ...s, deathP: -1 })) < 0.05);
+});
+
+test("hitFrac is clamped", () => {
+  const o = at({ action: "swing", p: 0.9, hitFrac: 0.95 });
+  assert.ok(Number.isFinite(o.rArm.y));
 });

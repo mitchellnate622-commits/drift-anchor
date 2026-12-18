@@ -20,55 +20,71 @@ function swingCurve(p, hitFrac) {
   return 1 - smooth((p - b) / (1 - b));
 }
 
+const act = createPose();
+
+function runLayer(q, t, ph, speed, turn) {
+  const amp = 0.9 * speed, sw = Math.sin(ph) * amp;
+  for (let i = 0; i < JOINTS.length; i++) { const j = q[JOINTS[i]]; j.x = j.y = j.z = 0; }
+  q.y = 0.02 * Math.sin(t * 1.6) * (1 - speed) + 0.04 * Math.abs(Math.cos(ph)) * speed;
+  q.lean = 0.25 * speed;
+  q.tilt = clamp(turn * 0.1, -0.25, 0.25);
+  q.lThigh.x = sw; q.rThigh.x = -sw;
+  q.lShin.x = Math.max(0, -Math.cos(ph)) * amp * 0.9; q.rShin.x = Math.max(0, Math.cos(ph)) * amp * 0.9;
+  q.lArm.x = -sw * 0.7; q.lFore.x = -0.3 - 0.3 * speed;
+  q.rArm.x = sw * 0.3 - 0.2; q.rFore.x = -0.5;
+  q.spine.y = Math.sin(ph) * 0.12 * speed;
+  q.spine.x = 0.02 * Math.sin(t * 1.6);
+  q.head.x = -q.lean * 0.5;
+  q.coat.x = 0.15 + 0.5 * speed + 0.1 * Math.sin(ph * 0.5);
+  q.scarf.x = 0.2 + 0.9 * speed; q.scarf.z = 0.2 * Math.sin(t * 5);
+  q.blade.x = 0.6;
+}
+
+// phase: caller-accumulated run phase (rad); falls back to t*8 so speed changes never jump it.
 export function heroPose(s, out) {
-  const { t, speed, turn } = s;
+  const t = s.t ?? 0, speed = s.speed ?? 0, turn = s.turn ?? 0, phase = s.phase ?? t * 8;
+  const hitFrac = clamp(s.hitFrac ?? 0.4, 0.1, 0.85);
   const hurtT = s.hurtT ?? Infinity, deathP = s.deathP ?? -1, victoryP = s.victoryP ?? -1;
-  const dead = deathP >= 0;
-  const action = dead ? "none" : s.action ?? "none";
-  const p = s.p ?? 0;
-  for (const j of JOINTS) { const q = out[j]; q.x = q.y = q.z = 0; }
-  out.y = out.lean = 0;
+  const action = s.action ?? "none", p = s.p ?? 0;
+  runLayer(out, t, phase, speed, turn);
 
-  // idle breath + run cycle
-  const ph = t * (8 + 6 * speed), amp = 0.9 * speed, sw = Math.sin(ph) * amp;
-  out.y = 0.02 * Math.sin(t * 1.6) * (1 - speed) + 0.04 * Math.abs(Math.cos(ph)) * speed;
-  out.lean = 0.25 * speed;
-  out.tilt = clamp(turn * 0.1, -0.25, 0.25);
-  out.lThigh.x = sw; out.rThigh.x = -sw;
-  out.lShin.x = Math.max(0, -Math.cos(ph)) * amp * 0.9; out.rShin.x = Math.max(0, Math.cos(ph)) * amp * 0.9;
-  out.lArm.x = -sw * 0.7; out.lFore.x = -0.3 - 0.3 * speed;
-  out.rArm.x = sw * 0.3 - 0.2; out.rFore.x = -0.5;
-  out.spine.y = Math.sin(ph) * 0.12 * speed;
-  out.spine.x = 0.02 * Math.sin(t * 1.6);
-  out.head.x = -out.lean * 0.5;
-  out.coat.x = 0.15 + 0.5 * speed + 0.1 * Math.sin(ph * 0.5);
-  out.scarf.x = 0.2 + 0.9 * speed; out.scarf.z = 0.2 * Math.sin(t * 5);
-  out.blade.x = 0.6;
-
-  if (action === "swing") {
-    const u = swingCurve(p, s.hitFrac), c = s.combo | 0;
-    out.lean = 0.15 + 0.2 * u;
-    out.lThigh.x = 0.5; out.rThigh.x = -0.4; out.lShin.x = 0.2;
-    if (c === 0) { out.rArm.y = lerp(0.9, -0.9, u); out.rArm.x = -1.3; out.hips.y = lerp(-0.3, 0.4, u); }
-    else if (c === 1) { out.rArm.y = lerp(-0.9, 0.9, u); out.rArm.x = -1.0; out.rArm.z = 0.5; out.hips.y = lerp(0.3, -0.4, u); }
-    else { out.rArm.x = lerp(-2.6, 0.6, u); out.spine.x = lerp(-0.2, 0.5, u); out.hips.y = 0.2; out.lean = 0.3 * u; }
-    out.rFore.x = -0.3; out.lArm.x = -0.6 - 0.4 * u; out.coat.x += 0.4 * u;
-  } else if (action === "dash") {
-    const k = Math.sin(Math.PI * clamp(p, 0, 1));
-    out.y = -0.25 * k; out.spine.x = 0.7 * k; out.lean = 0.4 * k;
-    out.lThigh.x = 1.0 * k; out.rThigh.x = -0.8 * k; out.lShin.x = 1.0 * k;
-    out.lArm.x = 0.8 * k; out.rArm.x = 0.8 * k; out.scarf.x += 0.8 * k; out.coat.x += 0.6 * k;
-  } else if (action === "skill") {
-    out.hips.y = TAU * clamp(p, 0, 1);
-    out.rArm.z = -1.5; out.lArm.z = 1.5; out.rArm.x = -0.2; out.lArm.x = -0.2;
-    out.coat.z = 0.6; out.scarf.z = 0.8; out.lThigh.x = 0.2; out.rThigh.x = -0.2;
+  if (action !== "none") {
+    const q = act, c = s.combo | 0;
+    runLayer(q, t, phase, speed, turn);
+    if (action === "swing") {
+      const u = swingCurve(p, hitFrac);
+      q.lean = 0.15 + 0.2 * u;
+      q.lThigh.x = 0.5; q.rThigh.x = -0.4; q.lShin.x = 0.2;
+      if (c === 0) { q.rArm.y = lerp(0.9, -0.9, u); q.rArm.x = -1.3; q.hips.y = lerp(-0.3, 0.4, u); }
+      else if (c === 1) { q.rArm.y = lerp(-0.9, 0.9, u); q.rArm.x = -1.0; q.rArm.z = 0.5; q.hips.y = lerp(0.3, -0.4, u); }
+      else { q.rArm.x = lerp(-2.6, 0.6, u); q.spine.x = lerp(-0.2, 0.5, u); q.hips.y = 0.2; q.lean = 0.3 * u; }
+      q.rFore.x = -0.3; q.lArm.x = -0.6 - 0.4 * u; q.coat.x += 0.4 * u;
+    } else if (action === "dash") {
+      const k = Math.sin(Math.PI * clamp(p, 0, 1));
+      q.y = -0.25 * k; q.spine.x = 0.7 * k; q.lean = 0.4 * k;
+      q.lThigh.x = k; q.rThigh.x = -0.8 * k; q.lShin.x = k;
+      q.lArm.x = 0.8 * k; q.rArm.x = 0.8 * k; q.scarf.x += 0.8 * k; q.coat.x += 0.6 * k;
+    } else if (action === "skill") {
+      q.hips.y = TAU * clamp(p, 0, 1);
+      q.rArm.z = -1.5; q.lArm.z = 1.5; q.rArm.x = -0.2; q.lArm.x = -0.2;
+      q.coat.z = 0.6; q.scarf.z = 0.8; q.lThigh.x = 0.2; q.rThigh.x = -0.2;
+    }
+    // envelope: action layer fades in/out over the run layer (slow enough to keep the strike the fastest segment)
+    const w = smooth(p / 0.2) * smooth((1 - p) / 0.3);
+    const hipsY = q.hips.y;
+    out.y = lerp(out.y, q.y, w); out.lean = lerp(out.lean, q.lean, w); out.tilt = lerp(out.tilt, q.tilt, w);
+    for (let i = 0; i < JOINTS.length; i++) {
+      const a = out[JOINTS[i]], b = q[JOINTS[i]];
+      a.x = lerp(a.x, b.x, w); a.y = lerp(a.y, b.y, w); a.z = lerp(a.z, b.z, w);
+    }
+    if (action === "skill") out.hips.y = hipsY; // full turns: 2*pi is the same facing as 0
   }
 
   if (hurtT < 0.25) { const f = 1 - hurtT / 0.25; out.spine.x -= 0.5 * f; out.head.x -= 0.3 * f; out.lean -= 0.2 * f; }
 
-  if (dead) {
+  if (deathP >= 0) {
     const e = smooth(deathP), k = 1 - e;
-    for (const j of JOINTS) { const q = out[j]; q.x *= k; q.y *= k; q.z *= k; }
+    for (let i = 0; i < JOINTS.length; i++) { const q = out[JOINTS[i]]; q.x *= k; q.y *= k; q.z *= k; }
     out.y = out.y * k - 0.8 * e; out.lean = out.lean * k + 1.4 * e; out.tilt *= k;
     out.lThigh.x += 0.4 * e; out.rThigh.x -= 0.3 * e; out.lArm.z += 1.0 * e; out.rArm.z -= 1.0 * e;
     out.head.x += 0.3 * e;
