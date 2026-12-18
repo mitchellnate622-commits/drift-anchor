@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { toonMaterial, outlineFor, heroMaterial, withHeroDepth } from "../render/toon.js";
 import { STYLES } from "../render/styles.js";
 import { mergeGeometries, place } from "./merge.js";
+import { JOINTS } from "../core/heroPose.js";
 
 // Every model faces +z (Object3D.lookAt points +z at the target) and stands on y = 0.
 const { Box, Cyl, Cone, Ico, Sphere, Torus } = {
@@ -58,48 +59,123 @@ export function createBlobs(cap) {
 }
 
 const CYAN = "#5ff4ff";
+const HIP_Y = 0.95, BLADE_LEN = 0.97;
+// The blade's rest in the fist: tipped 0.6 rad forward-down, turned 0.45 rad outward so it clears the silhouette.
+const BLADE_REST = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.6, -0.45, 0, "YXZ"));
 
+// The Wanderer: a rig of pivots (names from core/heroPose JOINTS) posed each frame by applyHeroPose.
+// Parts that share a joint and a material are merged into one mesh (16 meshes, about 1.3k triangles).
 export function makeHero() {
   const hero = new THREE.Group();
   const body = new THREE.Group();
   const coat = heroMaterial("#2a3442"), trim = heroMaterial("#c3cad6"), dark = heroMaterial("#17161c");
+  coat.side = THREE.DoubleSide; // the open-front coat skirt shows its lining
   const mask = heroMaterial("#e9f6f8");
   mask.emissive.set(CYAN);
   mask.emissiveIntensity = 0.55;
   const gear = heroMaterial("#1c2c34");
   gear.emissive.set(CYAN);
   gear.emissiveIntensity = 1.6;
-  const parts = [
-    [dark, place(Cyl(0.08, 0.09, 0.22, 5), -0.11, 0.11)],
-    [dark, place(Cyl(0.08, 0.09, 0.22, 5), 0.11, 0.11)],
-    [coat, place(Cyl(0.24, 0.42, 0.82, 8, true), 0, 0.6)], // long coat skirt
-    [coat, place(Cyl(0.2, 0.24, 0.46, 8, true), 0, 1.24)],
-    [trim, place(Cyl(0.13, 0.21, 0.12, 8, true), 0, 1.52)], // collar
-    [dark, place(Sphere(0.14, 8, 5), 0, 1.66)],
-    [mask, place(Cyl(0.11, 0.1, 0.04, 6), 0, 1.66, 0.125, Math.PI / 2, 0, 0, 1, 1, 1.25)],
-    [gear, place(Torus(0.085, 0.025, 3, 10), 0, 1.3, 0.21)],
-    [coat, place(Cyl(0.06, 0.075, 0.56, 5), -0.27, 1.16, 0, 0, 0, -0.12)],
-    [coat, place(Cyl(0.06, 0.075, 0.56, 5), 0.27, 1.16, 0, 0, 0, 0.12)],
-  ];
-  for (const [m, g] of parts) {
-    const mesh = new THREE.Mesh(g, m);
-    mesh.userData.body = true;
-    body.add(mesh);
+  const blade = heroMaterial("#d8fbff");
+  blade.emissive.set(CYAN);
+  blade.emissiveIntensity = 0.7;
+
+  const joints = {};
+  const J = (name, parent, x, y, z) => {
+    const o = new THREE.Object3D();
+    o.position.set(x, y, z);
+    o.rotation.order = "YXZ"; // raise (x) and splay (z) first, then sweep around the vertical (y)
+    parent.add(o);
+    return (joints[name] = o);
+  };
+  const hips = J("hips", body, 0, HIP_Y, 0);
+  hips.rotation.order = "XZY"; // lean and roll stay put while the hips spin (Spin slash)
+  const spine = J("spine", hips, 0, 0.05, 0);
+  J("head", spine, 0, 0.55, 0);
+  J("scarf", spine, 0, 0.5, -0.1);
+  J("coat", hips, 0, 0, 0);
+  for (const [s, side] of [[1, "l"], [-1, "r"]]) { // the hero faces +z, so its left is +x
+    J(side + "Fore", J(side + "Arm", spine, 0.28 * s, 0.43, 0), 0, -0.3, 0);
+    J(side + "Shin", J(side + "Thigh", hips, 0.11 * s, -0.03, 0), 0, -0.44, 0);
   }
+  J("blade", joints.rFore, 0, -0.31, 0);
+
+  const parts = []; // [joint, material, geometry, in the afterimage silhouette]
+  const add = (j, m, g, ghost = true) => parts.push([joints[j], m, g, ghost]);
+  // Torso: chest, collar/scarf wrap, belt, lapels and the Anchor gear.
+  add("spine", coat, place(Cyl(0.215, 0.175, 0.5, 10), 0, 0.25, 0, 0, 0, 0, 1, 1, 0.78));
+  add("spine", trim, place(Cyl(0.12, 0.165, 0.16, 10, true), 0, 0.53), false);
+  add("spine", trim, place(Cyl(0.185, 0.185, 0.07, 10, true), 0, 0.03, 0, 0, 0, 0, 1, 1, 0.8), false);
+  for (const s of [1, -1]) add("spine", trim, place(Box(0.05, 0.36, 0.02), 0.075 * s, 0.3, 0.155, 0, 0, -0.3 * s), false);
+  add("spine", gear, place(Torus(0.075, 0.022, 4, 12), 0, 0.3, 0.175), false);
+  add("spine", gear, place(Cyl(0.03, 0.03, 0.04, 6), 0, 0.3, 0.175, Math.PI / 2), false);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    add("spine", gear, place(Box(0.032, 0.032, 0.03), Math.sin(a) * 0.105, 0.3 + Math.cos(a) * 0.105, 0.175, 0, 0, -a), false);
+  }
+  // Head: hood with a swept-back point, the glowing mask and its eye slits.
+  add("head", dark, place(Sphere(0.15, 10, 8), 0, 0.13, -0.01, 0, 0, 0, 1, 1.1, 1.05));
+  add("head", dark, place(Cone(0.08, 0.22, 6), 0, 0.2, -0.15, -1.25));
+  add("head", dark, place(Cyl(0.06, 0.07, 0.1, 6), 0, 0.02), false);
+  add("head", mask, place(Cyl(0.115, 0.1, 0.05, 8), 0, 0.12, 0.15, Math.PI / 2, 0, 0, 1, 1, 1.25));
+  for (const s of [1, -1]) add("head", dark, place(Box(0.065, 0.016, 0.02), 0.045 * s, 0.14, 0.18, 0, 0, 0.25 * s), false);
+  // Scarf tails, hanging from the back of the neck.
+  for (const s of [1, -1]) add("scarf", trim, place(Box(0.09, 0.55, 0.02), 0.05 * s, -0.27, -0.04, 0, 0, 0.06 * s));
+  // Long coat: a skirt open at the front (so the legs stride through) and two back tails.
+  add("coat", coat, place(new THREE.CylinderGeometry(0.2, 0.37, 0.62, 12, 1, true, 0.7, Math.PI * 2 - 1.4), 0, -0.29));
+  for (const s of [1, -1]) add("coat", coat, place(Box(0.14, 0.3, 0.015), 0.09 * s, -0.74, -0.37, 0.28));
+  for (const side of ["l", "r"]) {
+    add(side + "Arm", coat, place(Sphere(0.085, 8, 6), 0, -0.01), false);
+    add(side + "Arm", coat, place(Cyl(0.075, 0.065, 0.3, 8), 0, -0.15));
+    add(side + "Fore", coat, place(Cyl(0.063, 0.055, 0.24, 8), 0, -0.12));
+    add(side + "Fore", coat, place(Cyl(0.08, 0.072, 0.07, 8), 0, -0.2), false);
+    add(side + "Fore", coat, place(Box(0.075, 0.1, 0.09), 0, -0.29));
+    add(side + "Thigh", dark, place(Cyl(0.085, 0.068, 0.44, 8), 0, -0.22));
+    add(side + "Shin", dark, place(Cyl(0.064, 0.05, 0.36, 8), 0, -0.2));
+    add(side + "Shin", dark, place(Cyl(0.075, 0.07, 0.16, 8), 0, -0.36), false);
+    add(side + "Shin", dark, place(Box(0.11, 0.09, 0.22), 0, -0.435, 0.04));
+  }
+  // The Rift Blade, built along +z from the fist, then set to BLADE_REST in the hand.
+  for (const [g, ghost] of [
+    [place(Cyl(0.022, 0.022, 0.2, 6), 0, 0, 0, Math.PI / 2), false],
+    [place(Sphere(0.035, 6, 4), 0, 0, -0.11), false],
+    [place(Box(0.2, 0.035, 0.05), 0, 0, 0.11), true],
+    [place(Cyl(0.03, 0.045, 0.7, 4), 0, 0, 0.48, Math.PI / 2, 0, 0, 1, 1, 0.3), true], // flat diamond section, edges at +-x
+    [place(Cone(0.03, 0.14, 4), 0, 0, 0.9, Math.PI / 2, 0, 0, 1, 1, 0.3), true],
+  ]) add("blade", blade, g.applyMatrix4(BLADE_REST), ghost);
+
+  const byJoint = new Map();
+  for (const [j, m, g] of parts) {
+    if (!byJoint.has(j)) byJoint.set(j, new Map());
+    const mats = byJoint.get(j);
+    if (!mats.has(m)) mats.set(m, []);
+    mats.get(m).push(g);
+  }
+  for (const [j, mats] of byJoint) for (const [m, gs] of mats) {
+    const mesh = new THREE.Mesh(mergeGeometries(gs), m);
+    mesh.userData.body = true;
+    j.add(mesh);
+  }
+  const bladeTip = new THREE.Object3D();
+  bladeTip.position.set(0, 0, BLADE_LEN).applyMatrix4(BLADE_REST);
+  joints.blade.add(bladeTip);
+
   const halo = new THREE.Sprite(withHeroDepth(new THREE.SpriteMaterial({
     map: radialTexture(), color: CYAN, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
   }), "hero-halo-v1"));
   halo.scale.setScalar(0.55);
-  halo.position.set(0, 1.3, 0.24);
+  halo.position.set(0, 0.3, 0.24);
   halo.userData.body = true;
-  body.add(halo);
+  spine.add(halo);
   hero.add(body);
+
+  // Afterimage silhouette: the big parts in the rest pose, merged into one geometry.
+  body.updateMatrixWorld(true);
+  const ghost = mergeGeometries(parts.filter((q) => q[3]).map(([j, , g]) => g.clone().applyMatrix4(j.matrixWorld)));
+  for (const q of parts) q[2].dispose();
 
   // First-person hand in camera space (-z forward): sleeve, glove and the Rift Blade.
   const hand = new THREE.Group();
-  const blade = heroMaterial("#d8fbff");
-  blade.emissive.set(CYAN);
-  blade.emissiveIntensity = 0.7;
   for (const [m, g] of [
     [coat, place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, Math.PI / 2)],
     [dark, place(Box(0.09, 0.1, 0.11), 0, 0, -0.08)],
@@ -113,21 +189,68 @@ export function makeHero() {
   hand.visible = false;
   hero.add(hand);
 
-  hero.userData = { body, hand, blobR: 0.45 };
+  hero.userData = { body, hand, blobR: 0.45, joints, bladeTip, ghost, gear, halo };
   return hero;
 }
 
-const inv = new THREE.Matrix4();
+// Lowest point of a boot (toe or heel), in hero space: the hero only turns about y, so world y is local y.
+function bootLow(shin) {
+  const e = shin.matrixWorld.elements, y = e[5] * -0.48 + e[13];
+  return Math.min(y + e[9] * -0.07, y + e[9] * 0.15);
+}
+
+// Pose angles straight onto the joints (no smoothing, so the Spin slash's 2*pi -> 0 never unwinds).
+export function applyHeroPose(hero, pose) {
+  const j = hero.userData.joints;
+  for (let i = 0; i < JOINTS.length; i++) { const q = pose[JOINTS[i]]; j[JOINTS[i]].rotation.set(q.x, q.y, q.z); }
+  const hips = j.hips;
+  hips.rotation.x += pose.lean;
+  hips.rotation.z += pose.tilt;
+  hips.position.y = HIP_Y + pose.y;
+  // Lift the whole rig if a boot would sink into the floor (the dash crouch keeps its front leg straight).
+  hips.updateMatrixWorld(true);
+  const low = Math.min(bootLow(j.lShin), bootLow(j.rShin));
+  if (low < 0) {
+    hips.position.y -= low;
+    hips.updateMatrixWorld(true);
+  }
+  // Keep the blade tip above the floor (the overhead follow-through, the dash and death would bury it):
+  // Newton steps on the blade's x rotation, then its z (x barely lifts it when the arm is swept back),
+  // so the correction is smooth rather than stepped.
+  const b = j.blade.rotation, tip = hero.userData.bladeTip;
+  let y = tipY(j.blade, tip);
+  for (let k = 0; k < 6 && y < TIP_MIN; k++) {
+    const ax = k < 3 ? "x" : "z", a = b[ax];
+    b[ax] = a + 0.05;
+    const slope = (tipY(j.blade, tip) - y) / 0.05;
+    b[ax] = Math.abs(slope) < 0.05 ? a : a + Math.max(-1, Math.min(1, (TIP_MIN - y) / slope));
+    y = tipY(j.blade, tip);
+  }
+}
+
+const TIP_MIN = 0.05; // the tip point; the blade's flat edges sit a few cm lower
+function tipY(blade, tip) {
+  blade.updateMatrixWorld(true);
+  return tip.matrixWorld.elements[13];
+}
+
+const inv = new THREE.Matrix4(), swing = new THREE.Matrix4(), swingE = new THREE.Euler(0, 0, 0, "YXZ");
 const HAND_AT = new THREE.Matrix4().makeTranslation(0.3, -0.32, -0.5);
-// First person hides the body and holds the hand in front of the camera.
-export function poseHero(hero, camera, firstPerson) {
+// First person hides the body and holds the hand in front of the camera. The hand follows the pose's
+// arm swing relative to the idle arm (rArm -0.2, rFore -0.5, blade 0.6), mirrored into camera space (-z forward).
+// The raise is halved so the blade stays in view (the wind-up would otherwise go over the eye).
+export function poseHero(hero, camera, firstPerson, pose) {
   const { body, hand } = hero.userData;
   body.visible = !firstPerson;
   hand.visible = firstPerson;
   if (!firstPerson) return;
   hero.updateMatrixWorld();
   camera.updateMatrixWorld();
-  hand.matrix.multiplyMatrices(inv.copy(hero.matrixWorld).invert(), camera.matrixWorld).multiply(HAND_AT).multiply(hand.userData.rest);
+  if (pose) {
+    const dx = pose.rArm.x + 0.2 + pose.rFore.x + 0.5 + pose.blade.x - 0.6;
+    swing.makeRotationFromEuler(swingE.set(-0.5 * dx, pose.rArm.y, -pose.rArm.z));
+  } else swing.identity();
+  hand.matrix.multiplyMatrices(inv.copy(hero.matrixWorld).invert(), camera.matrixWorld).multiply(HAND_AT).multiply(swing).multiply(hand.userData.rest);
 }
 
 const OUTLINE = { color: STYLES.medieval.outline, thickness: 0.025 };

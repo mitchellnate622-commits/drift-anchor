@@ -40,6 +40,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
       return true;
     },
     update(dt, input, cam) {
+      if (self.state === "dead") hero.animate(dt); // the death pose plays on under the end dialog
       if (self.state === "choose" || self.state === "dead") return void fx.update(dt, enemies); // effects fade out behind the dialog
       hero.update(dt, input, cam, room, enemies, fx);
       enemies.update(dt, hero, room, projectiles, fx);

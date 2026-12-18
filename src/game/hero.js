@@ -1,10 +1,11 @@
-import { makeHero } from "../world/models.js";
+import { makeHero, applyHeroPose } from "../world/models.js";
+import { createPose, heroPose } from "../core/heroPose.js";
 import { HERO, RIFT_BLADE, hitDamage, takeDamage, inSwing } from "../core/combat.js";
 import { pickTarget, isTopDown } from "../core/aim.js";
 import { collide, moveCollide } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
 
-const R = 0.4, HURT = 0.15, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
+const R = 0.4, HURT = 0.15, SPIN = 0.35, TAU = Math.PI * 2, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
 
 // Facing f points along (sin f, cos f); 0 is +z, as in core/combat.js.
 export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
@@ -18,10 +19,18 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   let swingT = 0, swingDur = 0, hitAt = 0, hitDone = true, combo = 0, sinceSwing = 9;
   let skillCd = 0, dashT = 0, dashDx = 0, dashDz = 0, iT = 0, hurtT = 0, dashX0 = 0, dashZ0 = 0;
   let charges = stats.dashCharges;
+  // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
+  const anim = { t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1 };
+  const pose = createPose(), { gear, halo } = obj.userData;
+  let skillT = 0, px = 0, pz = 0, pf = 0;
 
   const self = {
     obj, x: 0, z: 0, facing: Math.PI, hp: stats.maxHp, stats, dead: false, god: false,
     onSound: null, // (name) for "swing", "dash" and "hurt"
+    onDash: null, // (x, z, facing) when a dash starts
+    onSwing: null, // (combo) when a swing starts
+    anim, pose,
+    setVictory(on) { anim.victoryP = on ? 0 : -1; },
     get dashCharges() { return Math.floor(charges); },
     get skillCooldown() { return Math.max(0, skillCd); },
     setStats(s) {
@@ -34,6 +43,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
       dashT = 0;
+      px = x; pz = z; pf = facing; // a teleport is not a run
       obj.position.set(x, 0, z);
       obj.rotation.y = facing;
     },
@@ -45,7 +55,10 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
       skillCd = dashT = iT = hurtT = 0;
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
+      skillT = 0;
+      Object.assign(anim, { phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hurtT: Infinity, deathP: -1, victoryP: -1 });
       self.place(x, z, facing);
+      animate(0); // back to the idle pose, blade in hand
     },
     heal(n) { if (!self.dead) self.hp = Math.min(self.stats.maxHp, self.hp + n); },
     onKill() { self.heal(self.stats.healOnKill); },
@@ -56,19 +69,15 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       if (hp === self.hp) return;
       self.hp = hp;
       hurtT = HURT;
+      anim.hurtT = 0;
       self.onSound?.("hurt");
-      if (hp <= 0) self.dead = true;
+      if (hp <= 0) { self.dead = true; anim.deathP = 0; }
     },
     update(dt, input, cam, room, enemies, fx) {
       const s = self.stats;
       iT -= dt; skillCd -= dt; sinceSwing += dt;
       charges = Math.min(s.dashCharges, charges + dt / HERO.dashCd);
-      hurtT -= dt;
-      for (let i = 0; i < mats.length; i++) {
-        if (hurtT > 0) mats[i].emissive.setRGB(0.9, 0.12, 0.1);
-        else mats[i].emissive.copy(emissive0[i]);
-      }
-      if (self.dead) return;
+      if (self.dead || anim.victoryP >= 0) return animate(dt); // pose only: death and victory play under the end dialog
 
       // Camera-relative move: stick up is the camera's forward, stick right is its right.
       fwd.x = -Math.sin(cam.yaw); fwd.z = -Math.cos(cam.yaw); // same as cam.forward(), without allocating
@@ -84,6 +93,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         dashDz = moving ? vz / l : Math.cos(self.facing);
         dashX0 = self.x; dashZ0 = self.z;
         self.onSound?.("dash");
+        self.onDash?.(self.x, self.z, Math.atan2(dashDx, dashDz));
       }
       if (dashT > 0) {
         const step = (HERO.dashDist / HERO.dashTime) * Math.min(dt, dashT); // exactly dashDist in total
@@ -124,6 +134,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         hitDone = false;
         fx.slash(self.x, self.z, self.facing, range, RIFT_BLADE.arcDeg, CYAN, swingDur * 0.8);
         self.onSound?.("swing");
+        self.onSwing?.(combo);
       }
       if (swingT > 0) {
         swingT -= dt;
@@ -141,6 +152,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       if (input.pressed.has("skill") && skillCd <= 0) {
         const K = RIFT_BLADE.skill;
         skillCd = K.cd * s.skillCdMul;
+        skillT = SPIN;
         fx.slash(self.x, self.z, self.facing, K.radius, 360, CYAN, 0.35);
         self.onSound?.("swing");
         for (let j = list.length - 1; j >= 0; j--) {
@@ -151,8 +163,42 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
 
       obj.position.set(self.x, 0, self.z);
       obj.rotation.y = self.facing;
+      animate(dt);
     },
+    animate, // pose only, for when update is not called (the hub, the death screen)
   };
+
+  // Advances the pose clock and applies heroPose. Paused means not called, so every pose freezes.
+  function animate(dt) {
+    const a = anim, k = 1 - Math.exp(-12 * dt);
+    a.t += dt;
+    const v = dt > 0 ? Math.hypot(self.x - px, self.z - pz) / (dt * self.stats.moveSpeed) : 0;
+    let df = self.facing - pf;
+    df -= Math.round(df / TAU) * TAU;
+    a.speed += (Math.min(1, v) - a.speed) * k;
+    a.turn += ((dt > 0 ? df / dt : 0) - a.turn) * k;
+    px = self.x; pz = self.z; pf = self.facing;
+    a.phase += dt * (8 + 6 * a.speed);
+    a.hurtT += dt;
+    hurtT -= dt; // the red hurt tint, here so it also fades on the death screen
+    for (let i = 0; i < mats.length; i++) {
+      if (hurtT > 0) mats[i].emissive.setRGB(0.9, 0.12, 0.1);
+      else mats[i].emissive.copy(emissive0[i]);
+    }
+    skillT -= dt;
+    if (a.deathP >= 0) a.deathP = Math.min(1, a.deathP + dt / 0.9);
+    if (a.victoryP >= 0) a.victoryP = Math.min(1, a.victoryP + dt / 0.8);
+    if (skillT > 0) { a.action = "skill"; a.p = 1 - skillT / SPIN; }
+    else if (dashT > 0) { a.action = "dash"; a.p = 1 - dashT / HERO.dashTime; }
+    else if (swingT > 0) { a.action = "swing"; a.p = 1 - swingT / swingDur; a.combo = combo; a.hitFrac = 1 - hitAt / swingDur; }
+    else { a.action = "none"; a.p = 0; }
+    heroPose(a, pose);
+    applyHeroPose(obj, pose);
+    // The Anchor gear pulses; on death it flickers out.
+    const life = a.deathP < 0 ? 1 : (1 - a.deathP) * (Math.sin(a.t * 47) > 0.3 ? 1 : 0.3), pulse = 0.8 + 0.2 * Math.sin(a.t * 2.4);
+    gear.emissiveIntensity = 1.6 * pulse * life;
+    halo.material.opacity = pulse * life;
+  }
 
   const COS60 = 0.5;
   function magnet(list, reach) {

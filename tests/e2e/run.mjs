@@ -350,7 +350,7 @@ const scenarios = {
     await h.waitReady();
     const tris = await page.evaluate(() => window.__game.modelTris());
     console.log("model tris", JSON.stringify(tris));
-    for (const [k, n] of Object.entries(tris)) assert(n <= (k === "hollow_regent" ? 2000 : 300), `${k} has ${n} triangles`);
+    for (const [k, n] of Object.entries(tris)) assert(n <= (k === "hollow_regent" || k === "hero" ? 2000 : 300), `${k} has ${n} triangles`);
     // Third person last, with the hero near the south wall so that wall sits between camera and hero.
     for (const [view, x, z] of [["top", 0, 0], ["first", 0, 0], ["third", -2, 4.4]]) {
       await page.evaluate(([v, x, z]) => { window.__game.placeHero(x, z); window.__game.camera.preset(v); }, [view, x, z]);
@@ -384,6 +384,84 @@ const scenarios = {
   combat: (page, h) => fight(page, h, "top"),
   // Third person: camera assist, then stick direction with melee magnetism.
   "combat-third": (page, h) => fight(page, h, "third"),
+  // The jointed Wanderer: run, the three combo strikes, a view cycle mid-attack, death, then idle in a new run.
+  "hero-anim": async (page, h) => {
+    await h.waitReady();
+    const atk = await page.evaluate(() => window.__game.buttons().find((b) => b.id === "attack"));
+    // From the south of the start room, 1 s north (5 m) ends near its centre, clear of the doors and walls.
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.godMode(true);
+      g.placeHero(0, 4);
+      g.simulateTouch("start", 1, 150, 300);
+      g.simulateTouch("move", 1, 150, 240);
+    });
+    await page.waitForTimeout(1000);
+    await h.shot("hero-run");
+    let a = await page.evaluate(() => ({ ...window.__game.hero.anim }));
+    console.log("run anim", JSON.stringify(a));
+    assert(a.speed > 0.8, `running speed ${a.speed} > 0.8`);
+    await page.evaluate(() => { window.__game.simulateTouch("end", 1); window.__game.camera.dist = 3.5; }); // closer, so props stay behind the camera
+    await page.waitForTimeout(400);
+
+    // Hold Attack; pause in slow motion on each combo's strike frame (the first with p >= hitFrac, so within +0.05).
+    // That frame is drawn from a front three-quarter view (the camera turns after the hero's update); release turns it back.
+    await page.evaluate(([x, y]) => window.__game.simulateTouch("start", 2, x, y), [atk.x, atk.y]);
+    for (const c of [0, 1, 2]) {
+      await page.evaluate((c) => window.__game.holdWhen(() => {
+        const a = window.__game.hero.anim;
+        const hit = a.action === "swing" && a.combo === c && a.p >= a.hitFrac;
+        if (hit) window.__game.camera.yaw += 2.3;
+        return hit;
+      }), c);
+      await page.waitForFunction(() => window.__game.paused(), null, { timeout: 15000 });
+      a = await page.evaluate(() => ({ ...window.__game.hero.anim }));
+      assert(a.combo === c && Math.abs(a.p - a.hitFrac) <= 0.05, `combo ${c} held at p ${a.p} (hitFrac ${a.hitFrac})`);
+      await page.waitForTimeout(150);
+      await h.shot(`hero-swing-${c + 1}`);
+      await page.evaluate(() => { window.__game.camera.yaw -= 2.3; window.__game.release(); });
+    }
+
+    // Cycle third -> top -> first -> third during the held attack: the combo keeps going in every view.
+    await page.evaluate(() => {
+      const seen = (window.__combos = []);
+      window.__comboTimer = setInterval(() => seen.push(window.__game.hero.anim.combo), 30);
+    });
+    for (let i = 0; i < 3; i++) {
+      await page.evaluate(() => window.__game.camera.cycle());
+      await page.waitForTimeout(900);
+      if (i === 1) assert(await page.evaluate(() => window.__game.camera.firstPerson), "first person");
+    }
+    const combos = await page.evaluate(() => { clearInterval(window.__comboTimer); return window.__combos; });
+    const steps = combos.filter((c, i) => i && c !== combos[i - 1]).length;
+    console.log("combo steps over the view cycle", steps);
+    assert(steps >= 3, `combo advanced ${steps} times`);
+    await page.evaluate(() => window.__game.simulateTouch("end", 2));
+
+    const calls = (await h.info()).calls, tris = await page.evaluate(() => window.__game.heroTris());
+    const ghost = await page.evaluate(async () => (await import("/src/world/models.js")).makeHero().userData.ghost.index.count / 3);
+    console.log("hero", JSON.stringify({ calls, tris, ghost }));
+    assert(calls <= 150, `calls ${calls} <= 150`);
+    assert(tris > 0 && tris <= 2000, `hero triangles ${tris} <= 2000`);
+    assert(ghost <= 800, `ghost triangles ${ghost} <= 800`);
+
+    await page.evaluate(() => { window.__game.godMode(false); window.__game.hurt(999); });
+    await page.waitForTimeout(1000);
+    a = await page.evaluate(() => ({ ...window.__game.hero.anim }));
+    assert(a.deathP === 1, `deathP ${a.deathP} is 1 after 1 s`);
+    await page.evaluate(() => { document.getElementById("overlay").style.visibility = "hidden"; }); // see the body behind the end dialog
+    await h.shot("hero-death");
+    await page.evaluate(() => { document.getElementById("overlay").style.visibility = ""; });
+
+    await page.click("#overlay .card");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    await page.click(".hub-btn.enter");
+    await page.waitForFunction(() => window.__game.state() === "run");
+    await page.waitForTimeout(600);
+    a = await page.evaluate(() => ({ ...window.__game.hero.anim }));
+    assert(a.deathP === -1 && a.victoryP === -1 && a.action === "none", `new run is idle: ${JSON.stringify(a)}`);
+    await h.shot("hero-idle");
+  },
   storm: async (page, h) => {
     await h.waitReady();
     await page.evaluate(() => {

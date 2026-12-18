@@ -178,7 +178,7 @@ function startRun(seed) {
   run.on("end", (res) => {
     save.motes += res.motesEarned;
     save.runs++;
-    if (res.won) save.wins++;
+    if (res.won) { save.wins++; hero.setVictory(true); }
     persist();
     state = "end";
     ui.showEnd(res).then(() => { if (run === me) goHub(); });
@@ -227,13 +227,14 @@ else hero.reset({ facing: -0.4 }); // facing out of the hub, a little toward the
 hub.update(camera, 0);
 r.compileAll([hub.scene, heroScene], camera);
 
+let hold = null, timeScale = 1; // test-only: pause on the first frame where hold() is true; slow motion
 let w = 0, h = 0, last = 0, first = true, ratio = 0, capToasted = false, drawnPaused = false;
 let perfT = 0, frames = 0, msSum = 0;
 const buf = new THREE.Vector2();
 r.three.setAnimationLoop((t) => {
   const t0 = performance.now();
   const interval = last ? t - last : 16.7;
-  const dt = clampDt(interval / 1000);
+  const dt = clampDt(interval / 1000) * timeScale;
   last = t;
   const portrait = innerHeight > innerWidth;
   if (rotateEl.hidden === portrait) rotateEl.hidden = !portrait;
@@ -261,17 +262,19 @@ r.three.setAnimationLoop((t) => {
       if (s.pressed.has("camera")) cam.cycle();
       cam.apply(s.lookDelta, s.pinch, save.settings.sens);
       run.update(dt, s, cam);
+      if (hold?.()) { hold = null; paused = true; }
       ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, items: run.items, itemsRev: run.itemsRev });
     }
     // Paused: draw once (the frame behind the menu), then stop rendering to save battery.
     if (!paused || !drawnPaused) {
       cam.update(hero.obj.position, run.room().walls, paused ? 0 : dt);
-      poseHero(hero.obj, camera, cam.firstPerson);
+      poseHero(hero.obj, camera, cam.firstPerson, hero.pose);
       r.render(world, heroScene, camera, def.style, t / 1000);
     }
     drawnPaused = paused;
   } else {
     hub.update(camera, t / 1000);
+    hero.animate(dt); // idle breathing in the hub
     poseHero(hero.obj, camera, false);
     r.render(hub.scene, heroScene, camera, "hub", t / 1000);
   }
@@ -367,7 +370,17 @@ function testHooks() {
     },
     buttons: () => buttons,
     stats: () => hero.stats,
-    hero: () => ({ x: hero.x, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing }),
+    hero: Object.assign(() => ({ x: hero.x, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing }), { anim: hero.anim }),
+    hurt(n) { hero.hit(n); },
+    // Triangles of the hero meshes drawn now (body in third person, the hand in first).
+    heroTris() {
+      let n = 0;
+      hero.obj.traverseVisible((m) => { if (m.isMesh) n += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3; });
+      return n;
+    },
+    // Runs the simulation at k x speed and pauses (no menu) on the first frame where pred() is true; release() undoes both.
+    holdWhen(pred, k = 0.1) { hold = pred; timeScale = k; },
+    release() { hold = null; timeScale = 1; paused = false; },
     enemies: () => enemies.list().filter((e) => e.alive).map((e) => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp })),
     kills: () => run.kills,
     bossDead: () => run.state === "victory",
