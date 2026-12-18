@@ -259,3 +259,10 @@ test("a snapshot served from the offline cache counts as a failed read: no db wr
     }
   });
 });
+
+test("migrate keeps a boolean shake and drops a non-boolean one", () => {
+  assert.equal(migrate({ settings: { shake: false } }).settings.shake, false);
+  assert.equal(migrate({ settings: { shake: true } }).settings.shake, true);
+  for (const v of ["yes", 1, null, {}]) assert.equal(migrate({ settings: { shake: v } }).settings.shake, undefined);
+  assert.equal(migrate({}).settings.shake, undefined);
+});

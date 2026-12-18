@@ -281,7 +281,7 @@ export function showMenu(settings, { inRun, onChange }) {
     actions.append(button("card resume", inRun ? "Resume" : "Close", () => close("resume")));
     if (inRun) actions.append(button("card abandon", "Abandon run", () => close("abandon")));
     box.append(el("h2", "", inRun ? "Paused" : "Settings"), row("Quality", seg), row("Camera sensitivity", sensBox),
-      row("Sound", toggle("sound")), row("Speed readout", toggle("perf")), actions);
+      row("Sound", toggle("sound")), row("Screen shake", toggle("shake")), row("Speed readout", toggle("perf")), actions);
     menuEl.replaceChildren(box);
     menuEl.hidden = false;
   });

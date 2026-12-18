@@ -6,6 +6,7 @@ import { MEDIEVAL } from "./world/medieval.js";
 import { buildRoom } from "./world/room.js";
 import { enemyTemplate, poseHero } from "./world/models.js";
 import { createCamera } from "./camera.js";
+import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
@@ -35,6 +36,9 @@ const perfEl = document.getElementById("perf"), rotateEl = document.getElementBy
 // Motes are right from the first frame; the cloud save arrives later through store.load() and is adopted.
 const local = (() => { try { return window.localStorage; } catch { return null; } })();
 let save = (() => { try { return migrate(JSON.parse(local?.getItem("drift-anchor-save") ?? "null")); } catch { return defaultSave(); } })();
+// Shake defaults off under reduced motion; save.settings.shake stays undefined until the player changes the toggle.
+const shakeDefault = (() => { try { return !matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return true; } })();
+const feel = createFeel({ enabled: save.settings.shake ?? shakeDefault });
 const store = createStore({
   getDb: () => window.claude?.use?.("db") ?? Promise.resolve(null),
   getUserId: async () => { const u = await window.claude?.use?.("user"); return u ? await u.id() : null; },
@@ -76,6 +80,9 @@ const fx = createFx(world, caps);
 const enemies = createEnemies(world, quality);
 const projectiles = createProjectiles(world, caps.projectiles);
 hero.onSound = enemies.onSound = audio.play;
+hero.onHitLanded = (dmg, isSkill) => { feel.freeze(isSkill ? 90 : 40); if (isSkill) feel.shake(1); };
+hero.onHeroHit = (dmg) => { if (dmg >= 15) feel.shake(1); };
+enemies.onSlamLanded = () => feel.shake(1.5);
 
 // On-screen buttons, CSS px from the canvas's bottom-right corner: [id, right, bottom, radius].
 const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["camera", 186, 162, 32]];
@@ -111,6 +118,7 @@ function adopt(s) {
 function applySettings() {
   const s = save.settings, q = s.quality ?? quality;
   audio.setEnabled(s.sound);
+  feel.setEnabled(s.shake ?? shakeDefault);
   perfEl.hidden = !s.perf;
   if (q !== dynQ) { dynQ = q; dyn = createDynRes(DYN[q]); }
 }
@@ -126,7 +134,7 @@ function openMenu() {
   if (ui.menuOpen() || state === "title") return;
   const inRun = state === "run";
   paused = inRun;
-  ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality }, { inRun, onChange: setSetting }).then((v) => {
+  ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting }).then((v) => {
     paused = false;
     if (v === "abandon" && state === "run") run.abandon(); // banks the run's Motes, like a death
   });
@@ -176,6 +184,7 @@ function startRun(seed) {
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); }); // look into the new room
   run.on("sound", audio.play);
+  run.on("kill", () => feel.freeze(90));
   run.on("end", (res) => {
     save.motes += res.motesEarned;
     save.runs++;
@@ -222,6 +231,7 @@ else hero.reset({ facing: -0.4 }); // facing out of the hub, a little toward the
 hub.update(camera, 0);
 r.compileAll([hub.scene, heroScene], camera);
 
+let shake = { x: 0, y: 0 }; // the latest feel offset
 let hold = null, timeScale = 1; // test-only: pause on the first frame where hold() is true; slow motion
 let w = 0, h = 0, last = 0, first = true, ratio = 0, capToasted = false, drawnPaused = false;
 let perfT = 0, frames = 0, msSum = 0;
@@ -256,13 +266,16 @@ r.three.setAnimationLoop((t) => {
     if (!paused) {
       if (s.pressed.has("camera")) cam.cycle();
       cam.apply(s.lookDelta, s.pinch, save.settings.sens);
-      run.update(dt, s, cam);
+      const f = feel.update(dt); // real dt: the freeze counts down in wall time
+      run.update(dt * f.simScale, s, cam, dt);
+      shake = f;
       if (hold?.()) { hold = null; paused = true; }
       ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, items: run.items, itemsRev: run.itemsRev });
     }
     // Paused: draw once (the frame behind the menu), then stop rendering to save battery.
     if (!paused || !drawnPaused) {
       cam.update(hero.obj.position, run.room().walls, paused ? 0 : dt);
+      if (!paused) cam.shakeOffset(shake.x, shake.y);
       poseHero(hero.obj, camera, cam.firstPerson, hero.pose);
       r.render(world, heroScene, camera, def.style, t / 1000);
     }
@@ -373,6 +386,7 @@ function testHooks() {
     stats: () => hero.stats,
     hero: Object.assign(() => ({ x: hero.x, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing }), { anim: hero.anim }),
     hurt(n) { hero.hit(n); },
+    feel: () => ({ freezeLeft: feel.freezeLeft, shakeMag: feel.mag, enabled: feel.enabled }),
     // Triangles of the hero meshes drawn now (body in third person, the hand in first).
     heroTris() {
       let n = 0;

@@ -12,7 +12,7 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 
 // One floor of one world. Owns the current room; hero, enemies, projectiles and fx are shared systems.
 // state: "fight" | "clear" | "choose" (a dialog is open, the simulation pauses) | "boss" | "victory" | "dead".
-// Events: "room" (room def), "end" ({ won, motesEarned }), "sound" (name: "door" | "pickup" | "boss").
+// Events: "room" (room def), "end" ({ won, motesEarned }), "kill" (no data), "sound" (name: "door" | "pickup" | "boss").
 export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enemies, projectiles, fx, quality }) {
   const rng = createRng(seed);
   const { rooms, startId } = generateFloor(rng);
@@ -39,13 +39,14 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
       enter(cur.doors[dir], OPP[dir]);
       return true;
     },
-    update(dt, input, cam) {
+    // dt drives the simulation (0 in a freeze-frame); realDt (default dt) drives effects.
+    update(dt, input, cam, realDt = dt) {
       if (self.state === "dead") hero.animate(dt); // the death pose plays on under the end dialog
-      if (self.state === "choose" || self.state === "dead") return void fx.update(dt, enemies); // effects fade out behind the dialog
+      if (self.state === "choose" || self.state === "dead") return void fx.update(realDt, enemies); // effects fade out behind the dialog
       hero.update(dt, input, cam, room, enemies, fx);
       enemies.update(dt, hero, room, projectiles, fx);
       projectiles.update(dt, hero, enemies, room);
-      fx.update(dt, enemies);
+      fx.update(realDt, enemies);
       if (self.state === "victory") return;
       if (hero.dead) return end(false);
       const alive = enemies.aliveCount();
@@ -72,6 +73,7 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
     self.kills++;
     self.motesEarned += MOTE_DROPS[kind === BOSS.id ? "boss" : kind] ?? 0;
     hero.onKill();
+    emit("kill");
   };
   enemies.onBossDead = () => {
     for (const e of enemies.list()) if (e.alive) enemies.damage(e, e.hp); // the Regent's summons fall with it

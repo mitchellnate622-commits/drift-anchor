@@ -67,6 +67,12 @@ export function createCamera(cam) {
       for (const w of faded) if (!hitNow.has(w)) { setFade(w, false); faded.delete(w); }
       for (const w of hitNow) if (!faded.has(w)) { setFade(w, true); faded.add(w); }
     },
+    // Camera-local right/up offset in metres, after following; half strength in first person.
+    shakeOffset(x, y) {
+      const k = self.firstPerson ? 0.5 : 1;
+      cam.translateX(x * k);
+      cam.translateY(y * k);
+    },
     pitchDeg: () => self.pitch / RAD,
     forward: () => ({ x: -Math.sin(self.yaw), z: -Math.cos(self.yaw) }),
   };

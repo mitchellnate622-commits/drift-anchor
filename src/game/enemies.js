@@ -280,6 +280,7 @@ export function createEnemies(scene, quality = "low") {
       } else if (e.state === "slam") {
         if (e.t <= 0) {
           fx?.hitSpark(e.cx, e.cz);
+          self.onSlamLanded?.();
           if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= BOSS.slam.radius) hero.hit(BOSS.slam.dmg);
           e.state = "recover"; e.t = 0.6; e.slamCd = BOSS.slam.cd; e.next = "sweep";
         }

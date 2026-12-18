@@ -68,6 +68,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       if (self.dead) return;
       const hp = takeDamage(self.hp, dmg, self.stats, iT > 0 || self.god);
       if (hp === self.hp) return;
+      self.onHeroHit?.(self.hp - hp);
       self.hp = hp;
       hurtT = HURT;
       anim.hurtT = 0;
@@ -142,10 +143,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         if (!hitDone && swingT <= hitAt) {
           hitDone = true;
           const base = RIFT_BLADE.combo[combo];
+          let landed = 0;
           for (let j = list.length - 1; j >= 0; j--) {
             const e = list[j];
-            if (e.alive && inSwing(self, e, range + e.radius, RIFT_BLADE.arcDeg)) strike(e, base, enemies, fx);
+            if (e.alive && inSwing(self, e, range + e.radius, RIFT_BLADE.arcDeg)) landed = Math.max(landed, strike(e, base, enemies, fx));
           }
+          if (landed) self.onHitLanded?.(landed, false);
         }
         if (swingT <= 0) { combo = (combo + 1) % RIFT_BLADE.combo.length; sinceSwing = 0; }
       }
@@ -156,10 +159,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         skillT = SPIN;
         fx.slash(self.x, self.z, self.facing, K.radius, 360, CYAN, 0.35);
         self.onSound?.("swing");
+        let landed = 0;
         for (let j = list.length - 1; j >= 0; j--) {
           const e = list[j];
-          if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) strike(e, K.dmg, enemies, fx);
+          if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) landed = Math.max(landed, strike(e, K.dmg, enemies, fx));
         }
+        if (landed) self.onHitLanded?.(landed, true);
       }
 
       obj.position.set(self.x, 0, self.z);
@@ -222,7 +227,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   function strike(e, base, enemies, fx) {
     const r = hitDamage(base, self.stats, rng);
     enemies.damage(e, r.dmg, r.burn);
-    if (!r.arc) return;
+    if (!r.arc) return r.dmg;
     const list = enemies.list();
     for (let j = 0, n = 0; j < list.length && n < self.stats.arcTargets; j++) {
       const o = list[j];
@@ -231,6 +236,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       enemies.damage(o, ARC_DMG);
       n++;
     }
+    return r.dmg; // the damage dealt to the target itself
   }
   self.place(0, 0);
   return self;

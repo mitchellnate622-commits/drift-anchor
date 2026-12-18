@@ -30,6 +30,7 @@ export function migrate(raw) {
   if (typeof s.sens === "number" && Number.isFinite(s.sens)) o.sens = Math.min(3, Math.max(0.25, s.sens));
   if (typeof s.sound === "boolean") o.sound = s.sound;
   if (typeof s.perf === "boolean") o.perf = s.perf;
+  if (typeof s.shake === "boolean") o.shake = s.shake; // absent stays undefined: the app picks the default
   if (["third", "top", "first"].includes(s.view)) o.view = s.view;
   return out;
 }
