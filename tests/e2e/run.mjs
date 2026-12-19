@@ -537,14 +537,15 @@ const scenarios = {
     await page.evaluate(() => window.__releaseDb());
     await page.waitForFunction(() => window.__game.saveLoaded());
     await page.waitForFunction(() => !document.querySelector(".hub-btn.keeper").disabled);
+    await page.evaluate(() => window.__game.giveTokens(3)); // 7 + 3: enough for one 10-token boon
     await page.click(".hub-btn.keeper");
-    await page.click(".bn-card .buy[data-id=head_start]");
+    await page.click(".bn-card .buy[data-id=twin_step]");
     await page.waitForTimeout(300);
     await page.reload();
     await h.waitReady();
     await page.click("#overlay");
     await page.waitForFunction(() => window.__game.state() === "hub");
-    assert(/Next run: Head Start/.test(await page.textContent(".hub-next")) && (await page.evaluate(() => window.__game.save().tokens)) === 7 - 3, "the pick survives a reload");
+    assert(/Next run: Twin Step/.test(await page.textContent(".hub-next")) && (await page.evaluate(() => window.__game.save().tokens)) === 0, "the pick survives a reload");
   },
   // Seed 7's start room: from 0.75 m off a door's centre (inside the 2.4 m gap, outside the old 0.9 m circle),
   // pushing the stick outward walks through within 2 s. Then door swaps after warm-up link no shader programs.
@@ -1255,10 +1256,10 @@ const scenarios = {
     assert(es.find(([x]) => x === 6)?.[2] === 40, "the farthest knight was not hit");
     assert((await g(() => window.__game.hero())).skillCd > 5, "the skill is on cooldown");
 
-    // Head Start + Lucky Coin: 25 Motes, 5 offers, the first reroll of a visit free, then 5.
-    await g(() => window.__game.startRunWith(["head_start", "lucky_coin"]));
+    // Lucky Coin: 4 offers, the first reroll of a visit free, then 5 (25 Motes given to test it).
+    await g(() => { window.__game.startRunWith(["lucky_coin"]); window.__game.giveMotes(25); });
     let o = await g(() => ({ motes: window.__game.run.motes(), offers: window.__game.run.offers() }));
-    assert(o.motes === 25 && o.offers.length === 4 && o.offers.every(Boolean), `head start and lucky coin: ${JSON.stringify(o)}`);
+    assert(o.motes === 25 && o.offers.length === 4 && o.offers.every(Boolean), `lucky coin: ${JSON.stringify(o)}`);
     assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 25, "the first reroll is free");
     assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 20, "the second reroll costs 5");
     // A buy pays the price, grants one stack and refills only that slot.
@@ -1281,12 +1282,12 @@ const scenarios = {
     assert((await g(() => window.__game.save())).tokens === 15, "v1 save: 9 + 6 = 15 tokens");
     assert(/Rift Tokens 15/.test(await page.textContent(".hub-stats")), "the hub shows 15 tokens");
     await page.click(".hub-btn.keeper");
-    await page.click(".bn-card .buy[data-id=head_start]");
+    await page.click(".bn-card .buy[data-id=lucky_coin]");
     await page.click(".boons .back");
     await page.waitForFunction(() => !document.querySelector(".boons"));
     await enterRun(page);
     assert((await g(() => window.__game.stats().dashCharges)) === 1, "the hero has 1 dash");
-    assert((await g(() => window.__game.run.motes())) === 25, "head start: 25 Motes");
+    assert((await g(() => window.__game.run.offers())).length === 4 && (await g(() => window.__game.run.motes())) === 0, "lucky coin: 4 offers, no starting Motes");
     const rooms = await g(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
     const [dir, n] = Object.entries(rooms[0].doors).find(([, n]) => rooms[n].type === "combat");
     assert(await g((d) => window.__game.run.enterDoor(d), dir), "enter a combat room");
@@ -1295,7 +1296,7 @@ const scenarios = {
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
     const drops = { knight: 3, gargoyle: 2, archer: 2 };
-    const want = 25 + kinds.reduce((s, k) => s + drops[k], 0) + 4;
+    const want = kinds.reduce((s, k) => s + drops[k], 0) + 4;
     assert((await g(() => window.__game.run.motes())) === want, `Motes ${await g(() => window.__game.run.motes())} = ${want}`);
     // Buy through the real Shop button and card.
     await page.click(".shop-btn");
@@ -1320,9 +1321,9 @@ const scenarios = {
     await page.click("#overlay .card");
     await page.waitForFunction(() => window.__game.state() === "hub");
     await page.waitForTimeout(300);
-    assert((await g(() => window.__game.save())).tokens === 15 - 3 + earned, `hub tokens ${(await g(() => window.__game.save())).tokens} = ${15 - 3 + earned}`);
-    assert(new RegExp(`Rift Tokens ${15 - 3 + earned}\\b`).test(await page.textContent(".hub-stats")), "the hub shows the total");
-    console.log("economy-run", JSON.stringify({ rooms: t.rooms, tokens: 15 - 3 + earned }));
+    assert((await g(() => window.__game.save())).tokens === 15 - 10 + earned, `hub tokens ${(await g(() => window.__game.save())).tokens} = ${15 - 10 + earned}`);
+    assert(new RegExp(`Rift Tokens ${15 - 10 + earned}\\b`).test(await page.textContent(".hub-stats")), "the hub shows the total");
+    console.log("economy-run", JSON.stringify({ rooms: t.rooms, tokens: 15 - 10 + earned }));
   },
   // High on a phone (no saved quality): real shadows from the hero (drawn after the style pass, cast by its
   // world-scene proxy) and from a knight's bent limbs; then Low from the pause menu, at once and in the next room.
