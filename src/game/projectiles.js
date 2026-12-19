@@ -27,7 +27,7 @@ export function createProjectiles(scene, cap) {
     return Math.abs(p.x) > 9.3 || Math.abs(p.z) > 6.3;
   };
 
-  return {
+  const self = {
     get active() { return pool.active; },
     // Returns false when the cap refuses it.
     fire({ x, z, dx, dz, speed, dmg, from }) {
@@ -38,7 +38,9 @@ export function createProjectiles(scene, cap) {
       live.push(p);
       return true;
     },
+    // hero: one hero or an array (co-op); an enemy arrow hits the first living one it touches.
     update(dt, hero, enemies, room) {
+      const many = Array.isArray(hero);
       for (let i = live.length - 1; i >= 0; i--) {
         const p = live[i];
         p.t += dt;
@@ -46,7 +48,8 @@ export function createProjectiles(scene, cap) {
         p.z += p.dz * p.speed * dt;
         if (p.t > LIFE || inSolid(p, room)) { kill(i); continue; }
         if (p.from === "enemy") {
-          if (!hero.dead && Math.hypot(hero.x - p.x, hero.z - p.z) < HIT_R) { hero.hit(p.dmg); kill(i); }
+          if (many) { for (const h of hero) if (!h.dead && Math.hypot(h.x - p.x, h.z - p.z) < HIT_R) { h.hit(p.dmg); kill(i); break; } }
+          else if (!hero.dead && Math.hypot(hero.x - p.x, hero.z - p.z) < HIT_R) { hero.hit(p.dmg); kill(i); }
           continue;
         }
         const list = enemies.list();
@@ -55,6 +58,26 @@ export function createProjectiles(scene, cap) {
           if (e.alive && Math.hypot(e.x - p.x, e.z - p.z) < HIT_R + e.radius) { enemies.damage(e, p.dmg); kill(i); break; }
         }
       }
+      draw();
+    },
+    // Live projectiles as a flat [x, z, dx, dz, ...] array (host snapshots).
+    pack(out) { out.length = 0; for (const p of live) out.push(+p.x.toFixed(2), +p.z.toFixed(2), +p.dx.toFixed(2), +p.dz.toFixed(2)); return out; },
+    // A guest draws the host's projectiles from pack()'s array; they fly on between snapshots (step(dt)).
+    show(a) {
+      for (let i = live.length - 1; i >= 0; i--) kill(i);
+      for (let i = 0; i + 3 < a.length; i += 4) {
+        const p = pool.acquire();
+        if (!p) break;
+        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0 });
+        live.push(p);
+      }
+      draw();
+    },
+    step(dt, speed) { for (const p of live) { p.x += p.dx * speed * dt; p.z += p.dz * speed * dt; } draw(); },
+    clear() { for (let i = live.length - 1; i >= 0; i--) kill(i); },
+  };
+  return self;
+  function draw() {
       for (let i = 0; i < live.length; i++) {
         const p = live[i];
         q.setFromAxisAngle(up, Math.atan2(p.dx, p.dz));
@@ -62,7 +85,5 @@ export function createProjectiles(scene, cap) {
       }
       mesh.count = live.length;
       mesh.instanceMatrix.needsUpdate = true;
-    },
-    clear() { for (let i = live.length - 1; i >= 0; i--) kill(i); },
-  };
+  }
 }

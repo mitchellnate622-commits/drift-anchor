@@ -82,6 +82,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       animate(0); // back to the idle pose, blade in hand
     },
     heal(n) { if (!self.dead) self.hp = Math.min(self.stats.maxHp, self.hp + n); },
+    // Co-op: back up from downed with hp and a moment of i-frames.
+    revive(hp) { self.dead = false; self.hp = hp; anim.deathP = -1; iT = 1; },
     onKill() { self.heal(self.stats.healOnKill); },
     // Enemies call this. I-frames (dash) and god mode ignore it.
     hit(dmg) {

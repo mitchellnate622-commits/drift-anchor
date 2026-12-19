@@ -136,6 +136,89 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // Co-op over BroadcastChannel: a host page and a guest page in one browser. Lobby through the real UI, then a
+  // shared run: health scaling, the guest's own movement, downed and revive, a door, and the host leaving.
+  async coop(page, h) {
+    const g = await page.context().newPage(), gErrs = [];
+    g.on("pageerror", (e) => gErrs.push("guest pageerror: " + e));
+    g.on("console", (m) => m.type() === "error" && gErrs.push("guest console: " + m.text()));
+    await g.goto(page.url());
+    for (const p of [page, g]) {
+      await p.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 });
+      await p.click("#overlay");
+      await p.waitForFunction(() => window.__game.state() === "hub");
+    }
+    await page.click(".hub-btn.coop");
+    await page.click("#overlay button:has-text(\"Create a game\")");
+    await page.waitForFunction(() => window.__game.coop.net()?.code);
+    const code = await page.evaluate(() => window.__game.coop.net().code);
+    await g.click(".hub-btn.coop");
+    await g.fill(".code-in", "zz9q"); // no such game
+    await g.click("#overlay button:has-text(\"Join\")");
+    await g.waitForFunction(() => window.__game.coop.status() === "No game with that code.", null, { timeout: 5000 });
+    await g.fill(".code-in", code.toLowerCase()); // typed in lower case
+    await g.click("#overlay button:has-text(\"Join\")");
+    await page.waitForFunction(() => window.__game.coop.net().players === 2);
+    await g.waitForFunction(() => window.__game.coop.net()?.players === 2);
+    await h.shot("coop-lobby");
+    for (const p of [page, g]) await p.click("#overlay button:has-text(\"Done\")");
+    await g.click(".hub-btn.enter");
+    assert(await g.evaluate(() => window.__game.state()) === "hub", "only the host can enter the rift");
+
+    await page.click(".hub-btn.enter");
+    await page.waitForFunction(() => window.__game.state() === "run");
+    await g.waitForFunction(() => window.__game.coop.mirror()?.room >= 0, null, { timeout: 10000 });
+    const gid = await g.evaluate(() => window.__game.coop.net().you);
+    // +50% health with two players.
+    const base = await page.evaluate(async () => (await import("/src/core/combat.js")).ENEMIES.knight.hp);
+    await page.evaluate(() => window.__game.spawn("knight", 2));
+    const hps = await page.evaluate(() => window.__game.enemies().map((e) => e.hp));
+    assert(hps.length === 2 && hps.every((x) => x === Math.round(base * 1.5)), `knight hp ${hps} is 1.5 x ${base}`);
+    await g.waitForFunction(() => window.__game.enemies().length === 2, null, { timeout: 5000 });
+    await page.evaluate(() => window.__game.killAll());
+    await g.waitForFunction(() => window.__game.enemies().length === 0, null, { timeout: 5000 });
+
+    // The guest's stick moves its hero at once, and the host's copy follows.
+    const p0 = await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id), gid);
+    await g.evaluate(() => { const q = window.__game; q.simulateTouch("start", 1, 150, 300); q.simulateTouch("move", 1, 150, 240); });
+    await g.waitForTimeout(900);
+    await g.evaluate(() => window.__game.simulateTouch("end", 1));
+    await g.waitForTimeout(500);
+    const p1 = await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id), gid);
+    const mine = await g.evaluate(() => window.__game.hero());
+    console.log("guest moved", JSON.stringify({ p0, p1, mine }));
+    assert(Math.hypot(p1.x - p0.x, p1.z - p0.z) > 1, "the host saw the guest move");
+    assert(Math.hypot(p1.x - mine.x, p1.z - mine.z) < 0.8, "guest and host agree where the guest is");
+    await h.shot("coop-host");
+    await g.screenshot({ path: "test-results/coop-guest.png" });
+    const calls = (await h.info()).calls;
+    assert(calls <= 150, `host calls ${calls} <= 150`);
+
+    // Downed: a teammate standing close for 2 s revives them.
+    await page.evaluate((id) => window.__game.coop.hurt(id, 9999), gid);
+    await g.waitForFunction(() => window.__game.coop.mirror().dead, null, { timeout: 5000 });
+    await g.screenshot({ path: "test-results/coop-downed.png" });
+    await page.evaluate(([x, z]) => window.__game.placeHero(x + 0.9, z), [p1.x, p1.z]);
+    await page.waitForFunction((id) => !window.__game.coop.players().find((p) => p.id === id).dead, gid, { timeout: 10000 });
+    await g.waitForFunction(() => !window.__game.coop.mirror().dead, null, { timeout: 5000 });
+
+    // Through a door: the whole team moves, and the guest's room follows.
+    const dir = await page.evaluate(() => { const q = window.__game; return Object.keys(q.run.rooms()[q.run.roomId()].doors)[0]; });
+    assert(await page.evaluate((d) => window.__game.run.enterDoor(d), dir), "the start room's door opens");
+    const roomId = await page.evaluate(() => window.__game.run.roomId());
+    await g.waitForFunction((r) => window.__game.coop.mirror().room === r, roomId, { timeout: 5000 });
+    await page.waitForTimeout(600);
+    const [nh, ng] = [await page.evaluate(() => window.__game.enemies().length), await g.evaluate(() => window.__game.enemies().length)];
+    console.log("next room", JSON.stringify({ roomId, host: nh, guest: ng }));
+    assert(nh === ng, `guest shows the host's ${nh} enemies (${ng})`);
+
+    // The host leaves: the guest is told and returns to the hub with the run banked as a loss.
+    const runs0 = await g.evaluate(() => window.__game.save().runs);
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await g.waitForFunction(() => window.__game.state() === "hub", null, { timeout: 5000 });
+    assert(await g.evaluate(() => window.__game.save().runs) === runs0 + 1, "the guest's run was banked");
+    assert(!gErrs.length, gErrs.join("\n"));
+  },
   // Shift lock: the hero faces where the camera looks. Target: the camera locks on to an enemy and the hero
   // faces and swings at it; auto picks and re-picks the nearest, manual steps through them with Tab/Target.
   aim: async (page, h) => {
@@ -1232,8 +1315,8 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy"].includes(name);
-  await page.goto(`http://localhost:8080/?test=1${["full", "slowsave", "boons", "economy-run"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop"].includes(name);
+  await page.goto(`http://localhost:8080/?test=1${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }
