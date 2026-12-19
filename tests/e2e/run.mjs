@@ -455,7 +455,7 @@ const scenarios = {
       if (view === "third") {
         // The hero stands by the south wall: the camera pulls in instead of going through it.
         const [x, y, z] = await page.evaluate(() => window.__game.camPos());
-        assert(Math.abs(x) <= 8.75 && Math.abs(z) <= 5.75 && y <= 4.35, `third: camera stays inside the room ${[x, y, z].map((v) => v.toFixed(2))}`);
+        assert(Math.abs(x) <= 8.75 && Math.abs(z) <= 5.75 && y <= 5.75, `third: camera stays inside the room ${[x, y, z].map((v) => v.toFixed(2))}`);
       }
       await h.shot(`view-${view}`);
     }
