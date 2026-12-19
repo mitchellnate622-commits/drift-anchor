@@ -14,8 +14,8 @@ export const MEDIEVAL = {
     fire: "#ff9a3c",
     banners: ["#8e2f3a", "#2f4a86", "#5d2f7e"],
   },
-  ambient: { sky: "#d8c8d8", ground: "#4a3a52", intensity: 2.1 }, // cool shade under a warm sun
-  sun: { color: "#ffcf8a", dir: [0.45, 1, 0.35], intensity: 1.4 },
+  ambient: { sky: "#d8c8d8", ground: "#4a3a52", intensity: 1.2 }, // cool shade under a warm sun
+  sun: { color: "#ffcf8a", dir: [0.45, 1, 0.35], intensity: 2.6 },
   enemies: ["knight", "gargoyle", "archer"],
   boss: "hollow_regent",
   intro: [

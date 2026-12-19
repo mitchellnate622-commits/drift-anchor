@@ -193,6 +193,32 @@ export function makeHero() {
   return hero;
 }
 
+// The hero's shadow in the world: the hero draws in its own scene after the style pass, but the sun's shadow map is
+// drawn from the world scene. So the body meshes again (shared geometry) in a world-scene group, on layer 1 only:
+// the sun's shadow camera sees layer 1, the view camera doesn't, so they never draw in colour or into the world
+// depth. sync() copies the real meshes' world matrices (call it each frame before the world render).
+// The shadow stays in first person (the body is hidden there, but its matrices are still posed).
+export function heroShadowProxy(hero) {
+  const group = new THREE.Group(), pairs = [];
+  const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); // only its side and visible are read (shadow pass)
+  hero.userData.body.traverse((m) => {
+    if (!m.isMesh) return;
+    const p = new THREE.Mesh(m.geometry, mat);
+    p.castShadow = true;
+    p.layers.set(1);
+    p.matrixAutoUpdate = p.matrixWorldAutoUpdate = false;
+    group.add(p);
+    pairs.push([p, m]);
+  });
+  return {
+    group,
+    sync() {
+      hero.updateMatrixWorld();
+      for (const [p, m] of pairs) p.matrixWorld.copy(m.matrixWorld);
+    },
+  };
+}
+
 // Lowest point of a boot (toe or heel), in hero space: the hero only turns about y, so world y is local y.
 function bootLow(shin) {
   const e = shin.matrixWorld.elements, y = e[5] * -0.48 + e[13];
