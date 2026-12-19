@@ -136,6 +136,52 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // Jump (Space), over a low block that stops a walk, the jump attack's landing slam, and a rebound jump key.
+  async jump(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a), hero = () => g(() => window.__game.hero());
+    const reset = () => g(() => { const G = window.__game; G.placeHero(0, 0, Math.PI); G.camera.yaw = 0; });
+    await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.addBlock(0, -1.6, 3, 1, 0.6); });
+    await reset();
+    await page.waitForTimeout(300);
+    const air = () => page.waitForFunction(() => window.__game.hero().y > 0.6, null, { timeout: 5000 });
+    const landed = () => page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+    await page.keyboard.press("Space");
+    await air();
+    await landed(); // up past 0.6 m and back down
+    await page.keyboard.down("w"); await page.waitForTimeout(900); await page.keyboard.up("w");
+    const walked = await hero();
+    assert(walked.z > -1.3, `walking, the block stops the hero (z ${walked.z})`);
+    await reset();
+    await page.waitForTimeout(100);
+    await page.keyboard.down("w"); await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero().z < -2.3, null, { timeout: 5000 }).catch(() => {});
+    await page.keyboard.up("w");
+    await landed();
+    const over = await hero();
+    console.log("over", JSON.stringify({ walked, over }));
+    assert(over.z < -2.3 && over.y === 0, `jumping, the hero clears it (z ${over.z})`);
+
+    await reset();
+    await g(() => window.__game.spawnAt("knight", 0, 1.4));
+    const hp0 = (await g(() => window.__game.enemies()))[0].hp;
+    await page.mouse.move(448, 120);
+    await page.keyboard.press("Space");
+    await air();
+    await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
+    await landed();
+    await h.shot("jump-attack");
+    await page.waitForTimeout(300);
+    const hp1 = (await g(() => window.__game.enemies()))[0]?.hp ?? 0;
+    console.log("slam", JSON.stringify({ hp0, hp1 }));
+    assert(hp0 - hp1 >= 20, `the landing slam hits (${hp0} -> ${hp1})`);
+
+    await g(async () => { const { DEFAULT_KEYS } = await import("/src/core/keys.js"); window.__game.setSetting("keys", { ...DEFAULT_KEYS, jump: "e", shop: " " }); });
+    await reset();
+    await page.waitForTimeout(100);
+    await page.keyboard.press("e");
+    await air(); // the rebound key jumps
+  },
   // Co-op over BroadcastChannel: a host page and a guest page in one browser. Lobby through the real UI, then a
   // shared run: health scaling, the guest's own movement, downed and revive, a door, and the host leaving.
   async coop(page, h) {
@@ -224,7 +270,8 @@ const scenarios = {
   aim: async (page, h) => {
     const g = (f, ...a) => page.evaluate(f, ...a);
     const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-    const swing = async () => { await page.keyboard.down("j"); await page.waitForTimeout(250); await page.keyboard.up("j"); await page.waitForTimeout(400); };
+    await page.mouse.move(448, 120); // M1 attacks: press over the canvas, clear of the on-screen buttons
+    const swing = async () => { await page.mouse.down(); await page.waitForTimeout(250); await page.mouse.up(); await page.waitForTimeout(400); };
     // No lock, no shift lock: the camera looks at -z, the hero faces +z; the swing does not turn to the camera.
     await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.placeHero(0, 0, 0); G.camera.yaw = 0; G.spawnAt("knight", 3, -3); });
     await page.waitForTimeout(300);
@@ -243,7 +290,7 @@ const scenarios = {
     await page.keyboard.press("Shift");
     // Auto lock-on: Tab locks the nearest, the camera swings round to it, the hero faces it.
     await g(() => { window.__game.camera.yaw = 0; window.__game.spawnAt("knight", 0, 6); });
-    await page.keyboard.press("Tab");
+    await page.keyboard.press("Control");
     await page.waitForTimeout(900);
     a = await g(() => window.__game.aim());
     assert(a.target && Math.abs(a.target[0] - 3) < 1 && a.marker, "auto locks the nearest: " + JSON.stringify(a));
@@ -264,24 +311,24 @@ const scenarios = {
     await page.waitForTimeout(500);
     a = await g(() => window.__game.aim());
     assert(a.target && Math.abs(a.target[0] + 4) < 1, "auto lock-on grabs the next enemy that shows up: " + JSON.stringify(a));
-    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    await page.keyboard.press("Control"); await page.waitForTimeout(100);
     a = await g(() => window.__game.aim());
     assert(!a.lockOn && !a.target, "Tab turns auto lock-on off: " + JSON.stringify(a));
     await g(() => window.__game.killAll());
     // Manual: Tab steps nearest-first, swings go to the lock, past the last it lets go; a dead lock lets go.
     await g(() => { const G = window.__game; G.setSetting("targeting", "manual"); G.spawnAt("knight", 0, 3); G.spawnAt("knight", 4, 0); });
     await page.waitForTimeout(300);
-    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
-    await page.keyboard.press("Tab"); await page.waitForTimeout(900);
+    await page.keyboard.press("Control"); await page.waitForTimeout(100);
+    await page.keyboard.press("Control"); await page.waitForTimeout(900);
     a = await g(() => window.__game.aim());
     assert(a.target && Math.abs(a.target[0] - 4) < 1 && a.camOff < 0.15, "second Tab locks the second-nearest and turns the camera: " + JSON.stringify(a));
     await swing();
     f = await g(() => window.__game.hero().facing);
     assert(off(f, Math.PI / 2) < 0.3, "manual swing faces the lock: " + f);
-    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    await page.keyboard.press("Control"); await page.waitForTimeout(100);
     a = await g(() => window.__game.aim());
     assert(!a.target, "Tab past the last lets go");
-    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    await page.keyboard.press("Control"); await page.waitForTimeout(100);
     await g(() => window.__game.killNear(0, 3));
     await page.waitForTimeout(300);
     a = await g(() => window.__game.aim());
@@ -302,7 +349,7 @@ const scenarios = {
       const next = await g(() => { const rs = window.__game.run.rooms(), d = Object.entries(rs[0].doors).find(([, id]) => rs.find((r) => r.id === id).type === "combat"); return d ? d[0] : null; });
       if (next) {
         await g(() => window.__game.godMode(true));
-        await page.keyboard.press("Tab");
+        await page.keyboard.press("Control");
         await g((d) => window.__game.run.enterDoor(d), next);
         await page.waitForTimeout(1200);
         const r = await g(() => window.__game.aim());
@@ -1109,14 +1156,14 @@ const scenarios = {
     // Thunder Rite: with no enemy the skill only starts its cooldown; then it hits the 3 nearest of 4 for 30.
     await g(() => { const G = window.__game; G.startRunWith(["thunder_rite"]); G.godMode(true); G.clearAll(); G.placeHero(0, 0); });
     assert(await g(() => window.__game.skillKind()) === "thunder", "the skill is Thunder Strike");
-    await page.keyboard.press("l");
+    await page.mouse.click(448, 120, { button: "right" }); // M2: the skill
     await page.waitForTimeout(300);
     const cd = (await g(() => window.__game.hero())).skillCd;
     assert(cd > 5 && cd <= 6, `Thunder Strike with no enemy starts the 6 s cooldown (${cd})`);
     await g(() => { const G = window.__game; G.startRunWith(["thunder_rite"]); G.godMode(true); G.clearAll(); G.placeHero(0, 0);
       G.spawnAt("knight", 2, 0); G.spawnAt("knight", 0, 3); G.spawnAt("knight", -4, 0); G.spawnAt("knight", 6, 4); });
     await page.waitForTimeout(200);
-    await page.keyboard.press("l");
+    await page.mouse.click(448, 120, { button: "right" }); // M2: the skill
     await page.waitForTimeout(300);
     const es = await g(() => window.__game.enemies().map((e) => [Math.round(e.x), Math.round(e.z), e.hp]));
     console.log("thunder", JSON.stringify(es));
@@ -1315,7 +1362,7 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop"].includes(name);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump"].includes(name);
   await page.goto(`http://localhost:8080/?test=1${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));

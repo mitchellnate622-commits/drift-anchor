@@ -1,3 +1,4 @@
+import { BINDABLE, keyLabel } from "./core/keys.js";
 import { PERKS } from "./core/loot.js";
 import { BOONS, MAX_BOONS } from "./core/meta.js";
 
@@ -305,7 +306,8 @@ export function showTitle() {
 // Pause / settings menu in #menu, above any dialog. settings is read for the initial state;
 // onChange(key, value) applies a change. Resolves "resume" or "abandon".
 export const menuOpen = () => !menuEl.hidden;
-export function showMenu(settings, { inRun, onChange }) {
+// keys (PC only, else null): { get() -> bindings, capture(action, done), reset() } for the key rebinding rows.
+export function showMenu(settings, { inRun, onChange, keys = null }) {
   return new Promise((resolve) => {
     const box = el("div", "dialog menu");
     const close = (v) => { menuEl.hidden = true; menuEl.replaceChildren(); resolve(v); };
@@ -356,7 +358,23 @@ export function showMenu(settings, { inRun, onChange }) {
     if (inRun) actions.append(button("card abandon", "Abandon run", () => close("abandon")));
     box.append(el("h2", "", inRun ? "Paused" : "Settings"), row("Quality", seg), row("Camera sensitivity", sensBox),
       row("Shift lock", toggle("shiftLock")), row("Targeting", aimSeg),
-      row("Sound", toggle("sound")), row("Screen shake", toggle("shake")), row("Speed readout", toggle("perf")), actions);
+      row("Sound", toggle("sound")), row("Screen shake", toggle("shake")), row("Speed readout", toggle("perf")));
+    if (keys) {
+      const btns = [];
+      const show = () => { const k = keys.get(); for (const [b, a] of btns) set(b, keyLabel(k[a])); };
+      for (const [a, label] of BINDABLE) {
+        const b = button("toggle keybind", "", () => {
+          set(b, "Press a key\u2026");
+          keys.capture(a, show);
+        });
+        b.dataset.action = a;
+        btns.push([b, a]);
+        box.append(row(label, b));
+      }
+      box.append(row("Keys", button("toggle keybind", "Reset", () => { keys.reset(); show(); })));
+      show();
+    }
+    box.append(actions);
     menuEl.replaceChildren(box);
     menuEl.hidden = false;
   });

@@ -19,9 +19,11 @@ function pushOut(o, r, x0, x1, z0, z1) {
   else o.z = z1 + r;
 }
 
-// solids: [{x0, x1, z0, z1, wall}], doors: [{dir, x, z, isOpen}]. wallsOnly lets fliers pass over props.
+// solids: [{x0, x1, z0, z1, wall, h}], doors: [{dir, x, z, isOpen}]. wallsOnly lets fliers pass over props.
+// h: the top of a low block (none: too tall to clear); a body whose feet (o.y) are above it passes over.
 export function collide(o, r, solids, doors, wallsOnly = false) {
-  for (const s of solids) if (!wallsOnly || s.wall) pushOut(o, r, s.x0, s.x1, s.z0, s.z1);
+  const y = o.y ?? 0;
+  for (const s of solids) if ((!wallsOnly || s.wall) && !(s.h !== undefined && y >= s.h - 0.05)) pushOut(o, r, s.x0, s.x1, s.z0, s.z1);
   for (const d of doors) {
     if (d.isOpen) continue;
     const hx = d.dir === "n" || d.dir === "s" ? DOOR_HALF : DOOR_DEPTH, hz = hx === DOOR_HALF ? DOOR_DEPTH : DOOR_HALF;
@@ -40,4 +42,12 @@ export function moveCollide(o, dx, dz, r, solids, doors, wallsOnly = false) {
     o.z += dz / n;
     collide(o, r, solids, doors, wallsOnly);
   }
+}
+
+// The floor height under (x, z) for feet at y: the top of the highest low block under the point that the feet are
+// at or above (so a jump lands on it), else 0.
+export function groundAt(x, z, y, solids) {
+  let g = 0;
+  for (const s of solids) if (s.h !== undefined && s.h > g && s.h <= y + 0.05 && x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) g = s.h;
+  return g;
 }

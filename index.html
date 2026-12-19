@@ -76,6 +76,7 @@ button{-webkit-tap-highlight-color:transparent}
 .bn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .bn-card{max-width:none;min-height:104px;padding:8px}
 .bn-card.picked{border-color:#5ff4ff;box-shadow:0 0 10px rgba(95,244,255,.3)}
+@media (hover: hover) and (pointer: fine) { .btn { display: none } } /* mouse and keyboard: no on-screen buttons */
 .hub-btn.coop{left:calc(env(safe-area-inset-left) + 190px);border:2px solid #9fe8ff;background:rgba(14,40,56,.8)}
 .dialog.lobby .code{font-size:40px;font-weight:700;letter-spacing:8px;color:#9fe8ff;margin:4px 0}
 .dialog.lobby .status{color:#ffb4a8}

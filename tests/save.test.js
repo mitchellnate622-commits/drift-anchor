@@ -1,3 +1,4 @@
+import { DEFAULT_KEYS } from "../src/core/keys.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultSave, migrate, createStore, SAVE_VERSION } from "../src/core/save.js";
@@ -32,7 +33,7 @@ test("migrate repairs garbage", () => {
   assert.equal(migrate({ version: 2, tokens: 2.7 }).tokens, 2);
   assert.deepEqual(migrate({ version: 2, boons: ["iron_coat", "bogus", "iron_coat", "head_start", "twin_step"] }).boons, ["iron_coat", "head_start"]);
   const st = migrate({ settings: { quality: "ultra", sens: 99, sound: "y", perf: 1, view: "side" } }).settings;
-  assert.deepEqual(st, { quality: null, sens: 3, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto" });
+  assert.deepEqual(st, { quality: null, sens: 3, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: DEFAULT_KEYS });
 });
 
 test("migrate converts v1 once", () => {
@@ -49,7 +50,7 @@ test("migrate converts v1 once", () => {
 
 test("migrate keeps good data", () => {
   const good = { version: 2, rev: 9, tokens: 12, boons: ["lucky_coin"], runs: 4, wins: 1,
-    settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top", shiftLock: true, targeting: "manual" } };
+    settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top", shiftLock: true, targeting: "manual", keys: { ...DEFAULT_KEYS, dash: "e", camera: "q" } } };
   assert.deepEqual(migrate(good), good);
 });
 

@@ -1,4 +1,7 @@
 export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 2 };
+// Jump: up at v m/s under gravity g (about 1.2 m high, 0.7 s in the air). Attack in the air: dive at plungeV and
+// slam on landing, hitting everything within radius (fliers too).
+export const JUMP = { v: 7.5, g: 24, plungeV: -16, slam: { dmg: 24, radius: 2.4 } };
 export const RIFT_BLADE = { combo: [10, 10, 18], swing: 0.45, comboWindow: 0.65, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
 export const ENEMIES = {
   knight: { hp: 40, dmg: 12, speed: 2.6, range: 1.6, windup: 0.5 },

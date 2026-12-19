@@ -88,6 +88,12 @@ export function heroPose(s, out) {
     if (action === "skill") out.hips.y = hipsY; // full turns: 2*pi is the same facing as 0
   }
 
+  const air = s.air ?? 0; // airborne 0..1: knees tucked, arms out for balance
+  if (air > 0) {
+    out.lThigh.x += 0.9 * air; out.rThigh.x += 0.3 * air; out.lShin.x -= 1.2 * air; out.rShin.x -= 0.9 * air;
+    out.lArm.z += 0.4 * air; out.coat.x += 0.3 * air; out.scarf.x += 0.5 * air;
+  }
+
   if (hurtT < 0.25) { const f = 1 - hurtT / 0.25; out.spine.x -= 0.5 * f; out.head.x -= 0.3 * f; out.lean -= 0.2 * f; }
 
   if (deathP >= 0) {

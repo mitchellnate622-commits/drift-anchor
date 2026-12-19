@@ -1,3 +1,4 @@
+import { cleanKeys, DEFAULT_KEYS } from "./keys.js";
 import { BOONS, MAX_BOONS } from "./meta.js";
 
 const V1_UNLOCK_COST = { vitality: 30, second_dash: 60, deep_pool: 45 };
@@ -7,7 +8,7 @@ const KEY = "drift-anchor-save";
 
 export const defaultSave = () => ({
   version: SAVE_VERSION, rev: 0, tokens: 0, boons: [], runs: 0, wins: 0, // rev: bumped by every save, orders saves
-  settings: { quality: null, sens: 1, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto" },
+  settings: { quality: null, sens: 1, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: { ...DEFAULT_KEYS } },
 });
 
 const nonNegInt = (v) => {
@@ -40,6 +41,7 @@ export function migrate(raw) {
   if (["third", "top", "first"].includes(s.view)) o.view = s.view;
   if (typeof s.shiftLock === "boolean") o.shiftLock = s.shiftLock;
   if (["auto", "manual"].includes(s.targeting)) o.targeting = s.targeting;
+  o.keys = cleanKeys(s.keys);
   return out;
 }
 

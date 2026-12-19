@@ -1,11 +1,16 @@
-// Thin DOM wrapper: touch -> router, plus keyboard/mouse for desktop.
+import { DEFAULT_KEYS } from "./core/keys.js";
+
+// Thin DOM wrapper: touch -> router, plus keyboard/mouse for desktop with rebindable keys (core/keys.js).
+// WASD moves. Attack is held; every other action is a press. Right-drag (or the mouse under shift lock) turns the
+// camera, so an action on M2 fires on a click without a drag.
 export function createInput(canvas, router) {
   const keys = new Set();
   const kbPressed = new Set(), mouseLook = { x: 0, y: 0 };
-  let wheel = 0, dragging = false, usedTouch = false, mouseAttack = false;
-  // Shift toggles shift lock, Tab cycles the manual target; both are presses only, never held.
-  const KEYMAP = { j: "attack", k: "dash", l: "skill", c: "camera", shift: "lock", tab: "target", b: "shop" };
-  const PRESS_ONLY = new Set(["camera", "lock", "target", "shop"]);
+  let wheel = 0, dragging = false, dragPx = 0, usedTouch = false, held = null;
+  let KEYMAP = {}; // key or "mouseN" -> action
+  const bind = (k) => { KEYMAP = Object.fromEntries(Object.entries(k).map(([a, code]) => [code, a])); };
+  bind(DEFAULT_KEYS);
+  let capture = null; // a rebind waiting for its key
   const rect = () => canvas.getBoundingClientRect();
 
   const touchEvt = (fn) => (e) => {
@@ -20,30 +25,50 @@ export function createInput(canvas, router) {
   const endEvt = touchEvt((id) => router.end(id));
   canvas.addEventListener("touchend", endEvt, opts);
   canvas.addEventListener("touchcancel", (e) => { e.preventDefault(); router.cancelAll(); }, opts);
-  window.addEventListener("blur", () => { router.cancelAll(); keys.clear(); dragging = mouseAttack = false; });
+  window.addEventListener("blur", () => { router.cancelAll(); keys.clear(); dragging = false; held = null; });
 
+  const press = (code) => {
+    const id = KEYMAP[code];
+    if (!id) return;
+    kbPressed.add(id);
+    if (id === "attack") held = code;
+  };
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
-    if (k === "tab") e.preventDefault();
-    if (!e.repeat && KEYMAP[k]) kbPressed.add(KEYMAP[k]);
+    if (capture) { e.preventDefault(); const f = capture; capture = null; return void f(k); }
+    if (KEYMAP[k] || k === "tab") e.preventDefault(); // F1 help, Ctrl shortcuts, Space scrolling
+    if (!e.repeat && !e.target.closest?.("input")) press(k);
     keys.add(k);
   });
-  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+  window.addEventListener("keyup", (e) => { const k = e.key.toLowerCase(); keys.delete(k); if (held === k) held = null; });
 
   // Mouse: left button (M1) attacks; right-drag turns the camera, or plain movement while shift lock holds the pointer.
   const locked = () => document.pointerLockElement === canvas;
+  window.addEventListener("mousedown", (e) => {
+    if (capture && !e.target.closest?.(".keybind")) { e.preventDefault(); const f = capture; capture = null; return void f("mouse" + e.button); }
+  }, true);
   canvas.addEventListener("mousedown", (e) => {
     if (usedTouch) return;
-    if (e.button === 0) { mouseAttack = true; kbPressed.add("attack"); }
-    if (e.button === 2) dragging = true;
+    if (e.button === 2) { dragging = true; dragPx = 0; } // its action waits for the click (mouseup without a drag)
+    else press("mouse" + e.button);
   });
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-  window.addEventListener("mouseup", (e) => { if (e.button === 0) mouseAttack = false; if (e.button === 2) dragging = false; });
-  window.addEventListener("mousemove", (e) => { if (dragging || locked()) { mouseLook.x += e.movementX; mouseLook.y += e.movementY; } });
+  window.addEventListener("mouseup", (e) => {
+    if (held === "mouse" + e.button) held = null;
+    if (e.button === 2 && dragging) { dragging = false; if (dragPx < 6 || locked()) press("mouse2"); }
+  });
+  window.addEventListener("mousemove", (e) => {
+    if (dragging) dragPx += Math.abs(e.movementX) + Math.abs(e.movementY);
+    if (dragging || locked()) { mouseLook.x += e.movementX; mouseLook.y += e.movementY; }
+  });
   canvas.addEventListener("wheel", (e) => { e.preventDefault(); wheel += e.deltaY * -0.5; }, opts);
 
   return {
     setButtons: (b) => router.setButtons(b),
+    setKeys: bind,
+    // The next key or mouse button goes to fn (code as in core/keys.js) instead of the game: a rebind.
+    captureKey(fn) { capture = fn; },
+    cancelCapture() { capture = null; },
     // Desktop shift lock holds the pointer so the mouse turns the camera; the frame may refuse (then right-drag still works).
     setPointerLock(on) {
       if (usedTouch) return;
@@ -61,8 +86,7 @@ export function createInput(canvas, router) {
         if (len > 1) { x /= len; y /= len; }
         s.move.x = x; s.move.y = y;
       }
-      for (const [k, id] of Object.entries(KEYMAP)) if (!PRESS_ONLY.has(id) && keys.has(k)) s.held.add(id);
-      if (mouseAttack) s.held.add("attack");
+      if (held) s.held.add("attack");
       for (const id of kbPressed) { s.pressed.add(id); if (id === "attack") s.held.add(id); }
       s.lookDelta.x += mouseLook.x; s.lookDelta.y += mouseLook.y;
       s.pinch += wheel;

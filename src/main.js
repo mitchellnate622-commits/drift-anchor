@@ -15,6 +15,7 @@ import { RIFT_BLADE, ENEMIES, BOSS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS } from "./core/coop.js";
 import { createLink } from "./net/link.js";
+import { DEFAULT_KEYS, rebind } from "./core/keys.js";
 import { createTouchRouter } from "./core/touchRouter.js";
 import { createInput } from "./input.js";
 import { createHero } from "./game/hero.js";
@@ -148,7 +149,7 @@ function moveFx() {
 const netKind = test && params.get("net") === "bc" ? "bc" : "peer"; // bc: two pages in one browser (e2e)
 const TINTS = ["#ffffff", "#ffd27a", "#ff9ab0", "#a8ff9a"]; // by join order; the host keeps the Wanderer's colours
 const KINDS = [...Object.keys(ENEMIES), BOSS.id], KIDX = Object.fromEntries(KINDS.map((k, i) => [k, i]));
-const KEYS = new Set(["attack", "dash", "skill"]);
+const KEYS = new Set(["attack", "dash", "skill", "jump"]);
 const IDLE = { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() };
 let net = null, mirror = null, lobby = null, lobbyStatus = "", snapT = 0, nid = 0;
 const events = [];
@@ -170,7 +171,7 @@ function addRemote(id, i) {
   shadow.layers.set(1); // only the sun's shadow camera sees it, as with the hero's proxy
   heroScene.add(mesh);
   world.add(shadow);
-  remotes.set(id, { mesh, shadow, x: 0, z: 0, f: 0, tx: 0, tz: 0, tf: 0, dead: false, revP: 0 });
+  remotes.set(id, { mesh, shadow, x: 0, y: 0, z: 0, f: 0, tx: 0, ty: 0, tz: 0, tf: 0, dead: false, revP: 0 });
 }
 function dropRemote(id) {
   const m = remotes.get(id);
@@ -203,12 +204,12 @@ function updateRemotes(dt) {
     if (!mirror) {
       const p = run.player(id);
       if (!p) continue;
-      m.tx = m.x = p.hero.x; m.tz = m.z = p.hero.z; m.tf = m.f = p.hero.facing; m.dead = p.hero.dead; m.revP = run.reviveProgress(p);
+      m.tx = m.x = p.hero.x; m.tz = m.z = p.hero.z; m.ty = m.y = p.hero.y; m.tf = m.f = p.hero.facing; m.dead = p.hero.dead; m.revP = run.reviveProgress(p);
     } else {
-      m.x += (m.tx - m.x) * k; m.z += (m.tz - m.z) * k;
+      m.x += (m.tx - m.x) * k; m.z += (m.tz - m.z) * k; m.y += (m.ty - m.y) * k;
       m.f += Math.atan2(Math.sin(m.tf - m.f), Math.cos(m.tf - m.f)) * k;
     }
-    for (const o of [m.mesh, m.shadow]) { o.position.set(m.x, m.dead ? 0.2 : 0, m.z); o.rotation.set(m.dead ? -Math.PI / 2 : 0, m.f, 0, "YXZ"); }
+    for (const o of [m.mesh, m.shadow]) { o.position.set(m.x, m.y + (m.dead ? 0.2 : 0), m.z); o.rotation.set(m.dead ? -Math.PI / 2 : 0, m.f, 0, "YXZ"); }
     m.shadow.visible = r.dynamicShadows;
     showRing(id, m.x, m.z, m.dead, m.revP);
   }
@@ -304,7 +305,7 @@ function sendSnapshots(dt) {
   snapT = 1 / 15;
   const shared = {
     t: "s", r: run.roomId, cl: run.roomsCleared, dr: run.room().doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
-    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p))]),
+    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y)]),
     e: enemies.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0]),
     pr: projectiles.pack([]), ev: events.splice(0),
   };
@@ -380,8 +381,8 @@ function applySnapshot(s) {
   if (!M || state !== "run") return;
   if (s.r !== M.roomId) mirrorEnter(s.r, s);
   for (const d of M.room.doors) { const open = s.dr.includes(d.dir); if (open !== d.isOpen) (open ? d.open() : d.close()); }
-  for (const [id, x, z, f, hp, dead, revP] of s.h) {
-    if (id !== net.you) { const m = remotes.get(id); if (m) Object.assign(m, { tx: x, tz: z, tf: f, dead: !!dead, revP }); continue; }
+  for (const [id, x, z, f, hp, dead, revP, y] of s.h) {
+    if (id !== net.you) { const m = remotes.get(id); if (m) Object.assign(m, { tx: x, tz: z, tf: f, ty: y, dead: !!dead, revP }); continue; }
     if (hp < hero.hp && !hero.dead) { audio.play("hurt"); if (hero.hp - hp >= 15) feel.shake(1); }
     if (dead && !hero.dead) { hero.dead = true; hero.anim.deathP = 0; }
     else if (!dead && hero.dead) hero.revive(hp);
@@ -474,7 +475,7 @@ function guestQuit() { // a guest's Abandon: leave the game, banked as a loss
 
 // On-screen buttons, CSS px from the canvas's bottom-right corner: [id, right, bottom, radius].
 const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["camera", 186, 162, 32],
-  ["lock", 262, 118, 26], ["target", 278, 196, 28]];
+  ["lock", 262, 118, 26], ["target", 278, 196, 28], ["jump", 292, 46, 30]];
 const router = createTouchRouter();
 const input = createInput(canvas, router);
 const btnEls = ui.makeButtons(BUTTONS);
@@ -513,6 +514,7 @@ function applySettings() {
   feel.setEnabled(s.shake ?? shakeDefault);
   perfEl.hidden = !s.perf;
   hero.shiftLock = !!s.shiftLock;
+  input.setKeys(s.keys);
   const mode = s.targeting ?? "auto";
   if (mode !== hero.targetMode) { hero.target = null; hero.lockOn = false; } // a mode switch starts unlocked
   hero.targetMode = mode;
@@ -536,7 +538,13 @@ function openMenu() {
   const inRun = state === "run";
   paused = inRun;
   input.setPointerLock(false); // free the mouse for the menu
-  ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting }).then((v) => {
+  const keys = matchMedia("(pointer: fine)").matches ? { // a mouse: show the key rebinding rows
+    get: () => save.settings.keys,
+    capture: (action, done) => input.captureKey((code) => { setSetting("keys", rebind(save.settings.keys, action, code)); done(); }),
+    reset: () => setSetting("keys", { ...DEFAULT_KEYS }),
+  } : null;
+  ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting, keys }).then((v) => {
+    input.cancelCapture();
     paused = shopOpen; // a shop opened under the menu (hidden tab) stays paused
     if (v === "abandon" && state === "run") { if (mirror) guestQuit(); else run.abandon(); } // ends the run as a loss
     else input.setPointerLock(hero.shiftLock && state === "run" && !shopOpen);
@@ -600,6 +608,7 @@ function openGuestShop() {
   });
 }
 const pause = () => { if (state === "run") openMenu(); };
+window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ui.menuOpen()) pause(); }); // PC: Esc opens the menu
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
   else drawnPaused = false; // the paused backdrop may be gone after a tab switch: draw it again
@@ -873,6 +882,7 @@ function testHooks() {
     anchor: () => hero.anchor,
     skillKind: () => hero.skillKind,
     // An idle enemy at an exact spot, for aiming checks.
+    addBlock(x, z, w, h, d) { run.room().solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, wall: false, h }); }, // collision only
     spawnAt(kind, x, z) { const e = enemies.spawn(kind, x, z); e.idle = true; },
     setSetting,
     aim: () => ({ shiftLock: hero.shiftLock, mode: hero.targetMode, lockOn: hero.locking, target: hero.target ? [hero.target.x, hero.target.z] : null, marker: marker.visible,
@@ -895,7 +905,7 @@ function testHooks() {
     },
     buttons: () => buttons,
     stats: () => hero.stats,
-    hero: Object.assign(() => ({ x: hero.x, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing, skillCd: hero.skillCooldown }), { anim: hero.anim }),
+    hero: Object.assign(() => ({ x: hero.x, y: hero.y, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing, skillCd: hero.skillCooldown }), { anim: hero.anim }),
     hurt(n) { hero.hit(n); },
     // The hero's on-screen bounding box in CSS px, clamped to the viewport.
     heroScreenRect() {

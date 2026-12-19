@@ -24,7 +24,7 @@ export function buildRoom(room, world, rng) {
   const group = new THREE.Group();
   const walls = [], doors = [], solids = [], lights = [], gaps = [];
   const props = kit(), bare = kit(), floor = kit(), hall = kit();
-  const solid = (x, z, hw, hd, wall = false) => solids.push({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, wall });
+  const solid = (x, z, hw, hd, wall = false, h) => solids.push({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, wall, h });
 
   // Walls are collected first: pillars and banners mounted on a wall join its mesh (vertex colors),
   // so they fade with it. Each wall is then its own mesh with its own material, so the camera can fade it alone.
@@ -154,7 +154,7 @@ export function buildRoom(room, world, rng) {
 
   const block = (m, x, z, w, h, d) => {
     props.add(m, place(Box(w, h, d), x, h / 2, z));
-    solid(x, z, w / 2, d / 2);
+    solid(x, z, w / 2, d / 2, false, h); // low enough to jump onto
   };
   if (room.type === "combat") {
     const layout = rng.pick(["blocks", "crates", "low walls"]);
