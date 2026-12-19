@@ -136,6 +136,30 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // Seer's Lens: no bars without it; with it, one bar per living enemy (fill = health), inside the draw budget.
+  async bars(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.spawnTest("knight", 3); });
+    await page.waitForTimeout(300);
+    assert((await g(() => window.__game.barsVisible())) === 0, "no lens: no bars");
+    await g(() => window.__game.giveItem("seer"));
+    await page.waitForTimeout(300);
+    assert((await g(() => window.__game.barsVisible())) === 3, "a bar per knight");
+    await g(() => window.__game.spawnTest("archer", 30));
+    await page.waitForTimeout(400);
+    const n = await g(() => window.__game.barsVisible()), calls = (await h.info()).calls;
+    console.log("bars", JSON.stringify({ n, calls }));
+    assert(n === 33 && calls <= 150, `33 bars (${n}) within 150 calls (${calls})`);
+    await g(() => window.__game.setEnemyHp("knight", window.__game.enemies().find((e) => e.kind === "knight").hp / 2));
+    await page.waitForTimeout(200);
+    const fills = await g(() => window.__game.barFills());
+    assert(fills.some((f) => Math.abs(f - 0.5) < 0.02), `a half-health knight shows a half bar: ${fills.slice(0, 4)}`);
+    await h.shot("bars");
+    await g(() => window.__game.killAll());
+    await page.waitForTimeout(800);
+    assert((await g(() => window.__game.barsVisible())) === 0, "no enemies: no bars");
+  },
   // Jump (Space), over a low block that stops a walk, the air slash (hits a knight ahead), and a rebound jump key.
   async jump(page, h) {
     await h.waitReady();

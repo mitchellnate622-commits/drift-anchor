@@ -306,7 +306,7 @@ function sendSnapshots(dt) {
   const shared = {
     t: "s", r: run.roomId, cl: run.roomsCleared, dr: run.room().doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
     h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y)]),
-    e: enemies.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0]),
+    e: enemies.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp))]),
     pr: projectiles.pack([]), ev: events.splice(0),
   };
   for (const p of run.players) {
@@ -393,14 +393,14 @@ function applySnapshot(s) {
     else if (err > 0.3) { hero.x += (x - hero.x) * 0.3; hero.z += (z - hero.z) * 0.3; }
   }
   const tag = ++M.tag;
-  for (const [id, k, x, y, z, f, w, a, p, fl, alive] of s.e) {
+  for (const [id, k, x, y, z, f, w, a, p, fl, alive, hpF] of s.e) {
     let e = M.map.get(id);
     if (!e) {
       e = enemies.spawn(KINDS[k], x, z);
       Object.assign(e, { nid: id, y, facing: f, pose: new Float32Array(4) });
       M.map.set(id, e);
     }
-    e.tx = x; e.ty = y; e.tz = z; e.tf = f; e.alive = !!alive; e.tag = tag;
+    e.tx = x; e.ty = y; e.tz = z; e.tf = f; e.alive = !!alive; e.tag = tag; e.hp = hpF * e.maxHp; // health for the Lens
     e.pose[0] = w; e.pose[1] = a; e.pose[2] = p; e.pose[3] = fl;
   }
   const list = enemies.list();
@@ -423,6 +423,7 @@ function guestFrame(s, dt) {
   }
   lockCamera(dt);
   const f = feel.update(dt);
+  enemies.showBars = hero.stats.healthBars;
   hero.update(dt * f.simScale, inp, cam, M.room, enemies, fx);
   const k = 1 - Math.exp(-15 * dt);
   for (const e of enemies.list()) {
@@ -750,6 +751,7 @@ r.three.setAnimationLoop((t) => {
       }
       lockCamera(dt);
       const f = feel.update(dt); // real dt: the freeze counts down in wall time
+      enemies.showBars = hero.stats.healthBars; // Seer's Lens
       run.update(dt * f.simScale, paused ? IDLE : s, cam, dt);
       if (run.coop) {
         for (const p of run.players) if (p.id !== "host") p.input?.pressed.clear(); // a guest's presses act once
@@ -948,6 +950,8 @@ function testHooks() {
     },
     projectilesActive: () => projectiles.active,
     fxActive: () => ({ effects: fx.active, numbers: fx.numbersActive }),
+    barsVisible: () => enemies.barCount(),
+    barFills: () => enemies.barFills(),
     fxCount: () => fx.active, // pooled effects (capped by CAPS); the trail and 3 ghosts are fixed meshes outside it
     fxCap: () => caps.effects,
     moveFx: () => ({ trail: fx.trail.visible, ghosts: fx.ghostsVisible, ghostSpread: fx.ghostSpread() }),

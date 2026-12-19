@@ -55,6 +55,39 @@ function createCrowd(scene, kind, cap) {
   };
 }
 
+// Seer's Lens health bars: every bar in one instanced draw. The shader turns each quad to face the camera and fills
+// it left of aFill (red over dark).
+function createBars(scene, cap) {
+  const fill = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage);
+  const geom = new THREE.PlaneGeometry(0.9, 0.09);
+  geom.setAttribute("aFill", fill);
+  const mesh = new THREE.InstancedMesh(geom, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    vertexShader: `attribute float aFill; varying float vFill; varying vec2 vUv;
+      void main() { vUv = uv; vFill = aFill;
+        vec4 c = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        c.xy += position.xy; gl_Position = projectionMatrix * c; }`,
+    fragmentShader: `varying float vFill; varying vec2 vUv;
+      void main() { bool edge = vUv.y < 0.12 || vUv.y > 0.88 || vUv.x < 0.012 || vUv.x > 0.988;
+        gl_FragColor = edge ? vec4(0.05, 0.03, 0.05, 0.95) : vUv.x < vFill ? vec4(0.92, 0.22, 0.24, 0.95) : vec4(0.16, 0.1, 0.13, 0.85); }`,
+  }), cap);
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  mesh.renderOrder = 2;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scene.add(mesh);
+  const M = mesh.instanceMatrix.array, F = fill.array;
+  for (let i = 0; i < cap; i++) M[i * 16] = M[i * 16 + 5] = M[i * 16 + 10] = M[i * 16 + 15] = 1;
+  let n = 0;
+  return {
+    mesh,
+    begin() { n = 0; },
+    add(x, y, z, f) { if (n >= cap) return; M[n * 16 + 12] = x; M[n * 16 + 13] = y; M[n * 16 + 14] = z; F[n] = f; n++; },
+    end() { mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true; fill.needsUpdate = true; },
+    fills: () => Array.from(F.subarray(0, n)),
+  };
+}
+
 const m16 = new Float32Array(16), p4 = new Float32Array(4), out = [0, 0, 0, 0];
 m16[15] = 1;
 // Position, facing (about y) and the hit squash (1.15, 0.85, 1.15 easing back over SQUASH s) into m16.
@@ -81,6 +114,8 @@ export function createEnemies(scene, quality = "low") {
   const killInfo = { kind: "", x: 0, z: 0 };
   const crowds = {};
   for (const k of KINDS) crowds[k] = createCrowd(scene, k, k === BOSS.id ? 1 : quality === "low" ? 32 : 40);
+  const bars = createBars(scene, 48), barY = {}; // barY: a kind's height above its feet (model top + a gap)
+  for (const k of KINDS) { const g = enemyTemplate(k).geometry; g.computeBoundingBox(); barY[k] = g.boundingBox.max.y * enemyTemplate(k).scale + 0.3; }
   let simT = 0; // pose clock: advances only with update()
   const solo = [null];
   let heroes = solo; // this frame's heroes
@@ -106,6 +141,9 @@ export function createEnemies(scene, quality = "low") {
     onBossDead: null,
     onSound: null,
     hpMul: 1, by: null, puppet: false,
+    showBars: false, // Seer's Lens
+    barCount: () => bars.mesh.count,
+    barFills: () => bars.fills(),
     list: () => list,
     aliveCount() { let n = 0; for (const e of list) if (e.alive) n++; return n; },
     spawn(kind, x, z) {
@@ -180,6 +218,7 @@ export function createEnemies(scene, quality = "low") {
         e.squashT -= dt;
       }
       for (const k of KINDS) crowds[k].begin();
+      bars.begin();
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
         if (e.pose) for (let k = 0; k < 4; k++) out[k] = e.pose[k]; // puppet: the host's pose
@@ -195,13 +234,16 @@ export function createEnemies(scene, quality = "low") {
         compose(e);
         crowds[e.kind].add(m16, p4);
         blobs.add(e.x, e.z, e.blobR);
+        if (self.showBars && e.alive) bars.add(e.x, e.y + barY[e.kind], e.z, Math.max(0, e.hp / e.maxHp));
       }
       for (const k of KINDS) crowds[k].end();
+      bars.end();
       blobs.end();
     },
     clear() {
       list.length = 0;
       for (const k of KINDS) { crowds[k].begin(); crowds[k].end(); }
+      bars.begin(); bars.end();
     },
     // Shows one instance of each kind (out of sight below the floor) so a warm-up frame compiles and draws
     // every crowd's programs; warm(false) hides them again.
