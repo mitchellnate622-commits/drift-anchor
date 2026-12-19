@@ -115,3 +115,21 @@ Steps 2 and 3 get their own design docs. The rules the player has already set fo
 - How Echo Step's ghost is picked as a target, for every enemy type, as long as enemies visibly go after it.
 - The refund mechanics in the save migration.
 - Test fixtures and test-only hooks.
+
+## Calls made after the builder check (Ferris's, for the player to check)
+
+- **Rerolls** roll by the same rules: repeats can come up, and the bargain applies. Reroll costs still climb (3, 5, 7...), which keeps chasing triples expensive.
+- **Price:**
+  - It is `round(base by rarity × 1.15^perks bought × bargain)`, where the bargain is 1 (one copy on offer), 0.75 (two) or 0.5 (three).
+  - Prices are worked out fresh from what's on offer now. So after buying 1 of 3 copies, the 2 left cost the 2-copy price.
+- **Only Seer's Lens is once-only.** Every other perk keeps stacking as today.
+- **Removed boons in a save:**
+  - When a save loads, any picked Head Start or Iron Coat is dropped and refunded its old cost. The ids are gone afterwards, so the refund can't happen twice.
+  - Kept boons stay picked.
+- **Bulwark absorbs before Second Anchor.** Bulwark's shimmer takes any one hit, whatever the source. Second Anchor only triggers on a hit that Bulwark didn't absorb.
+- **Echo Step ghosts live on the host,** made when any player's hero dashes. Snapshots carry them so every player sees them.
+- **Rift Wings:** the second jump and its air slash come back on landing.
+- **A guest's own hits** show the guest's own spark and damage number. The host's copy for that guest is skipped, so a crit decided on the host may differ from the shown number. That's accepted.
+- **Altar in co-op:**
+  - If the host refuses a payment (not enough health, or already used), the guest sees "The altar refuses."
+  - If the guest leaves mid-offer, the offer is dropped.
