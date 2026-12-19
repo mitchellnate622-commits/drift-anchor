@@ -1,14 +1,14 @@
 import * as THREE from "three";
 
 const toonCache = new Map();
-export function toonMaterial({ color, bands = 3, emissive } = {}) {
-  const key = `${color}|${bands}|${emissive}`;
+// Five soft steps; LinearFilter blends between them so the bands read as a gentle gradient.
+const RAMP = [0.35, 0.55, 0.72, 0.87, 1.0];
+export function toonMaterial({ color, emissive } = {}) {
+  const key = `${color}|${emissive}`;
   let m = toonCache.get(key);
   if (m) return m;
-  const data = new Uint8Array(bands);
-  for (let i = 0; i < bands; i++) data[i] = Math.round((255 * (i + 1)) / bands);
-  const gradientMap = new THREE.DataTexture(data, bands, 1, THREE.RedFormat);
-  gradientMap.minFilter = gradientMap.magFilter = THREE.NearestFilter;
+  const gradientMap = new THREE.DataTexture(Uint8Array.from(RAMP, (v) => Math.round(v * 255)), RAMP.length, 1, THREE.RedFormat);
+  gradientMap.minFilter = gradientMap.magFilter = THREE.LinearFilter;
   gradientMap.needsUpdate = true;
   m = new THREE.MeshToonMaterial({ color, gradientMap });
   if (emissive !== undefined) m.emissive = new THREE.Color(emissive);
