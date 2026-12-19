@@ -200,7 +200,7 @@ export function buildRoom(room, world, rng) {
       rockG.push(alongX ? place(Box(la, h, ld), ca, cy, cd) : place(Box(ld, h, la), cd, cy, ca));
       rockC.push(new THREE.Color(rng.pick(darks)));
     };
-    // Uneven run of 3-5 chunks, each a near row (3 m deep, tops BODY - 2.5..BODY + 0.3, rubble sits here) and a far row.
+    // Uneven run of 3-5 chunks, each a near row (3 m deep, tops BODY - 4.1..BODY - 2.9, rubble sits here) and a far row.
     const run = (a0, a1) => {
       const n = rng.int(3, 5), cuts = [a0];
       for (let i = 1; i < n; i++) cuts.push(a0 + ((i + rng.next() * 0.6 - 0.3) * (a1 - a0)) / n);
@@ -215,8 +215,8 @@ export function buildRoom(room, world, rng) {
     if (room.doors[dir] === undefined) { run(-A, A); continue; }
     run(-A, -half);
     run(half, A);
-    slab(-half, half, inner + PASS_END, FAR);
-    slab(-half, half, inner, inner + PASS_END, DOOR_H + 0.3, BODY);
+    slab(-half, half, inner + PASS_END, FAR, 0, BODY - 2.5 + rng.next() * 2.8);
+    slab(-half, half, inner, inner + PASS_END, DOOR_H + 0.3, DOOR_H + 0.9);
   }
   const rockMesh = new THREE.Mesh(mergeGeometries(rockG, rockC), Object.assign(mat("#ffffff").clone(), { vertexColors: true }));
   rockMesh.receiveShadow = true;
