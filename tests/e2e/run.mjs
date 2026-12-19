@@ -136,6 +136,43 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // Bulwark blocks one hit and comes back after 10 s; Echo Step's ghost draws enemies for 2 s, and a room change clears it.
+  async guard(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    await g(() => { const G = window.__game; G.startRunWith(["bulwark", "echo_step"]); G.clearAll(); G.placeHero(0, 0, 0); });
+    await page.waitForTimeout(300);
+    const hp0 = (await g(() => window.__game.hero())).hp;
+    assert(await g(() => window.__game.shield()), "the shield starts ready");
+    await g(() => window.__game.hurt(30));
+    assert((await g(() => window.__game.hero())).hp === hp0 && !(await g(() => window.__game.shield())), "the shimmer took the hit");
+    await page.waitForTimeout(1200); // past the hurt i-frames
+    await g(() => window.__game.hurt(30));
+    assert((await g(() => window.__game.hero())).hp === hp0 - 30, "the next hit lands");
+    await g(() => window.__game.holdWhen(() => false, 8)); // fast-forward the 10 s recharge
+    await page.waitForFunction(() => window.__game.shield(), null, { timeout: 15000 });
+    await g(() => window.__game.release());
+
+    await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.placeHero(0, 0, Math.PI / 2); G.camera.yaw = 0; G.spawnAt("knight", 5, 3); });
+    await g(() => { const e = window.__game.enemies()[0]; return e; });
+    await g(() => window.__game.wake()); // the test knight gets its AI back
+    await page.keyboard.down("d"); await page.keyboard.press("q"); await page.waitForTimeout(250); await page.keyboard.up("d");
+    const d = await g(() => window.__game.decoys());
+    assert(d.length === 1 && Math.hypot(d[0][0], d[0][1]) < 0.5, `a ghost at the dash start: ${JSON.stringify(d)}`);
+    await page.waitForTimeout(400);
+    const k = await g(() => { const G = window.__game, e = G.enemies()[0], me = G.hero(); return { e, me }; });
+    const toGhost = Math.atan2(d[0][0] - k.e.x, d[0][1] - k.e.z), toHero = Math.atan2(k.me.x - k.e.x, k.me.z - k.e.z);
+    const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    console.log("echo", JSON.stringify({ ghost: d[0], knight: k.e, hero: k.me, offGhost: off(k.e.facing, toGhost), offHero: off(k.e.facing, toHero) }));
+    assert(off(k.e.facing, toGhost) < 0.35 && off(k.e.facing, toGhost) < off(k.e.facing, toHero), "the knight goes after the ghost");
+    await h.shot("echo");
+    await page.waitForFunction(() => window.__game.decoys().length === 0, null, { timeout: 4000 }); // gone after 2 s
+    await page.keyboard.down("a"); await page.keyboard.press("q"); await page.waitForTimeout(150); await page.keyboard.up("a");
+    assert((await g(() => window.__game.decoys())).length === 1, "a new ghost");
+    const dir = await g(() => { const q = window.__game; return Object.keys(q.run.rooms()[q.run.roomId()].doors)[0]; });
+    await g((dd) => { window.__game.killAll(); return window.__game.run.enterDoor(dd); }, dir);
+    assert((await g(() => window.__game.decoys())).length === 0, "a room change clears ghosts");
+  },
   // Seer's Lens: no bars without it; with it, one bar per living enemy (fill = health), inside the draw budget.
   async bars(page, h) {
     await h.waitReady();

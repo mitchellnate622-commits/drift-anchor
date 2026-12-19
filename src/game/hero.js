@@ -24,6 +24,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   let charges = stats.dashCharges;
   // Jump: vertical speed, feet on the floor or a block, jumps left in the air (Rift Wings), air slashes left this airtime.
   let vy = 0, onGround = true, airJumps = 0, airSwing = false, airSlashes = 1, lungeT = 0;
+  let shieldCd = 0; // Bulwark: ready at <= 0
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
   const anim = { air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
   const pose = createPose(), from = createPose(), { gear, halo } = obj.userData;
@@ -80,7 +81,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       self.dead = false;
       charges = self.stats.dashCharges;
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
-      skillCd = dashT = iT = hurtT = 0;
+      skillCd = dashT = iT = hurtT = shieldCd = 0;
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
       skillT = fadeT = 0;
       lastAction = "none";
@@ -93,8 +94,14 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     revive(hp) { self.dead = false; self.hp = hp; anim.deathP = -1; iT = 1; },
     onKill() { self.heal(self.stats.healOnKill); },
     // Enemies call this. I-frames (dash) and god mode ignore it.
+    get bulwarkReady() { return self.stats.bulwark && shieldCd <= 0; },
     hit(dmg) {
       if (self.dead) return;
+      if (self.bulwarkReady && !(iT > 0 || self.god)) { // Bulwark takes any one hit, before Second Anchor
+        shieldCd = 10;
+        self.onBulwark?.();
+        return;
+      }
       const hp = takeDamage(self.hp, dmg, self.stats, iT > 0 || self.god);
       if (hp === self.hp) return;
       self.onHeroHit?.(self.hp - hp);
@@ -113,7 +120,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     },
     update(dt, input, cam, room, enemies, fx) {
       const s = self.stats;
-      iT -= dt; skillCd -= dt; sinceSwing += dt;
+      iT -= dt; skillCd -= dt; sinceSwing += dt; shieldCd -= dt;
       charges = Math.min(s.dashCharges, charges + dt / HERO.dashCd);
       fall(dt, room); // first, so a hero downed in the air still drops
       if (self.dead || anim.victoryP >= 0) { obj.position.y = self.y; return animate(dt); } // pose only: death and victory play under the end dialog
@@ -137,6 +144,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         dashX0 = self.x; dashZ0 = self.z;
         self.onSound?.("dash");
         self.onDash?.(self.x, self.z, Math.atan2(dashDx, dashDz));
+        if (s.echoStep) self.onEcho?.(self.x, self.z, self.facing); // the run leaves a ghost here
       }
       if (lungeT > 0) { // the air slash carries the hero forward
         const k = JUMP.air.lunge * Math.min(dt, lungeT);
@@ -297,6 +305,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     const life = a.deathP < 0 ? 1 : (1 - a.deathP) * (Math.sin(a.t * 47) > 0.3 ? 1 : 0.3), pulse = 0.8 + 0.2 * Math.sin(a.t * 2.4);
     gear.emissiveIntensity = 1.6 * pulse * life;
     halo.material.opacity = pulse * life;
+    halo.scale.setScalar(self.bulwarkReady ? 1.35 : 1); // Bulwark's shimmer: a larger halo while the shield is up
   }
 
   const COS60 = 0.5, zapped = [];

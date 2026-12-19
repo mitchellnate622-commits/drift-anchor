@@ -20,7 +20,7 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // boons (run.players; the run's own motesEarned, perks, offers... are the host's). setInput(id, input, cam) feeds a
 // guest's hero; fxFor(id) gives the effects system that player's hero draws into. A downed hero is revived by a
 // teammate standing close; the run is lost when all are down.
-export function createRun({ seed, def, scene, renderer, hero, enemies, projectiles, fx, quality, boons = [], guests = [], fxFor = () => fx }) {
+export function createRun({ seed, def, scene, renderer, hero, enemies, projectiles, fx, quality, boons = [], guests = [], fxFor = () => fx, decoys = null }) {
   const rng = createRng(seed);
   const { rooms, startId } = generateFloor(rng);
   const player = (id, h, b, k) => {
@@ -102,7 +102,8 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
         p.hero.update(dt, p.input, p.cam, room, enemies, p.fx);
       }
       enemies.by = null;
-      enemies.update(dt, coop ? heroes : hero, room, projectiles, fx);
+      decoys?.update(dt);
+      enemies.update(dt, coop ? heroes : hero, room, projectiles, fx, decoys);
       projectiles.update(dt, coop ? heroes : hero, enemies, room);
       fx.update(realDt, enemies, dt); // strip damage on sim time: none lands in a freeze-frame
       if (self.state === "victory") return;
@@ -132,6 +133,8 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
       stale?.dispose();
       room.dispose();
       enemies.onKill = enemies.onBossDead = null;
+      decoys?.clear();
+      for (const p of players) p.hero.onEcho = null;
     },
   };
 
@@ -190,7 +193,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
   }
 
   function enter(id, fromDir) {
-    enemies.clear(); projectiles.clear(); fx.clear();
+    enemies.clear(); projectiles.clear(); fx.clear(); decoys?.clear();
     // Never two rooms in the scene, but the last one lives on one more change: its materials keep the shared
     // shader programs referenced, so three.js does not delete and relink them on every door.
     room?.group.removeFromParent();
@@ -231,6 +234,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
   }
 
   for (const p of players) {
+    p.hero.onEcho = (x, z, f) => decoys?.spawn(x, z, f); // Echo Step: any player's dash leaves a ghost
     restat(p);
     p.hero.anchor = p.boons.includes("second_anchor") ? 1 : 0;
     p.hero.skillKind = p.boons.includes("thunder_rite") ? "thunder" : "spin";

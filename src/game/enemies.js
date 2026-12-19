@@ -117,11 +117,17 @@ export function createEnemies(scene, quality = "low") {
   const bars = createBars(scene, 48), barY = {}; // barY: a kind's height above its feet (model top + a gap)
   for (const k of KINDS) { const g = enemyTemplate(k).geometry; g.computeBoundingBox(); barY[k] = g.boundingBox.max.y * enemyTemplate(k).scale + 0.3; }
   let simT = 0; // pose clock: advances only with update()
-  const solo = [null];
-  let heroes = solo; // this frame's heroes
-  // The nearest living hero to e, or null when every hero is down.
+  const solo = [null], noGhosts = [];
+  let heroes = solo, ghosts = noGhosts; // this frame's heroes and Echo Step ghosts
+  // A live ghost within 14 m comes first (Echo Step); else the nearest living hero, or null when every hero is down.
   const target = (e) => {
-    let best = null, bd = Infinity;
+    let best = null, bd = 14;
+    for (let i = 0; i < ghosts.length; i++) {
+      const d = Math.hypot(ghosts[i].x - e.x, ghosts[i].z - e.z);
+      if (d < bd) { bd = d; best = ghosts[i]; }
+    }
+    if (best) return best;
+    bd = Infinity;
     for (let i = 0; i < heroes.length; i++) {
       const h = heroes[i], d = h.dead ? Infinity : Math.hypot(h.x - e.x, h.z - e.z);
       if (d < bd) { bd = d; best = h; }
@@ -183,9 +189,10 @@ export function createEnemies(scene, quality = "low") {
       self.onKill?.(killInfo);
       if (e.kind === BOSS.id) self.onBossDead?.();
     },
-    update(dt, hero, room, projectiles, fxSys) {
+    update(dt, hero, room, projectiles, fxSys, decoys = null) {
       fx = fxSys;
       simT += dt;
+      ghosts = decoys ? decoys.list() : noGhosts;
       if (Array.isArray(hero)) heroes = hero; else { solo[0] = hero; heroes = solo; }
       blobs.begin();
       for (let i = 0; i < heroes.length; i++) if (!heroes[i].dead) blobs.add(heroes[i].x, heroes[i].z, 0.45);

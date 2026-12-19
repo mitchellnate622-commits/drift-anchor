@@ -22,6 +22,7 @@ import { createHero } from "./game/hero.js";
 import { createEnemies } from "./game/enemies.js";
 import { ACTIONS } from "./core/enemyPose.js";
 import { createProjectiles } from "./game/projectiles.js";
+import { createDecoys } from "./game/decoys.js";
 import { createFx, CAPS } from "./game/fx.js";
 import { createRun } from "./game/run.js";
 import { createHub } from "./game/hub.js";
@@ -111,12 +112,14 @@ const caps = CAPS[quality === "high" ? "medium" : quality];
 const fx = createFx(world, caps, hero.obj.userData.ghost);
 const enemies = createEnemies(world, quality);
 const projectiles = createProjectiles(world, caps.projectiles);
+const decoys = createDecoys(heroScene); // Echo Step ghosts (hero style, drawn in the hero scene)
 hero.onSound = audio.play;
 enemies.onSound = (n) => { audio.play(n); queueEvent("host", "snd", n); };
 hero.onHitLanded = (dmg, isSkill, killed) => { feel.freeze(isSkill || killed ? 90 : 40); if (isSkill) feel.shake(1); };
 hero.onHeroHit = (dmg) => { if (dmg >= 15) feel.shake(1); };
 enemies.onSlamLanded = () => feel.shake(1.5);
 hero.onAnchor = () => { ui.toast("Second Anchor!"); feel.shake(1.5); };
+hero.onBulwark = () => { fx.hitSpark(hero.x, hero.z, 30); audio.play("hit"); feel.shake(0.6); }; // the shimmer breaks
 
 // Move effects that follow the hero's actions: blade trail, dash afterimages and dust, the Spin burst.
 // None in first person, where the eye is inside the body (the hand has no blade tip to trail).
@@ -307,7 +310,7 @@ function sendSnapshots(dt) {
     t: "s", r: run.roomId, cl: run.roomsCleared, dr: run.room().doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
     h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y)]),
     e: enemies.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp))]),
-    pr: projectiles.pack([]), ev: events.splice(0),
+    pr: projectiles.pack([]), ev: events.splice(0), dc: decoys.list().map((d) => [r2(d.x), r2(d.z), r2(d.f), r2(d.t)]),
   };
   for (const p of run.players) {
     if (p.id === "host") continue;
@@ -406,6 +409,7 @@ function applySnapshot(s) {
   const list = enemies.list();
   for (let i = list.length - 1; i >= 0; i--) if (list[i].tag !== tag) { M.map.delete(list[i].nid); list[i] = list[list.length - 1]; list.pop(); }
   projectiles.show(s.pr);
+  decoys.show(s.dc ?? []);
   for (const [owner, k, ...a] of s.ev) if (owner !== net.you) { if (k === "snd") audio.play(a[0]); else if (RELAY.includes(k)) fx[k](...a); }
   if (s.me.pv !== M.econ.pv) hero.setStats(computeStats(s.me.pk, M.boons));
   M.econ = s.me;
@@ -432,7 +436,8 @@ function guestFrame(s, dt) {
   }
   updateRemotes(dt);
   showRing(net.you, hero.x, hero.z, hero.dead, M.myRev);
-  enemies.update(dt, M.heroes, M.room, projectiles, fx);
+  decoys.update(dt);
+  enemies.update(dt, M.heroes, M.room, projectiles, fx, decoys);
   projectiles.step(dt, ENEMIES.archer.arrowSpeed);
   fx.update(dt, enemies, dt);
   moveFx();
@@ -622,7 +627,7 @@ function goHub() {
     mirror.room?.group.removeFromParent();
     mirror.room?.dispose();
     mirror = null;
-    enemies.clear(); projectiles.clear(); fx.clear();
+    enemies.clear(); projectiles.clear(); fx.clear(); decoys.clear();
   }
   enemies.puppet = false;
   for (const id of [...remotes.keys()]) dropRemote(id);
@@ -655,7 +660,7 @@ function startRun(seed, boons = [], guests = []) {
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
   cam.yaw = hero.facing + Math.PI;
   const coop = guests.length > 0;
-  const me = createRun({ seed, def, scene: world, renderer: r, hero, enemies, projectiles, fx: coop ? relayFx("host") : fx, quality, boons, guests, fxFor: coop ? relayFx : undefined });
+  const me = createRun({ seed, def, scene: world, renderer: r, hero, enemies, projectiles, fx: coop ? relayFx("host") : fx, quality, boons, guests, fxFor: coop ? relayFx : undefined, decoys });
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", (n) => { audio.play(n); queueEvent("host", "snd", n); });
@@ -868,6 +873,9 @@ function testHooks() {
       return e ? (e.act ? Object.keys(ACTIONS)[e.act] : "move") : null;
     },
     setEnemyHp(kind, hp) { const e = enemies.list().find((q) => q.kind === kind && q.alive); if (e) e.hp = hp; },
+    shield: () => hero.bulwarkReady,
+    decoys: () => decoys.list().map((d) => [d.x, d.z, d.t]),
+    wake() { for (const e of enemies.list()) e.idle = false; },
     enemyBurning: (kind) => enemies.list().some((q) => q.kind === kind && q.burnT > 0),
     enemyProgress: (kind) => enemies.list().find((q) => q.kind === kind)?.actP ?? 0,
     // Live enemies with AI at the room's spawn points.
