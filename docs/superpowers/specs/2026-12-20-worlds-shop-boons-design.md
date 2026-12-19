@@ -120,7 +120,7 @@ Steps 2 and 3 get their own design docs. The rules the player has already set fo
 
 - **Rerolls** roll by the same rules: repeats can come up, and the bargain applies. Reroll costs still climb (3, 5, 7...), which keeps chasing triples expensive.
 - **Price:**
-  - It is `round(base by rarity × 1.15^perks bought × bargain)`, where the bargain is 1 (one copy on offer), 0.75 (two) or 0.5 (three).
+  - It is `round(base by rarity × (1 + 0.15 × perks bought) × bargain)` (today's formula, times the bargain), where the bargain is 1 (one copy on offer), 0.75 (two) or 0.5 (three).
   - Prices are worked out fresh from what's on offer now. So after buying 1 of 3 copies, the 2 left cost the 2-copy price.
 - **Only Seer's Lens is once-only.** Every other perk keeps stacking as today.
 - **Removed boons in a save:**
