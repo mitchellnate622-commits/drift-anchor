@@ -857,7 +857,7 @@ const scenarios = {
     await g(() => document.querySelector(".rs-card .buy").click()); // a tap on a disabled button
     assert((await g((i) => window.__game.run.perks()[i], id)) === 1 && (await g(() => window.__game.run.motes())) === 0, "a second tap does not buy");
     assert((await g(() => document.querySelector(".rs-card small").textContent)).startsWith("Owned"), "owned count shown");
-    // Reroll: 3 then 5, and 3 again on the next visit.
+    // Reroll: 3 then 5, still 5 on reopening, and 3 again in the next room.
     await page.click(".back"); // the dialog does not watch hook-given Motes: reopen it (the B key) with some
     await page.waitForFunction(() => !document.querySelector(".runshop"));
     await g(() => window.__game.giveMotes(20));
@@ -873,7 +873,15 @@ const scenarios = {
     await page.waitForFunction(() => document.querySelector(".shop-btn small").textContent === "17"); // the count follows once the run resumes
     await page.keyboard.press("b");
     await page.waitForSelector(".runshop");
-    assert((await rr()).endsWith("3"), "the reroll cost resets on the next visit");
+    assert((await rr()).endsWith("5"), "reopening the shop keeps the reroll cost");
+    await page.click(".back");
+    await page.waitForFunction(() => !document.querySelector(".runshop"));
+    // a combat room: a shrine opens its altar choice, where the shop is not openable
+    const door = await g(() => { const rs = window.__game.run.rooms(); return Object.entries(rs[window.__game.run.roomId()].doors).find(([, n]) => rs[n].type === "combat")?.[0]; });
+    assert(await g((d) => window.__game.run.enterDoor(d), door), "walk into another room");
+    await page.keyboard.press("b");
+    await page.waitForSelector(".runshop");
+    assert((await rr()).endsWith("3"), "the reroll cost resets in the next room");
     await page.click(".back");
     await page.waitForFunction(() => !document.querySelector(".runshop"));
     // Not while dead: the B key does nothing under the end dialog.

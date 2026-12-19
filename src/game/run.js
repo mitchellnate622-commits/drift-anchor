@@ -59,7 +59,6 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
       self.offers = rollOffers(shopRng, nOffers, []);
       return true;
     },
-    openShop() { self.rerollsThisVisit = 0; },
     shopOpenable: () => self.state === "fight" || self.state === "clear" || self.state === "boss",
     enterDoor(dir) {
       const d = room.doors.find((q) => q.dir === dir);
@@ -173,6 +172,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     const fight = cur.type === "combat" && !cleared.has(id);
     for (const d of room.doors) (fight || cur.type === "boss" ? d.close() : d.open());
     self.state = "clear";
+    self.rerollsThisVisit = 0; // a shop "visit" is a room
     if (fight) {
       const n = Math.min(2 + depth.get(id), quality === "low" ? 5 : 7);
       const far = room.spawnPoints.filter((p) => Math.hypot(p.x - hero.x, p.z - hero.z) >= 5);

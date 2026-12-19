@@ -212,7 +212,6 @@ function openBoons() {
 function openShop() {
   if (state !== "run" || shopOpen || ui.menuOpen() || !run.shopOpenable()) return;
   shopOpen = true;
-  run.openShop();
   paused = true;
   input.setPointerLock(false);
   ui.showRunShop({
