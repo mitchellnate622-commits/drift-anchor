@@ -1,5 +1,5 @@
-export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 0.9 };
-export const RIFT_BLADE = { combo: [10, 10, 18], swing: 0.32, comboWindow: 0.5, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
+export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 2 };
+export const RIFT_BLADE = { combo: [10, 10, 18], swing: 0.45, comboWindow: 0.65, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
 export const ENEMIES = {
   knight: { hp: 40, dmg: 12, speed: 2.6, range: 1.6, windup: 0.5 },
   gargoyle: { hp: 25, dmg: 10, speed: 5, swoopCd: 2.5 },

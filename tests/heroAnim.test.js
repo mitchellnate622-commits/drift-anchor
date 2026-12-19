@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { JOINTS, createPose, heroPose, copyPose, crossfade } from "../src/core/heroPose.js";
 
-const DT = 1 / 60, FADE = 0.08, SWING = 0.32, DASH = 0.18, SPIN = 0.35;
+import { RIFT_BLADE } from "../src/core/combat.js";
+const DT = 1 / 60, FADE = 0.12, SWING = RIFT_BLADE.swing, DASH = 0.18, SPIN = 0.35;
 
 // Mirrors hero.js animate(): action priority skill > swing > dash, crossfade over FADE on a switch.
 // events: [time, "dash" | "skill"] during one held swing of `combo`. Returns the largest per-frame joint change

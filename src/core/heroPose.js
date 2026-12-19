@@ -29,7 +29,8 @@ function runLayer(q, t, ph, speed, turn) {
   q.lean = 0.25 * speed;
   q.tilt = clamp(turn * 0.1, -0.25, 0.25);
   q.lThigh.x = sw; q.rThigh.x = -sw;
-  q.lShin.x = Math.max(0, -Math.cos(ph)) * amp * 0.9; q.rShin.x = Math.max(0, Math.cos(ph)) * amp * 0.9;
+  // Knees fold back while that leg swings forward (thigh speed ~ cos(ph)); they bent forward before.
+  q.lShin.x = -Math.max(0, Math.cos(ph)) * amp * 1.1; q.rShin.x = -Math.max(0, -Math.cos(ph)) * amp * 1.1;
   q.lArm.x = -sw * 0.7; q.lFore.x = -0.3 - 0.3 * speed;
   q.rArm.x = sw * 0.3 - 0.2; q.rFore.x = -0.5;
   q.spine.y = Math.sin(ph) * 0.12 * speed;

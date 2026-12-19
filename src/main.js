@@ -3,7 +3,7 @@ import { createRenderer } from "./render/renderer.js";
 import { createLightRig } from "./render/lights.js";
 import { STYLES } from "./render/styles.js";
 import { MEDIEVAL } from "./world/medieval.js";
-import { buildRoom } from "./world/room.js";
+import { buildRoom, CEILING_Y } from "./world/room.js";
 import { enemyTemplate, poseHero } from "./world/models.js";
 import { createCamera } from "./camera.js";
 import { createFeel } from "./core/feel.js";
@@ -83,7 +83,7 @@ marker.material.color.set(0xff5a5a);
 let lockShown = false;
 function placeMarker(e) {
   marker.visible = !!e && e.alive;
-  if (lockShown !== marker.visible) { lockShown = marker.visible; btnEls[BUTTONS.findIndex(([id]) => id === "target")].classList.toggle("on", lockShown); }
+  if (lockShown !== hero.locking) { lockShown = hero.locking; btnEls[BUTTONS.findIndex(([id]) => id === "target")].classList.toggle("on", lockShown); }
   if (!marker.visible) return;
   marker.position.set(e.x, 0.04, e.z);
   marker.scale.setScalar(Math.max(0.8, (e.radius ?? 0.5) / 0.5));
@@ -172,7 +172,9 @@ function applySettings() {
   feel.setEnabled(s.shake ?? shakeDefault);
   perfEl.hidden = !s.perf;
   hero.shiftLock = !!s.shiftLock;
-  hero.targetMode = s.targeting ?? "auto";
+  const mode = s.targeting ?? "auto";
+  if (mode !== hero.targetMode) { hero.target = null; hero.lockOn = false; } // a mode switch starts unlocked
+  hero.targetMode = mode;
   input.setPointerLock(hero.shiftLock && state === "run" && !ui.menuOpen());
   relayout = true; // Lock lights up with shift lock
   if (q !== dynQ) { dynQ = q; dyn = createDynRes(DYN[q]); }
@@ -339,7 +341,10 @@ r.three.setAnimationLoop((t) => {
     if (!paused || !drawnPaused) {
       cam.update(hero.obj.position, run.room().walls, paused ? 0 : dt);
       if (!paused) cam.shakeOffset(shake.x, shake.y);
-      poseHero(hero.obj, camera, cam.firstPerson, hero.pose);
+      poseHero(hero.obj, camera, cam.firstPerson, hero.anim);
+      const rm = run.room(), cp = camera.position;
+      rm.ceiling.visible = cp.y < CEILING_Y - 0.25; // open from above (top-down view)
+      rm.passages.visible = Math.abs(cp.x) < 9 && Math.abs(cp.z) < 6; // a camera behind a doorway would look into one
       placeMarker(hero.target);
       r.render(world, heroScene, camera, def.style, t / 1000);
     }
@@ -438,7 +443,7 @@ function testHooks() {
     // An idle enemy at an exact spot, for aiming checks.
     spawnAt(kind, x, z) { const e = enemies.spawn(kind, x, z); e.idle = true; },
     setSetting,
-    aim: () => ({ shiftLock: hero.shiftLock, mode: hero.targetMode, target: hero.target ? [hero.target.x, hero.target.z] : null, marker: marker.visible,
+    aim: () => ({ shiftLock: hero.shiftLock, mode: hero.targetMode, lockOn: hero.locking, target: hero.target ? [hero.target.x, hero.target.z] : null, marker: marker.visible,
       camOff: hero.target ? Math.abs(Math.atan2(Math.sin(Math.atan2(hero.x - hero.target.x, hero.z - hero.target.z) - cam.yaw), Math.cos(Math.atan2(hero.x - hero.target.x, hero.z - hero.target.z) - cam.yaw))) : null }),
     killNear(x, z) {
       const e = enemies.list().filter((q) => q.alive).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];

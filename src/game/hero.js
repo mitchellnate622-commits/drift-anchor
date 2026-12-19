@@ -5,7 +5,7 @@ import { pickTarget } from "../core/aim.js";
 import { collide, moveCollide } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
 
-const R = 0.4, HURT = 0.15, SPIN = 0.35, FADE = 0.08, TAU = Math.PI * 2, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
+const R = 0.4, HURT = 0.15, SPIN = 0.35, FADE = 0.12, TAU = Math.PI * 2, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
 
 // Facing f points along (sin f, cos f); 0 is +z, as in core/combat.js.
 export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
@@ -36,13 +36,15 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     // "auto" picks the nearest enemy and re-picks as they move or die; "manual" keeps the player's pick.
     shiftLock: false, targetMode: "auto",
     target: null, // the locked-on enemy record
-    // The Target button. Auto: lock on to the nearest enemy, or let go. Manual: step nearest-first through
+    lockOn: false, // auto mode: lock-on stays on (through kills and rooms) until the player turns it off
+    // The Target button. Auto: turn lock-on on (nearest enemy) or off. Manual: step nearest-first through
     // living enemies within 20 m; past the farthest, let go.
     pressTarget(list) {
       const near = nearest(list);
-      if (self.targetMode === "auto") self.target = self.target ? null : near[0] ?? null;
+      if (self.targetMode === "auto") { self.lockOn = !self.lockOn; self.target = self.lockOn ? near[0] ?? null : null; }
       else self.target = near[near.indexOf(self.target) + 1] ?? null;
     },
+    get locking() { return self.targetMode === "auto" ? self.lockOn : !!self.target; },
     setVictory(on) { anim.victoryP = on ? 0 : -1; if (on) swingT = dashT = 0; }, // ends a swing/dash so the pose and trail do not freeze
     get dashCharges() { return Math.floor(charges); },
     get skillCooldown() { return Math.max(0, skillCd); },
@@ -200,7 +202,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     a.speed += (Math.min(1, v) - a.speed) * k;
     a.turn += ((dt > 0 ? df / dt : 0) - a.turn) * k;
     px = self.x; pz = self.z; pf = self.facing;
-    a.phase += dt * (8 + 6 * a.speed);
+    a.phase += dt * (9 + 8 * a.speed); // stride cadence matched to run speed, so feet slide less
     a.hurtT += dt;
     hurtT -= dt; // the red hurt tint, here so it also fades on the death screen
     for (let i = 0; i < mats.length; i++) {
@@ -230,17 +232,17 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   const dist = (e) => Math.hypot(e.x - self.x, e.z - self.z);
   // Living enemies within lock range, nearest first (only on a Target press or a re-pick: allocation is fine).
   const nearest = (list) => list.filter((e) => e.alive && dist(e) <= TARGET_RANGE).sort((a, b) => dist(a) - dist(b));
-  // Keeps the lock valid. A dead or far target lets go; auto mode then re-picks the nearest, and every
-  // half second it switches to an enemy clearly closer than the current one.
+  // Keeps the lock valid. Manual: a dead or far target lets go. Auto with lock-on: a dead or far target
+  // (or none) re-picks the nearest, and every half second it switches to an enemy clearly closer.
   let repickT = 0;
   function keepLock(list, dt) {
     const t = self.target;
-    if (!t) return;
-    const lost = !t.alive || dist(t) > TARGET_RANGE + 5;
-    if (self.targetMode !== "auto") { if (lost) self.target = null; return; }
+    const lost = !t || !t.alive || dist(t) > TARGET_RANGE + 5;
+    if (self.targetMode !== "auto") { if (t && lost) self.target = null; return; }
+    if (!self.lockOn) { self.target = null; return; }
     repickT -= dt;
     if (!lost && repickT > 0) return;
-    repickT = 0.5;
+    repickT = lost ? 0.15 : 0.5; // with nothing to lock, look again soon (new enemies, the next room)
     const near = nearest(list)[0] ?? null;
     if (lost || (near && dist(near) < dist(t) * 0.6)) self.target = near;
   }

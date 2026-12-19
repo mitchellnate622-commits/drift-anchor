@@ -179,7 +179,15 @@ const scenarios = {
     await g(() => window.__game.killAll());
     await page.waitForTimeout(800);
     a = await g(() => window.__game.aim());
-    assert(!a.target && !a.marker, "auto lets go with no enemies left: " + JSON.stringify(a));
+    assert(a.lockOn && !a.target && !a.marker, "auto lock-on stays on with no enemies left: " + JSON.stringify(a));
+    await g(() => window.__game.spawnAt("knight", -4, 2));
+    await page.waitForTimeout(500);
+    a = await g(() => window.__game.aim());
+    assert(a.target && Math.abs(a.target[0] + 4) < 1, "auto lock-on grabs the next enemy that shows up: " + JSON.stringify(a));
+    await page.keyboard.press("Tab"); await page.waitForTimeout(100);
+    a = await g(() => window.__game.aim());
+    assert(!a.lockOn && !a.target, "Tab turns auto lock-on off: " + JSON.stringify(a));
+    await g(() => window.__game.killAll());
     // Manual: Tab steps nearest-first, swings go to the lock, past the last it lets go; a dead lock lets go.
     await g(() => { const G = window.__game; G.setSetting("targeting", "manual"); G.spawnAt("knight", 0, 3); G.spawnAt("knight", 4, 0); });
     await page.waitForTimeout(300);
@@ -694,7 +702,7 @@ const scenarios = {
 
     // Dash with Attack held: the swing owns the pose, yet the three afterimages still spread along the dash.
     await page.evaluate(([x, y]) => { const g = window.__game; g.clearAll(); g.placeHero(0, 0); g.spawn("knight", 2); g.godMode(true); g.simulateTouch("start", 2, x, y); }, [btn.attack.x, btn.attack.y]);
-    await page.waitForTimeout(1500); // dash charges back
+    await page.waitForTimeout(2300); // dash charges back (2 s cooldown)
     await tap("dash");
     const spread = await page.evaluate(() => new Promise((res) => {
       let best = 0, n = 0, over = false;

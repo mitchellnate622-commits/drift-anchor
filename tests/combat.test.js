@@ -7,7 +7,7 @@ import { BASE_STATS } from "../src/core/loot.js";
 const S = (o = {}) => ({ ...BASE_STATS, ...o });
 
 test("constants", () => {
-  assert.equal(HERO.dashCd, 0.9);
+  assert.equal(HERO.dashCd, 2);
   assert.deepEqual(RIFT_BLADE.combo, [10, 10, 18]);
   assert.equal(ENEMIES.knight.hp, 40);
   assert.equal(BOSS.hp, 600);

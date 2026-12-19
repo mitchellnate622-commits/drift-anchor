@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fpHand, FP_REST } from "../core/fpHand.js";
 import { heroMaterial, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
 import { JOINTS } from "../core/heroPose.js";
@@ -234,22 +235,21 @@ function tipY(blade, tip) {
 }
 
 const inv = new THREE.Matrix4(), swing = new THREE.Matrix4(), swingE = new THREE.Euler(0, 0, 0, "YXZ");
-const HAND_AT = new THREE.Matrix4().makeTranslation(0.3, -0.32, -0.5);
+const fp = [0, 0, 0, 0, 0, 0];
 // First person hides the body and holds the hand in front of the camera. The hand follows the pose's
 // arm swing relative to the idle arm (rArm -0.2, rFore -0.5, blade 0.6), mirrored into camera space (-z forward).
 // The raise is halved so the blade stays in view (the wind-up would otherwise go over the eye).
-export function poseHero(hero, camera, firstPerson, pose) {
+// anim (hero.anim) drives the first-person hand's own swing poses (src/core/fpHand.js).
+export function poseHero(hero, camera, firstPerson, anim) {
   const { body, hand } = hero.userData;
   body.visible = !firstPerson;
   hand.visible = firstPerson;
   if (!firstPerson) return;
   hero.updateMatrixWorld();
   camera.updateMatrixWorld();
-  if (pose) {
-    const dx = pose.rArm.x + 0.2 + pose.rFore.x + 0.5 + pose.blade.x - 0.6;
-    swing.makeRotationFromEuler(swingE.set(-0.5 * dx, pose.rArm.y, -pose.rArm.z));
-  } else swing.identity();
-  hand.matrix.multiplyMatrices(inv.copy(hero.matrixWorld).invert(), camera.matrixWorld).multiply(HAND_AT).multiply(swing).multiply(hand.userData.rest);
+  const f = anim ? fpHand(anim, fp) : FP_REST;
+  swing.makeRotationFromEuler(swingE.set(f[3], f[4], f[5])).setPosition(f[0], f[1], f[2]);
+  hand.matrix.multiplyMatrices(inv.copy(hero.matrixWorld).invert(), camera.matrixWorld).multiply(swing).multiply(hand.userData.rest);
 }
 
 // Builders name a color per piece, and the part (joint) it moves with: 0 is the body, the rest index ENEMY_PIVOTS.
