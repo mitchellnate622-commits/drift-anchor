@@ -192,12 +192,13 @@ export function buildRoom(room, world, rng) {
   group.add(ceiling);
   // Solid rock around the room, flush with the top of the walls: from the top-down view the room reads as
   // cut into stone, not floating in the void. Each door keeps a channel for its passage, roofed above it.
-  const chunks = [], rock = kit(), FAR = 30, PASS_END = 3.3, rockMat = mat("#3b3140");
+  const chunks = [], rockG = [], rockC = [], FAR = 30, PASS_END = 3.3, darks = ["#26232b", "#2e2a33", "#3a3540", "#33292a"];
   for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
     const out = Math.sign(c), inner = Math.abs(c) + T / 2, A = alongX ? FAR : D + T, half = GAP + 0.3;
     const slab = (a0, a1, d0, d1, y0 = 0, y1 = BODY) => {
       const ca = (a0 + a1) / 2, cd = out * (d0 + d1) / 2, la = a1 - a0, ld = d1 - d0, h = y1 - y0, cy = (y0 + y1) / 2;
-      rock.add(rockMat, alongX ? place(Box(la, h, ld), ca, cy, cd) : place(Box(ld, h, la), cd, cy, ca));
+      rockG.push(alongX ? place(Box(la, h, ld), ca, cy, cd) : place(Box(ld, h, la), cd, cy, ca));
+      rockC.push(new THREE.Color(rng.pick(darks)));
     };
     // Uneven run of 3-5 chunks, each a near row (3 m deep, tops BODY - 2.5..BODY + 0.3, rubble sits here) and a far row.
     const run = (a0, a1) => {
@@ -205,7 +206,7 @@ export function buildRoom(room, world, rng) {
       for (let i = 1; i < n; i++) cuts.push(a0 + ((i + rng.next() * 0.6 - 0.3) * (a1 - a0)) / n);
       cuts.push(a1);
       for (let i = 0; i < n; i++) {
-        const top = BODY - 2.5 + rng.next() * 2.8;
+        const top = BODY - 3.5 + (rng.next() * 2 - 1) * 0.6;
         slab(cuts[i], cuts[i + 1], inner, inner + 3, 0, top);
         slab(cuts[i], cuts[i + 1], inner + 3, FAR, 0, BODY - 2.5 + rng.next() * 2.8);
         chunks.push({ alongX, out, inner, a0: cuts[i], a1: cuts[i + 1], top });
@@ -217,12 +218,14 @@ export function buildRoom(room, world, rng) {
     slab(-half, half, inner + PASS_END, FAR);
     slab(-half, half, inner, inner + PASS_END, DOOR_H + 0.3, BODY);
   }
-  rock.build(group);
+  const rockMesh = new THREE.Mesh(mergeGeometries(rockG, rockC), Object.assign(mat("#ffffff").clone(), { vertexColors: true }));
+  rockMesh.receiveShadow = true;
+  group.add(rockMesh);
   // Rubble: boulders (jittered dodecahedra) and tilted wall chunks heaped on the rock, one merged vertex-colored mesh.
   const rg = [], rc = [], tones = ["#2e2a33", "#3a3540", "#4a3d33", "#55493e", "#26232b", "#6a6a72"].map((c) => new THREE.Color(c));
   // depth: metres out from the wall's outer face (kept >= r + 0.1 so nothing pokes into the room)
   const rubbleAt = (geom, ch, a, r, color, depth, tilt = 0, lift = 0.2) => {
-    const d = ch.inner + r + 0.1 + depth, y = ch.top + r * lift;
+    const d = ch.inner + Math.min(r + 0.1 + depth, 2.7), y = ch.top + r * lift;
     rg.push(place(geom, ...(ch.alongX ? [a, y, ch.out * d] : [ch.out * d, y, a]), tilt, rng.next() * 6.28, tilt * 0.7));
     rc.push(color);
   };
@@ -243,7 +246,7 @@ export function buildRoom(room, world, rng) {
   };
   for (let i = rng.int(80, 120); i > 0; i--) { // boulders, mostly within ~3 m of the wall
     const r = 0.3 + rng.next() * rng.next() * 1.1, pc = pickChunk(r);
-    if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), 0.2 + rng.next() ** 2 * 3.5);
+    if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), 0.2 + rng.next() ** 2 * 2.4);
   }
   for (let i = rng.int(16, 22); i > 0; i--) { // big ones piled right at the edge
     const r = 0.8 + rng.next() * 0.8, pc = pickChunk(r);
@@ -283,6 +286,7 @@ export function buildRoom(room, world, rng) {
     for (const w of walls) if (w.material !== GAP_MAT) w.material.dispose();
     for (const d of doors) d.mesh.material.dispose();
     rubble.material.dispose();
+    rockMesh.material.dispose();
     for (const l of lights) group.remove(l);
   };
   return { group, ceiling, passages, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids, dispose };
