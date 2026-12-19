@@ -1,7 +1,8 @@
 import { generateFloor } from "../core/floorgen.js";
 import { createRng } from "../core/rng.js";
 import { computeStats } from "../core/loot.js";
-import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens } from "../core/meta.js";
+import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, OFFERS, cacheMotes, perkPrice, copiesOf, rerollCost, rollOffers, runTokens } from "../core/meta.js";
+import { PERKS } from "../core/loot.js";
 import { BOSS } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
 import { coopScale, reviveStep, REVIVE } from "../core/coop.js";
@@ -25,8 +26,9 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
   const player = (id, h, b, k) => {
     const lucky = b.includes("lucky_coin");
     const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
-    return { id, hero: h, boons: b, lucky, nOffers: lucky ? 5 : 4, shopRng, motesEarned: b.includes("head_start") ? 25 : 0,
-      perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, lucky ? 5 : 4, []), rerollsThisVisit: 0,
+    const nOffers = lucky ? OFFERS.lucky : OFFERS.base;
+    return { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: b.includes("head_start") ? 25 : 0,
+      perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, nOffers, []), rerollsThisVisit: 0,
       input: null, cam: null, fx: fxFor(id), revT: 0 };
   };
   const me = player("host", hero, boons, 0);
@@ -54,15 +56,15 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     // Buys the offer in a slot: false (nothing changes) when the slot is empty or the Motes are short.
     buy(slot, p = me) {
       const id = p.offers[slot];
-      if (!id) return false;
-      const price = perkPrice(id, p.perksBought);
+      if (!id || (PERKS.find((q) => q.id === id).unique && p.perks[id] > 0)) return false;
+      const price = perkPrice(id, p.perksBought, copiesOf(p.offers, id)); // repeats on offer are bargains
       if (p.motesEarned < price) return false;
       p.motesEarned -= price;
       p.perksBought++;
       self.grant(id, 1, p);
       if (id === "second_wind") p.hero.heal(20);
       if (p === me) emit("sound", "pickup");
-      p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)));
+      p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)), p.perks);
       return true;
     },
     reroll(p = me) {
@@ -70,7 +72,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
       if (p.motesEarned < cost) return false;
       p.motesEarned -= cost;
       p.rerollsThisVisit++;
-      p.offers = rollOffers(p.shopRng, p.nOffers, []);
+      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks);
       return true;
     },
     setInput(id, input, cam) { const p = self.player(id); if (p) { p.input = input; p.cam = cam; } },

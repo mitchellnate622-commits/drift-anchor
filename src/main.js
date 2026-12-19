@@ -10,7 +10,7 @@ import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
-import { perkPrice, rerollCost, pickBoon, runTokens } from "./core/meta.js";
+import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf } from "./core/meta.js";
 import { RIFT_BLADE, ENEMIES, BOSS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS } from "./core/coop.js";
@@ -568,7 +568,7 @@ function openShop() {
   paused = true;
   input.setPointerLock(false);
   ui.showRunShop({
-    motes: () => run.motesEarned, offers: () => run.offers, price: (id) => perkPrice(id, run.perksBought),
+    motes: () => run.motesEarned, offers: () => run.offers, price: (id) => perkPrice(id, run.perksBought, copiesOf(run.offers, id)),
     rerollCost: () => rerollCost(run.rerollsThisVisit, run.boons.includes("lucky_coin")), owned: (id) => run.perks[id] ?? 0,
     onBuy: (slot) => run.buy(slot), onReroll: () => run.reroll(),
   }).then(() => {
@@ -586,9 +586,9 @@ function openGuestShop() {
   input.setPointerLock(false);
   const E = () => mirror.econ, lucky = mirror.boons.includes("lucky_coin");
   ui.showRunShop({
-    motes: () => E().m, offers: () => E().o, price: (id) => perkPrice(id, E().pb), rerollCost: () => rerollCost(E().rr, lucky), owned: (id) => E().pk[id] ?? 0,
+    motes: () => E().m, offers: () => E().o, price: (id) => perkPrice(id, E().pb, copiesOf(E().o, id)), rerollCost: () => rerollCost(E().rr, lucky), owned: (id) => E().pk[id] ?? 0,
     onBuy: (slot) => {
-      const e = E(), id = e.o[slot], price = id && perkPrice(id, e.pb);
+      const e = E(), id = e.o[slot], price = id && perkPrice(id, e.pb, copiesOf(e.o, id));
       if (!id || e.m < price) return false;
       net.link.send("host", { t: "buy", slot });
       e.m -= price; e.pb++; e.pk = { ...e.pk, [id]: (e.pk[id] ?? 0) + 1 }; e.o = e.o.map((x, i) => (i === slot ? null : x));
@@ -942,6 +942,7 @@ function testHooks() {
       bossKilled: () => run.bossKilled,
       perks: () => ({ ...run.perks }),
       offers: () => [...run.offers],
+      setOffers: (o) => { run.offers = [...o]; }, // test-only: a chosen roll
       buy: (slot) => run.buy(slot),
       reroll: () => run.reroll(),
     },

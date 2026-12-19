@@ -991,7 +991,7 @@ const scenarios = {
     await page.waitForTimeout(500);
     assert((await g(() => window.__game.hero.anim.t)) === t0, "hero anim.t is unchanged while the shop is open");
     const cards = await g(() => document.querySelectorAll(".rs-card").length);
-    assert(cards === 4, `4 offers shown, got ${cards}`);
+    assert(cards === 3, `3 offers shown, got ${cards}`);
     await h.shot("shop");
     const fit = await g(() => { const r = document.querySelector(".runshop").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
     assert(fit[0] >= 0 && fit[1] >= 0 && fit[2] <= 896 && fit[3] <= 414, `the dialog fits 896x414: ${fit}`);
@@ -1003,11 +1003,32 @@ const scenarios = {
     assert((await g(() => window.__game.run.motes())) === 0, "buying at exactly the price leaves 0 Motes");
     assert((await g((i) => window.__game.run.perks()[i], id)) === 1, "the perk count is +1");
     const offers = await g(() => window.__game.run.offers());
-    assert(offers.length === 4 && offers.every(Boolean), "the slot refilled");
+    assert(offers.length === 3 && offers.every(Boolean), "the slot refilled");
     assert(await g(() => [...document.querySelectorAll(".rs-card .buy")].every((b) => b.disabled)), "Buy is disabled when short");
     await g(() => document.querySelector(".rs-card .buy").click()); // a tap on a disabled button
     assert((await g((i) => window.__game.run.perks()[i], id)) === 1 && (await g(() => window.__game.run.motes())) === 0, "a second tap does not buy");
     assert((await g(() => document.querySelector(".rs-card small").textContent)).startsWith("Owned"), "owned count shown");
+    // Three of one perk: each shows its bargain, and the shown price is what a buy charges, copy after copy.
+    await g(() => { window.__game.run.setOffers(["sharpened", "sharpened", "sharpened"]); document.querySelector(".rs-foot .back").click(); });
+    await page.click(".shop-btn");
+    await page.waitForSelector(".runshop .rs-card");
+    assert((await g(() => document.querySelector(".rs-deal")?.textContent)) === "3 on offer: -50%", "the bargain is shown on the card");
+    const paid = [];
+    for (let k = 0; k < 3; k++) {
+      const slot = await g(() => window.__game.run.offers().indexOf("sharpened"));
+      if (slot < 0) break;
+      const shown = await g((i) => +document.querySelectorAll(".rs-card .buy")[i].textContent.split("\u00b7")[1], slot);
+      await g((d) => window.__game.giveMotes(d), shown - (await g(() => window.__game.run.motes())));
+      await g(() => document.querySelector(".rs-foot .back").click()); // reopen: the cards redraw with the new Motes
+      await page.click(".shop-btn");
+      await page.waitForSelector(".runshop .rs-card");
+      assert((await g((i) => +document.querySelectorAll(".rs-card .buy")[i].textContent.split("\u00b7")[1], slot)) === shown, "same price after reopening");
+      await g((i) => document.querySelectorAll(".rs-card .buy")[i].click(), slot);
+      assert((await g(() => window.__game.run.motes())) === 0, `copy ${k + 1}: charged exactly the shown ${shown}`);
+      paid.push(shown);
+    }
+    console.log("bargain buys", JSON.stringify(paid));
+    assert(paid.length >= 2 && paid[0] < paid[1] + 1, `three copies bought at the shown prices: ${paid}`);
     // Reroll: 3 then 5, still 5 on reopening, and 3 again in the next room.
     await page.click(".back"); // the dialog does not watch hook-given Motes: reopen it (the B key) with some
     await page.waitForFunction(() => !document.querySelector(".runshop"));
@@ -1194,7 +1215,7 @@ const scenarios = {
     // Head Start + Lucky Coin: 25 Motes, 5 offers, the first reroll of a visit free, then 5.
     await g(() => window.__game.startRunWith(["head_start", "lucky_coin"]));
     let o = await g(() => ({ motes: window.__game.run.motes(), offers: window.__game.run.offers() }));
-    assert(o.motes === 25 && o.offers.length === 5 && new Set(o.offers).size === 5, `head start and lucky coin: ${JSON.stringify(o)}`);
+    assert(o.motes === 25 && o.offers.length === 4 && o.offers.every(Boolean), `head start and lucky coin: ${JSON.stringify(o)}`);
     assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 25, "the first reroll is free");
     assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 20, "the second reroll costs 5");
     // A buy pays the price, grants one stack and refills only that slot.

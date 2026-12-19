@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, RARITY_PRICE, MAX_BOONS, BOONS, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens, pickBoon } from "../src/core/meta.js";
+import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, RARITY_PRICE, MAX_BOONS, BOONS, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens, pickBoon, bargain, copiesOf, OFFERS } from "../src/core/meta.js";
 import { PERKS } from "../src/core/loot.js";
 import { defaultSave } from "../src/core/save.js";
 import { createRng } from "../src/core/rng.js";
@@ -29,18 +29,40 @@ test("rerollCost", () => {
   assert.deepEqual([0, 1].map((u) => rerollCost(u, true)), [0, 5]);
 });
 
-test("rollOffers: distinct, length n, keeps slots, deterministic", () => {
-  for (let s = 0; s < 30; s++) {
-    const r = rollOffers(createRng(s), 4);
-    assert.equal(r.length, 4); assert.equal(new Set(r).size, 4);
+test("rollOffers: length n, keeps slots, deterministic; repeats allowed", () => {
+  let repeats = 0;
+  for (let s = 0; s < 300; s++) {
+    const r = rollOffers(createRng(s), 3);
+    assert.equal(r.length, 3);
     assert.ok(r.every((id) => PERKS.some((p) => p.id === id)));
-    const k = rollOffers(createRng(s), 4, [null, "ember", null, "ward"]);
-    assert.equal(k[1], "ember"); assert.equal(k[3], "ward");
-    assert.equal(new Set(k).size, 4); assert.ok(k.every(Boolean));
+    if (new Set(r).size < 3) repeats++;
+    const k = rollOffers(createRng(s), 3, [null, "ember", null]);
+    assert.equal(k[1], "ember"); assert.ok(k.every(Boolean));
   }
-  assert.deepEqual(rollOffers(createRng(7), 5), rollOffers(createRng(7), 5));
-  assert.deepEqual(rollOffers(createRng(1), 4, ["ember"]).slice(0, 1), ["ember"]);
-  assert.equal(rollOffers(createRng(1), 5, ["ember", null, null, null]).length, 5);
+  assert.ok(repeats > 0, "some rolls repeat a perk");
+  assert.deepEqual(rollOffers(createRng(7), 4), rollOffers(createRng(7), 4));
+  assert.equal(OFFERS.base, 3); assert.equal(OFFERS.lucky, 4);
+});
+
+test("Seer's Lens is once-only: at most one per roll, never once owned", () => {
+  let seen = 0;
+  for (let s = 0; s < 300; s++) {
+    const r = rollOffers(createRng(s), 4);
+    const n = r.filter((id) => id === "seer").length;
+    assert.ok(n <= 1, `seed ${s}: ${n} lenses`);
+    seen += n;
+    assert.ok(!rollOffers(createRng(s), 4, [], { seer: 1 }).includes("seer"));
+    assert.ok(!rollOffers(createRng(s), 3, ["seer", null, null]).slice(1).includes("seer"), "kept one, none added");
+  }
+  assert.ok(seen > 0, "it is offered");
+});
+
+test("repeat bargains: 2 on offer -25%, 3 on offer -50%", () => {
+  assert.equal(bargain(1), 1); assert.equal(bargain(2), 0.75); assert.equal(bargain(3), 0.5);
+  assert.equal(perkPrice("sharpened", 0, 2), 6);
+  assert.equal(perkPrice("reach", 2, 3), Math.round(13 * 1.3 * 0.5));
+  assert.equal(copiesOf(["a", "a", "b"], "a"), 2);
+  assert.equal(copiesOf(["a", null, "b"], "c"), 0);
 });
 
 test("runTokens", () => {

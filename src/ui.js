@@ -195,6 +195,7 @@ export const showAltar = ({ can }) => dialog("altar", "Blood altar", ["Offer 20 
 ]);
 
 // The run shop. model: { motes(), offers(), price(id), rerollCost(), owned(id), onBuy(slot) => bool, onReroll() => bool }.
+// price(id) already includes the repeat bargain; a card with repeats on offer says so.
 // Re-renders after every action; resolves when "Back to the fight" is tapped.
 export function showRunShop(model) {
   const box = el("div", "dialog runshop");
@@ -208,10 +209,13 @@ export function showRunShop(model) {
     model.offers().forEach((id, slot) => {
       const perk = PERKS.find((q) => q.id === id);
       if (!perk) return;
-      const price = model.price(id), c = el("div", `rs-card ${perk.rarity}`);
-      const buy = button("buy", `Buy \u00b7 ${price}`, () => { model.onBuy(slot); render(); });
-      buy.disabled = m < price;
-      c.append(el("strong", "", perk.name), el("span", "rs-text", perk.text), el("small", "", `Owned ${model.owned(id)}`), buy);
+      const n = model.offers().filter((x) => x === id).length, price = model.price(id), c = el("div", `rs-card ${perk.rarity}`);
+      const owned = model.owned(id), gone = perk.unique && owned > 0; // a once-only perk just bought
+      const buy = button("buy", gone ? "Owned" : `Buy \u00b7 ${price}`, () => { model.onBuy(slot); render(); });
+      buy.disabled = gone || m < price;
+      c.append(el("strong", "", perk.name), el("span", "rs-text", perk.text), el("small", "", `Owned ${owned}`));
+      if (n > 1) c.append(el("small", "rs-deal", `${n} on offer: -${n >= 3 ? 50 : 25}%`));
+      c.append(buy);
       row.append(c);
     });
     const foot = el("div", "rs-foot");

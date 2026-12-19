@@ -4,13 +4,14 @@ import { PERKS, BASE_STATS, computeStats } from '../src/core/loot.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !~ ${b}`);
 
-test('16 perks, 8 common then 8 rare-or-common in the old item/echo order', () => {
-  assert.equal(PERKS.length, 16);
+test('17 perks: 8 common, 9 rare (Seer\'s Lens last, once-only)', () => {
+  assert.equal(PERKS.length, 17);
   for (const x of PERKS) assert.ok(x.id && x.name && x.text && typeof x.apply === 'function');
-  assert.equal(new Set(PERKS.map((p) => p.id)).size, 16);
+  assert.equal(new Set(PERKS.map((p) => p.id)).size, 17);
+  assert.deepEqual(PERKS.filter((p) => p.unique).map((p) => p.id), ['seer']);
   const rarity = (r) => PERKS.filter((p) => p.rarity === r).map((p) => p.id).sort();
   assert.deepEqual(rarity('common'), ['quickstep', 'second_wind', 'sharpened', 'swift', 'thick', 'thread', 'ward', 'whetstone']);
-  assert.deepEqual(rarity('rare'), ['burning', 'chain', 'coil', 'ember', 'lens', 'reach', 'spin', 'trail']);
+  assert.deepEqual(rarity('rare'), ['burning', 'chain', 'coil', 'ember', 'lens', 'reach', 'seer', 'spin', 'trail']);
   assert.deepEqual(PERKS.slice(0, 3).map((p) => p.id), ['whetstone', 'ember', 'quickstep']);
   assert.equal(PERKS[8].id, 'sharpened');
 });

@@ -17,18 +17,28 @@ export const BOONS = [
 
 export const cacheMotes = (depth) => 10 + 3 * depth;
 
-export function perkPrice(id, bought) {
+export const OFFERS = { base: 3, lucky: 4 };
+// Repeats are bargains: the more copies of a perk on offer, the less each costs.
+export const bargain = (copies) => (copies >= 3 ? 0.5 : copies === 2 ? 0.75 : 1);
+export const copiesOf = (offers, id) => offers.reduce((n, x) => n + (x === id ? 1 : 0), 0);
+
+export function perkPrice(id, bought, copies = 1) {
   const p = PERKS.find((x) => x.id === id);
-  return Math.round(RARITY_PRICE[p.rarity] * (1 + 0.15 * bought));
+  return Math.round(RARITY_PRICE[p.rarity] * (1 + 0.15 * bought) * bargain(copies));
 }
 
 export const rerollCost = (used, freeFirst = false) => (freeFirst && used === 0 ? 0 : 3 + 2 * used);
 
-// keep: ids to leave in their slot, null/missing slots are refilled with distinct ids not already present.
-export function rollOffers(rng, n, keep = []) {
+// keep: ids to leave in their slot; null/missing slots are refilled at random, repeats allowed (they're bargains).
+// A unique perk (Seer's Lens) is never offered once owned, nor twice in one roll.
+export function rollOffers(rng, n, keep = [], owned = {}) {
   const out = Array.from({ length: n }, (_, i) => keep[i] ?? null);
-  const fill = rng.shuffle(PERKS.map((p) => p.id).filter((id) => !out.includes(id)));
-  return out.map((id) => id ?? fill.pop());
+  for (let i = 0; i < n; i++) {
+    if (out[i]) continue;
+    const pool = PERKS.filter((p) => !(p.unique && (owned[p.id] > 0 || out.includes(p.id))));
+    out[i] = pool[Math.floor(rng.next() * pool.length)].id;
+  }
+  return out;
 }
 
 export function runTokens({ rooms, boss, won }) {
