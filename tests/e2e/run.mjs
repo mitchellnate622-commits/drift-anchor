@@ -136,7 +136,7 @@ async function enterRun(page) {
 }
 
 const scenarios = {
-  // Jump (Space), over a low block that stops a walk, the jump attack's landing slam, and a rebound jump key.
+  // Jump (Space), over a low block that stops a walk, the air slash (hits a knight ahead), and a rebound jump key.
   async jump(page, h) {
     await h.waitReady();
     const g = (f, a) => page.evaluate(f, a), hero = () => g(() => window.__game.hero());
@@ -162,19 +162,20 @@ const scenarios = {
     console.log("over", JSON.stringify({ walked, over }));
     assert(over.z < -2.3 && over.y === 0, `jumping, the hero clears it (z ${over.z})`);
 
-    await reset();
-    await g(() => window.__game.spawnAt("knight", 0, 1.4));
+    await g(() => { const G = window.__game; G.placeHero(0, 0, 0); G.spawnAt("knight", 0, 2.2); }); // facing +z, away from the block
     const hp0 = (await g(() => window.__game.enemies()))[0].hp;
     await page.mouse.move(448, 120);
     await page.keyboard.press("Space");
     await air();
     await page.mouse.down(); await page.waitForTimeout(80); await page.mouse.up();
-    await landed();
+    await page.waitForFunction(() => window.__game.hero.anim.action === "airslash", null, { timeout: 3000 });
+    await page.waitForFunction(() => window.__game.hero.anim.p > 0.45, null, { timeout: 3000 });
     await h.shot("jump-attack");
+    await landed();
     await page.waitForTimeout(300);
     const hp1 = (await g(() => window.__game.enemies()))[0]?.hp ?? 0;
-    console.log("slam", JSON.stringify({ hp0, hp1 }));
-    assert(hp0 - hp1 >= 20, `the landing slam hits (${hp0} -> ${hp1})`);
+    console.log("air slash", JSON.stringify({ hp0, hp1 }));
+    assert(hp0 - hp1 >= 20, `the air slash hits (${hp0} -> ${hp1})`);
 
     await g(async () => { const { DEFAULT_KEYS } = await import("/src/core/keys.js"); window.__game.setSetting("keys", { ...DEFAULT_KEYS, jump: "e", shop: " " }); });
     await reset();

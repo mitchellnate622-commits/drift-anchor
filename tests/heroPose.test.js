@@ -122,3 +122,23 @@ test("hitFrac is clamped", () => {
   const o = at({ action: "swing", p: 0.9, hitFrac: 0.95 });
   assert.ok(Number.isFinite(o.rArm.y));
 });
+
+test("the run phase follows ground covered: one step (pi) per step length, so planted feet don't skate", async () => {
+  const { strideStep, LEG, STRIDE_AMP } = await import("../src/core/heroPose.js");
+  const stepLen = 2 * LEG * Math.sin(STRIDE_AMP); // a planted foot sweeps from +amp to -amp under the hips
+  assert.ok(Math.abs(strideStep(stepLen, 1) - Math.PI) < 1e-9);
+  assert.ok(Math.abs(strideStep(2 * stepLen, 1) - 2 * Math.PI) < 1e-9, "linear in distance");
+  assert.ok(strideStep(0.1, 0.3) > strideStep(0.1, 1), "short steps when slow: more phase per metre");
+  assert.equal(strideStep(0, 1), 0, "standing still: no stepping");
+});
+
+test("air pose: knee up rising, legs reaching down falling, an air slash tucks both knees back", async () => {
+  const { createPose, heroPose } = await import("../src/core/heroPose.js");
+  const rise = heroPose({ air: 1, vy: 1 }, createPose()), fall = heroPose({ air: 1, vy: -1 }, createPose());
+  assert.ok(rise.lThigh.x > 0.8 && rise.lShin.x < -0.8, "rising: lead knee up");
+  assert.ok(fall.lThigh.x < rise.lThigh.x && fall.lShin.x > rise.lShin.x, "falling: legs open toward the ground");
+  const slash = heroPose({ air: 1, vy: 0, action: "airslash", p: 0.5, hitFrac: 0.45 }, createPose());
+  assert.ok(slash.lShin.x < -1 && slash.rShin.x < -0.9 && slash.lean > 0.3, "air slash: knees back, body forward");
+  const land = heroPose({ landT: 0.09 }, createPose());
+  assert.ok(land.y < -0.1, "landing squash");
+});

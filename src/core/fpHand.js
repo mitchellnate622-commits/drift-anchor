@@ -30,7 +30,7 @@ export function fpHand(a, out) {
     if (p < 0.85) return circle(out, SPIN_FROM - Math.PI * 2 * ease((p - 0.15) / 0.7));
     return mix(out, ringStart, FP_REST, ease(clamp01((p - 0.85) / 0.15)));
   }
-  if (a.action === "swing") {
+  if (a.action === "swing" || a.action === "airslash") {
     const [start, end] = MOVES[(a.combo ?? 0) % 3];
     const s0 = h - 0.14, s1 = h + 0.08; // the fast sweep brackets the hit frame
     if (p < s0) return mix(out, FP_REST, start, ease(clamp01(p / s0)));

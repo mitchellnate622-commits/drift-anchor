@@ -1,5 +1,5 @@
 import { makeHero, applyHeroPose } from "../world/models.js";
-import { createPose, heroPose, copyPose, crossfade } from "../core/heroPose.js";
+import { createPose, heroPose, copyPose, crossfade, strideStep } from "../core/heroPose.js";
 import { HERO, RIFT_BLADE, JUMP, hitDamage, takeDamage, inSwing } from "../core/combat.js";
 import { pickTarget } from "../core/aim.js";
 import { collide, moveCollide, groundAt } from "../core/collide.js";
@@ -20,9 +20,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   let swingT = 0, swingDur = 0, hitAt = 0, hitDone = true, combo = 0, sinceSwing = 9;
   let skillCd = 0, dashT = 0, dashDx = 0, dashDz = 0, iT = 0, hurtT = 0, dashX0 = 0, dashZ0 = 0;
   let charges = stats.dashCharges;
-  let vy = 0, plunging = false; // jump: vertical speed; diving after an attack in the air
+  let vy = 0, airSwing = false, airUsed = false, lungeT = 0; // jump: vertical speed; the air slash (one per jump)
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
-  const anim = { air: 0, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
+  const anim = { air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
   const pose = createPose(), from = createPose(), { gear, halo } = obj.userData;
   let killed = false; // set by strike(): this hit or its arcs killed something
   let skillT = 0, px = 0, pz = 0, pf = 0, fadeT = 0, lastAction = "none"; // fade: crossfade from the pose shown at an action switch
@@ -62,7 +62,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     // carry on (or lay a fire strip from old-room coordinates) after a door.
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
-      self.y = vy = 0; plunging = false; // doors and resets land on the floor
+      self.y = vy = lungeT = 0; airSwing = airUsed = false; // doors and resets land on the floor
       dashT = 0;
       self.target = null; // a new room's enemies are new records
       px = x; pz = z; pf = facing; // a teleport is not a run
@@ -111,7 +111,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       const s = self.stats;
       iT -= dt; skillCd -= dt; sinceSwing += dt;
       charges = Math.min(s.dashCharges, charges + dt / HERO.dashCd);
-      fall(dt, room, enemies, fx); // first, so a hero downed in the air still drops
+      fall(dt, room); // first, so a hero downed in the air still drops
       if (self.dead || anim.victoryP >= 0) { obj.position.y = self.y; return animate(dt); } // pose only: death and victory play under the end dialog
       if (input.pressed.has("jump") && !self.airborne && dashT <= 0) { vy = JUMP.v; self.onSound?.("dash"); }
 
@@ -130,6 +130,11 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         dashX0 = self.x; dashZ0 = self.z;
         self.onSound?.("dash");
         self.onDash?.(self.x, self.z, Math.atan2(dashDx, dashDz));
+      }
+      if (lungeT > 0) { // the air slash carries the hero forward
+        const k = JUMP.air.lunge * Math.min(dt, lungeT);
+        moveCollide(self, Math.sin(self.facing) * k, Math.cos(self.facing) * k, R, room.solids, room.doors);
+        lungeT -= dt;
       }
       if (dashT > 0) {
         const step = (HERO.dashDist / HERO.dashTime) * Math.min(dt, dashT); // exactly dashDist in total
@@ -152,16 +157,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         else if (camAim) self.facing = Math.atan2(fwd.x, fwd.z); // shift lock: the body looks where the camera does
       }
       if (sinceSwing > RIFT_BLADE.comboWindow) combo = 0;
-      if (swingT <= 0 && !plunging && input.held.has("attack") && self.y > groundAt(self.x, self.z, self.y, room.solids) + 0.3) {
-        // Jump attack: dive blade-first; the slam lands in fall().
-        plunging = true;
-        vy = Math.min(vy, JUMP.plungeV);
-        combo = 2; // the overhead chop's pose
-        swingDur = swingT = 0.4;
-        hitDone = true; // no ordinary hit: the landing does the damage
-        self.onSound?.("swing");
-        self.onSwing?.(combo);
-      } else if (swingT <= 0 && !plunging && input.held.has("attack")) {
+      const inAir = self.y > groundAt(self.x, self.z, self.y, room.solids) + 0.3, A = JUMP.air;
+      if (swingT <= 0 && input.held.has("attack") && !(inAir && airUsed)) {
         // Aim: the locked target first; with shift lock (or in first person) the camera's forward, nudged to
         // the assist target; otherwise where the hero moves or faces. With no target, melee magnetism snaps
         // to the nearest enemy within 1.5x range and +-60 degrees.
@@ -174,27 +171,30 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
           i = magnet(list, range * 1.5);
         }
         if (i >= 0) self.facing = Math.atan2(list[i].x - self.x, list[i].z - self.z);
-        swingDur = swingT = RIFT_BLADE.swing / s.attackSpeedMul;
-        hitAt = swingDur * 0.6;
+        airSwing = inAir;
+        swingDur = swingT = (inAir ? A.swing : RIFT_BLADE.swing) / s.attackSpeedMul;
+        hitAt = swingDur * (inAir ? 0.55 : 0.6);
         hitDone = false;
-        fx.slash(self.x, self.z, self.facing, range, RIFT_BLADE.arcDeg, CYAN, swingDur * 0.8);
+        if (inAir) { airUsed = true; lungeT = A.lungeT; vy = Math.max(vy, A.lift); } // a lunge and a moment's hang
+        fx.slash(self.x, self.z, self.facing, inAir ? A.range * s.rangeMul : range, inAir ? A.arc : RIFT_BLADE.arcDeg, CYAN, swingDur * 0.8);
         self.onSound?.("swing");
-        self.onSwing?.(combo);
+        self.onSwing?.(inAir ? 0 : combo);
       }
       if (swingT > 0) {
         swingT -= dt;
         if (!hitDone && swingT <= hitAt) {
           hitDone = true;
-          const base = RIFT_BLADE.combo[combo];
+          const base = airSwing ? JUMP.air.dmg : RIFT_BLADE.combo[combo];
+          const reach = airSwing ? JUMP.air.range * s.rangeMul : range, arc = airSwing ? JUMP.air.arc : RIFT_BLADE.arcDeg;
           let landed = 0;
           killed = false;
           for (let j = list.length - 1; j >= 0; j--) {
             const e = list[j];
-            if (e.alive && inSwing(self, e, range + e.radius, RIFT_BLADE.arcDeg)) landed = Math.max(landed, strike(e, base, enemies, fx));
+            if (e.alive && inSwing(self, e, reach + e.radius, arc)) landed = Math.max(landed, strike(e, base, enemies, fx));
           }
           if (landed) self.onHitLanded?.(landed, false, killed);
         }
-        if (swingT <= 0) { combo = (combo + 1) % RIFT_BLADE.combo.length; sinceSwing = 0; }
+        if (swingT <= 0) { if (!airSwing) combo = (combo + 1) % RIFT_BLADE.combo.length; airSwing = false; sinceSwing = 0; }
       }
 
       if (input.pressed.has("skill") && skillCd <= 0) {
@@ -236,28 +236,16 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     animate, // pose only, for when update is not called (the hub, the death screen)
   };
 
-  // Gravity and landing (on the floor or on top of a low block). A dive that lands slams the ground around it.
-  function fall(dt, room, enemies, fx) {
+  // Gravity and landing (on the floor or on top of a low block).
+  function fall(dt, room) {
     const y0 = self.y, floor = groundAt(self.x, self.z, y0, room.solids);
     if (y0 <= floor && vy <= 0) { self.y = floor; vy = 0; return; }
     vy -= JUMP.g * dt;
     self.y += vy * dt;
     const g = groundAt(self.x, self.z, y0, room.solids); // what was under the feet before this step
     if (self.y > g) return;
-    self.y = g; vy = 0;
-    if (!plunging) return;
-    plunging = false;
-    if (self.dead) return;
-    const S = JUMP.slam, list = enemies.list();
-    let landed = 0;
-    killed = false;
-    fx.slash(self.x, self.z, self.facing, S.radius, 360, CYAN, 0.3);
-    fx.hitSpark(self.x, self.z, S.dmg * 2);
-    for (let j = list.length - 1; j >= 0; j--) {
-      const e = list[j];
-      if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= S.radius + e.radius && (e.y ?? 0) < self.y + 2.5) landed = Math.max(landed, strike(e, S.dmg, enemies, fx));
-    }
-    self.onHitLanded?.(landed || 1, true, killed); // the slam shakes even on a miss
+    if (vy < -3) anim.landT = 0; // a real drop, not a step off a ledge's lip
+    self.y = g; vy = 0; airUsed = false;
   }
 
   // Advances the pose clock and applies heroPose. Paused means not called, so every pose freezes.
@@ -265,13 +253,16 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     const a = anim, k = 1 - Math.exp(-12 * dt);
     a.t += dt;
     a.air += ((self.airborne ? 1 : 0) - a.air) * Math.min(1, dt * 14);
+    a.vy = vy / JUMP.v;
+    a.landT += dt;
+    const dist = Math.hypot(self.x - px, self.z - pz);
     const v = dt > 0 ? Math.hypot(self.x - px, self.z - pz) / (dt * self.stats.moveSpeed) : 0;
     let df = self.facing - pf;
     df -= Math.round(df / TAU) * TAU;
     a.speed += (Math.min(1, v) - a.speed) * k;
     a.turn += ((dt > 0 ? df / dt : 0) - a.turn) * k;
     px = self.x; pz = self.z; pf = self.facing;
-    a.phase += dt * (9 + 8 * a.speed); // stride cadence matched to run speed, so feet slide less
+    if (!self.airborne && dashT <= 0 && lungeT <= 0) a.phase += strideStep(dist, a.speed); // steps follow the ground covered
     a.hurtT += dt;
     hurtT -= dt; // the red hurt tint, here so it also fades on the death screen
     for (let i = 0; i < mats.length; i++) {
@@ -283,7 +274,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     if (a.victoryP >= 0) a.victoryP = Math.min(1, a.victoryP + dt / 0.8);
     a.dashP = dashT > 0 ? 1 - dashT / HERO.dashTime : -1; // dash progress even while a swing owns the pose
     if (skillT > 0) { a.action = "skill"; a.p = 1 - skillT / SPIN; }
-    else if (swingT > 0) { a.action = "swing"; a.p = 1 - swingT / swingDur; a.combo = combo; a.hitFrac = 1 - hitAt / swingDur; } // a swing under a dash keeps its pose and trail
+    else if (swingT > 0) { a.action = airSwing ? "airslash" : "swing"; a.p = 1 - swingT / swingDur; a.combo = airSwing ? 0 : combo; a.hitFrac = 1 - hitAt / swingDur; } // a swing under a dash keeps its pose and trail
     else if (dashT > 0) { a.action = "dash"; a.p = 1 - dashT / HERO.dashTime; }
     else { a.action = "none"; a.p = 0; }
     if (a.action !== lastAction) { copyPose(pose, from); fadeT = FADE; lastAction = a.action; } // e.g. a dash mid-swing

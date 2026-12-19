@@ -22,8 +22,14 @@ function swingCurve(p, hitFrac) {
 
 const act = createPose();
 
+// Leg length (hip to sole, m) and the thigh swing at full run (rad). A planted foot sweeps from +amp to -amp under
+// the hips: one step covers 2 * LEG * sin(amp), so the phase advances pi per that distance (strideStep) and the
+// feet keep pace with the ground at any speed.
+export const LEG = 0.92, STRIDE_AMP = 0.8;
+export const strideStep = (dist, speed) => (dist * Math.PI) / (2 * LEG * Math.sin(Math.max(0.3, STRIDE_AMP * speed)));
+
 function runLayer(q, t, ph, speed, turn) {
-  const amp = 0.9 * speed, sw = Math.sin(ph) * amp;
+  const amp = STRIDE_AMP * speed, sw = Math.sin(ph) * amp;
   for (let i = 0; i < JOINTS.length; i++) { const j = q[JOINTS[i]]; j.x = j.y = j.z = 0; }
   q.y = 0.02 * Math.sin(t * 1.6) * (1 - speed) + 0.04 * Math.abs(Math.cos(ph)) * speed;
   q.lean = 0.25 * speed;
@@ -49,6 +55,7 @@ export function heroPose(s, out) {
   const action = s.action ?? "none", p = s.p ?? 0;
   runLayer(out, t, phase, speed, turn);
 
+  let slashW = 0; // how much an air slash owns the legs
   if (action !== "none") {
     const q = act, c = s.combo | 0;
     runLayer(q, t, phase, speed, turn);
@@ -67,6 +74,14 @@ export function heroPose(s, out) {
         q.lArm.x = lerp(-2.4, -0.4, u); q.lArm.z = -0.3;
         q.spine.x = lerp(-0.5, 0.45, u); q.hips.y = 0.1; q.lean = 0.35 * u;
       }
+    } else if (action === "airslash") { // a lunging sweep: body forward, blade flat right to left, knees tucked behind
+      const u = swingCurve(p, hitFrac);
+      q.lean = 0.5; q.spine.x = 0.25; q.head.x = -0.3;
+      q.rArm.x = -1.5; q.rArm.y = lerp(-1.3, 1.9, u); q.rFore.x = -0.05; q.blade.x = 1.15;
+      q.hips.y = lerp(-0.6, 0.6, u); q.spine.y = lerp(-0.45, 0.45, u);
+      q.lArm.x = 0.7; q.lArm.z = 1.0; // the off arm flung back for balance
+      q.lThigh.x = -0.15; q.lShin.x = -1.5; q.rThigh.x = 0.4; q.rShin.x = -1.25;
+      q.coat.x = 0.9; q.scarf.x = 1.4;
     } else if (action === "dash") {
       const k = Math.sin(Math.PI * clamp(p, 0, 1));
       q.y = -0.25 * k; q.spine.x = 0.7 * k; q.lean = 0.4 * k;
@@ -79,6 +94,7 @@ export function heroPose(s, out) {
     }
     // envelope: action layer fades in/out over the run layer (slow enough to keep the strike the fastest segment)
     const w = smooth(p / 0.2) * smooth((1 - p) / 0.3);
+    if (action === "airslash") slashW = w;
     const hipsY = q.hips.y;
     out.y = lerp(out.y, q.y, w); out.lean = lerp(out.lean, q.lean, w); out.tilt = lerp(out.tilt, q.tilt, w);
     for (let i = 0; i < JOINTS.length; i++) {
@@ -88,10 +104,24 @@ export function heroPose(s, out) {
     if (action === "skill") out.hips.y = hipsY; // full turns: 2*pi is the same facing as 0
   }
 
-  const air = s.air ?? 0; // airborne 0..1: knees tucked, arms out for balance
+  // Airborne (air 0..1, vy: vertical speed over the jump speed): rising, the lead knee drives up and the trail leg
+  // hangs back; falling, both legs open and reach for the floor; the coat and scarf lift. An air slash keeps its legs.
+  const air = (s.air ?? 0) * (1 - slashW);
   if (air > 0) {
-    out.lThigh.x += 0.9 * air; out.rThigh.x += 0.3 * air; out.lShin.x -= 1.2 * air; out.rShin.x -= 0.9 * air;
-    out.lArm.z += 0.4 * air; out.coat.x += 0.3 * air; out.scarf.x += 0.5 * air;
+    const up = clamp(s.vy ?? 0, 0, 1), down = clamp(-(s.vy ?? 0), 0, 1), mid = 1 - up - down;
+    out.lThigh.x = lerp(out.lThigh.x, 1.1 * up + 0.7 * mid + 0.35 * down, air);
+    out.lShin.x = lerp(out.lShin.x, -1.3 * up - 0.9 * mid - 0.3 * down, air);
+    out.rThigh.x = lerp(out.rThigh.x, -0.35 * up - 0.1 * mid + 0.15 * down, air);
+    out.rShin.x = lerp(out.rShin.x, -0.5 * up - 0.6 * mid - 0.2 * down, air);
+    out.lean = lerp(out.lean, 0.15 * up + 0.05 * mid - 0.05 * down, air);
+    out.lArm.z += 0.6 * air; out.lArm.x -= 0.3 * up * air;
+    out.coat.x += (0.2 + 0.5 * down) * air; out.scarf.x += (0.4 + 0.6 * down) * air;
+  }
+  const landT = s.landT ?? Infinity; // a short squash as the feet hit the floor
+  if (landT < 0.18) {
+    const k = Math.sin((Math.PI * landT) / 0.18);
+    out.y -= 0.16 * k; out.lean += 0.15 * k;
+    out.lThigh.x += 0.55 * k; out.rThigh.x += 0.55 * k; out.lShin.x -= 0.8 * k; out.rShin.x -= 0.8 * k;
   }
 
   if (hurtT < 0.25) { const f = 1 - hurtT / 0.25; out.spine.x -= 0.5 * f; out.head.x -= 0.3 * f; out.lean -= 0.2 * f; }

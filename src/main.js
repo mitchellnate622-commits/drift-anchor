@@ -134,7 +134,7 @@ function moveFx() {
   if (a.action === "skill" && lastAction !== "skill") { if (hero.skillKind === "spin") fx.spinBurst(hero.x, hero.z, RIFT_BLADE.skill.radius); fx.trail.begin(3); }
   lastAction = a.action;
   // Sampled while the action layer is strong (heroPose's envelope ramps over p < 0.2 and p > 0.7).
-  if ((a.action !== "swing" && a.action !== "skill") || hero.dead) fx.trail.end();
+  if ((a.action !== "swing" && a.action !== "skill" && a.action !== "airslash") || hero.dead) fx.trail.end();
   else if (a.p > 0.1 && a.p < 0.85 && !cam.firstPerson) fx.trail.push(bladeTip.getWorldPosition(tipW), bladeTip.parent.getWorldPosition(hiltW));
   if (hero.dead) dashGhosts = 0;
   if (dashGhosts === 2 && (a.dashP < 0 || a.dashP >= 0.5)) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 1; }
