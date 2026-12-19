@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { enemyTemplate, createBlobs } from "../world/models.js";
-import { createActorMaterial, createActorOutline } from "../render/actorShader.js";
+import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
 import { ENEMIES, BOSS, inSwing } from "../core/combat.js";
 import { collide } from "../core/collide.js";
 import { enemyPose, ACTIONS } from "../core/enemyPose.js";
@@ -18,6 +18,7 @@ function createCrowd(scene, kind, cap) {
   const pose = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
   geom.setAttribute("aPose", pose);
   const body = new THREE.InstancedMesh(geom, createActorMaterial(kind), cap);
+  body.customDepthMaterial = createActorDepthMaterial(kind); // cast while realShadows(true); the outline never casts
   const line = new THREE.InstancedMesh(geom, createActorOutline(kind), cap);
   const mats = body.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   line.instanceMatrix = mats;
@@ -36,6 +37,7 @@ function createCrowd(scene, kind, cap) {
     a.needsUpdate = true;
   };
   return {
+    body,
     begin() { n = 0; mLo = pLo = cap; mHi = pHi = -1; },
     // m: 16 floats (column-major), p: 4 floats, both Float32Arrays so the compare is exact.
     add(m, p) {
@@ -79,6 +81,12 @@ export function createEnemies(scene, quality = "low") {
 
   const self = {
     quality,
+    blobs: blobs.mesh,
+    // Medium/High: the crowds cast real shadows and the blobs hide. Low: blobs only (the static map would freeze actors).
+    realShadows(on) {
+      for (const k of KINDS) crowds[k].body.castShadow = on;
+      blobs.mesh.visible = !on;
+    },
     onKill: null,
     onBossDead: null,
     onSound: null,

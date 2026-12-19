@@ -130,7 +130,8 @@ async function enterRun(page) {
   await page.click(".hub-btn.enter");
   await page.waitForFunction(() => window.__game.state() === "run");
   await page.waitForSelector("#overlay .dialog[data-kind=intro]");
-  await page.click("#overlay"); // a tap dismisses the world intro
+  // A tap dismisses the world intro; on a slow (software GL, High) frame it may close itself first (3.5 s).
+  await page.click("#overlay", { timeout: 5000 }).catch(() => {});
   await page.waitForSelector("#overlay", { state: "hidden" });
 }
 
@@ -466,7 +467,7 @@ const scenarios = {
       await page.waitForTimeout(2500);
       const i = await h.info();
       console.log(`crowd ${view}`, JSON.stringify(i));
-      assert(i.calls < 140, `crowd ${view}: calls ${i.calls} < 140 (instanced crowds)`);
+      assert(i.calls < 140, `crowd ${view}: calls ${i.calls} < 140 (instanced crowds, shadow pass included)`);
       await h.shot(`view-crowd-${view}`);
     }
     // Room swaps must not leak GPU geometries.
@@ -1109,6 +1110,59 @@ const scenarios = {
     assert(new RegExp(`Rift Tokens ${15 - 3 + earned}\\b`).test(await page.textContent(".hub-stats")), "the hub shows the total");
     console.log("economy-run", JSON.stringify({ rooms: t.rooms, tokens: 15 - 3 + earned }));
   },
+  // High on a phone (no saved quality): real shadows from the hero (drawn after the style pass, cast by its
+  // world-scene proxy) and from a knight's bent limbs; then Low from the pause menu, at once and in the next room.
+  shadows: async (page, h) => {
+    await h.waitReady();
+    const sh = () => page.evaluate(() => window.__game.shadows());
+    let s = await sh();
+    assert(s.dynamic && !s.blobs && s.hero && s.map === 2048, `phone default is High with real shadows: ${JSON.stringify(s)}`);
+    // Side-lit views: the camera looks across the sun (from +x, +z), so shadows fall to the right of the screen.
+    await page.evaluate(() => {
+      const g = window.__game;
+      g.godMode(true); g.placeHero(0, 1, 0); g.camera.preset("third");
+      g.camera.yaw = Math.atan2(0.61, -0.79); g.camera.dist = 3; g.camera.pitch = 0.85; g.camera.snap();
+    });
+    await page.waitForTimeout(1500);
+    await h.shot("shadow-hero");
+    await page.evaluate(() => { const g = window.__game; g.clearAll(); g.placeHero(0, 0); g.spawn("knight"); });
+    await page.evaluate(() => {
+      const g = window.__game;
+      let placed = false;
+      g.holdWhen(() => {
+        const e = g.enemies().find((q) => q.kind === "knight");
+        if (!e || g.enemyState("knight") !== "windup") return false;
+        if (!placed) { // once, early in the windup: the knight turns to the hero before the blade is up
+          placed = true;
+          g.placeHero(e.x + 0.61 * 2.5, e.z - 0.79 * 2.5);
+          g.camera.yaw = Math.atan2(0.61, -0.79); g.camera.dist = 3; g.camera.pitch = 0.85; g.camera.snap();
+        }
+        return g.enemyProgress("knight") >= 0.85;
+      }, 0.3);
+    });
+    await page.waitForFunction(() => window.__game.paused(), null, { timeout: 30000 });
+    await page.waitForTimeout(150);
+    await h.shot("shadow-knight");
+    await page.evaluate(() => window.__game.release());
+    const calls = (await h.info()).calls;
+    assert(calls <= 150, `calls ${calls} <= 150`);
+
+    // Low through the pause menu: static map, blobs back, the hero proxy off. No errors (checked by the runner).
+    await page.click(".menu-btn");
+    await page.waitForSelector("#menu .dialog");
+    await page.click("#menu .seg [data-q=low]");
+    await page.click("#menu .resume");
+    await page.waitForTimeout(500);
+    s = await sh();
+    assert(!s.dynamic && s.blobs && !s.hero, `Low at once: ${JSON.stringify(s)}`);
+    const dir = await page.evaluate(() => { window.__game.clearAll(); return Object.keys(window.__game.run.rooms()[0].doors)[0]; });
+    assert(await page.evaluate((d) => window.__game.run.enterDoor(d), dir), "next room");
+    await page.evaluate(() => window.__game.spawn("knight", 2));
+    await page.waitForTimeout(1500);
+    s = await sh();
+    assert(!s.dynamic && s.blobs && !s.hero, `Low in the next room: ${JSON.stringify(s)}`);
+    await h.shot("shadow-low");
+  },
   storm: async (page, h) => {
     await h.waitReady();
     await page.evaluate(() => {
@@ -1145,8 +1199,9 @@ const scenarios = {
     console.log("after clearAll", JSON.stringify(after));
     assert(after.fx.effects === 0 && after.fx.numbers === 0 && after.p === 0 && after.e === 0, "clearAll leaves nothing live");
     console.log("storm", JSON.stringify({ maxP, maxCalls, maxFx, maxNum, kills }));
-    assert(maxP <= 60, `projectiles ${maxP} <= 60 (low cap)`);
-    assert(maxFx <= 40 && maxNum <= 20, `effects ${maxFx} <= 40, numbers ${maxNum} <= 20`);
+    const cap = await page.evaluate(async () => { const { CAPS } = await import("/src/game/fx.js"); return Object.values(CAPS).find((c) => c.effects === window.__game.fxCap()); });
+    assert(maxP <= cap.projectiles, `projectiles ${maxP} <= ${cap.projectiles}`);
+    assert(maxFx <= cap.effects && maxNum <= cap.numbers, `effects ${maxFx} <= ${cap.effects}, numbers ${maxNum} <= ${cap.numbers}`);
     assert(maxCalls <= 150, `calls ${maxCalls} <= 150`);
   },
 };
@@ -1176,7 +1231,9 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${["full", "slowsave", "boons", "economy-run"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}`);
+  // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
+  const low = ["full", "hero-anim", "moves", "aim", "economy"].includes(name);
+  await page.goto(`http://localhost:8080/?test=1${["full", "slowsave", "boons", "economy-run"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

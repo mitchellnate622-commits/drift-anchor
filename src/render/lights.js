@@ -7,10 +7,17 @@ export function createLightRig(def, shadowSize) {
     const sun = new THREE.DirectionalLight(def.sun.color, def.sun.intensity);
     sun.position.fromArray(def.sun.dir).normalize().multiplyScalar(20);
     if (cast) {
+      const s = sun.shadow;
       sun.castShadow = true;
-      sun.shadow.normalBias = 0.03;
-      sun.shadow.mapSize.setScalar(shadowSize);
-      Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 45 }).updateProjectionMatrix();
+      s.bias = -0.0004;
+      s.normalBias = 0.02;
+      s.radius = 2.5; // PCF taps spread over 2.5 texels: a soft edge (three 0.187's PCFShadowMap is the soft one)
+      s.mapSize.setScalar(shadowSize);
+      // Up = world -z keeps the 18 x 12 floor square to the map: it then fits -8.2..8.2 x -6.8..6.8 in light space
+      // (with the default up the diagonal sun spreads it to +-10.3 x +-9.4, past these bounds).
+      s.camera.up.set(0, 0, -1);
+      Object.assign(s.camera, { left: -11, right: 11, top: 8, bottom: -8, near: 4, far: 32 }).updateProjectionMatrix();
+      s.camera.layers.enable(1); // layer 1: shadow-only casters (the hero's proxy), never seen by the view camera
     }
     return [hemi, sun];
   };

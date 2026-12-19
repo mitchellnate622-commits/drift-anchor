@@ -157,3 +157,18 @@ export function createActorOutline(kind) {
       }`,
   });
 }
+
+// The crowd's shadow caster (customDepthMaterial): the same bend, so a raised blade casts a raised shadow.
+// Default depth packing, like three's own shadow depth material: 0.187 reads the shadow map's depth texture.
+export function createActorDepthMaterial(kind) {
+  const m = new THREE.MeshDepthMaterial();
+  const uPivots = { value: pivots(kind) };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uPivots = uPivots;
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", `#include <common>\n${chunk(kind)}`)
+      .replace("#include <begin_vertex>", "vec3 transformed = position, actorN = normal;\nactorDeform(transformed, actorN);");
+  };
+  m.customProgramCacheKey = () => "actor-depth-" + kind;
+  return m;
+}

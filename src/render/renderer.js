@@ -20,8 +20,8 @@ const STYLE_FRAG = `
 export function createRenderer(canvas, quality = "medium") {
   const three = new THREE.WebGLRenderer({ canvas, antialias: quality !== "low", powerPreference: "high-performance" });
   three.shadowMap.enabled = true;
+  // PCFShadowMap: in three 0.187 it is the soft, radius-filtered one (PCFSoftShadowMap was removed and falls back to it).
   three.shadowMap.type = THREE.PCFShadowMap;
-  three.shadowMap.autoUpdate = false;
   three.info.autoReset = false;
 
   const rt = new THREE.WebGLRenderTarget(1, 1, { depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType) });
@@ -45,9 +45,17 @@ export function createRenderer(canvas, quality = "medium") {
   const buf = new THREE.Vector2();
   const self = {
     three,
-    shadowSize: quality === "low" ? 512 : 1024,
+    shadowSize: { low: 512, medium: 1024, high: 2048 }[quality] ?? 1024,
+    dynamicShadows: false,
+    // Medium/High: the shadow map is redrawn every frame (actors cast). Low: drawn once per room (renderShadows),
+    // actors keep blob shadows. Applies at once; the map size stays until the next start.
+    setQuality(q) {
+      self.dynamicShadows = q !== "low";
+      three.shadowMap.autoUpdate = self.dynamicShadows;
+      three.shadowMap.needsUpdate = true; // back on Low: redraw the static map now, without the actors
+    },
     setPixelRatio(r) {
-      three.setPixelRatio(Math.min(1.5, Math.max(0.5, r)));
+      three.setPixelRatio(Math.min(2, Math.max(0.5, r)));
       self.resize();
     },
     resize() {
@@ -82,6 +90,7 @@ export function createRenderer(canvas, quality = "medium") {
       for (const s of scenes) three.compile(s, camera);
     },
   };
+  self.setQuality(quality);
   self.setPixelRatio(window.devicePixelRatio);
   return self;
 }

@@ -4,7 +4,7 @@ import { createLightRig } from "./render/lights.js";
 import { STYLES } from "./render/styles.js";
 import { MEDIEVAL } from "./world/medieval.js";
 import { buildRoom, CEILING_Y } from "./world/room.js";
-import { enemyTemplate, poseHero } from "./world/models.js";
+import { enemyTemplate, poseHero, heroShadowProxy } from "./world/models.js";
 import { createCamera } from "./camera.js";
 import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
@@ -55,9 +55,11 @@ store.load().then((s) => {
   else if (changed) store.save(save); // ours is newer: make sure it reaches the db too
 }).finally(() => { loaded = true; ui.setBoonsReady(true); }); // load() settles within the store's timeout
 
-// Quality: shadow map size and effect caps are fixed at start; the pixel-ratio range applies at once.
-const quality = save.settings.quality ?? (matchMedia("(pointer: coarse)").matches ? "low" : "medium");
-const DYN = { low: { start: 1, max: 1.5 }, medium: { start: 1.25, max: 1.5 }, high: { start: 1.5, max: 1.5 } };
+// Quality: shadow map size and effect caps are fixed at start; real-time shadows and the pixel-ratio range apply at once.
+// Phones start on High (a saved choice still wins); dynres steps down only if frames get slow.
+// Test-only ?quality= stands in for the default (gameplay-timing e2e scenarios run on Low: software GL is slow on High).
+const quality = save.settings.quality ?? ((test && params.get("quality")) || (matchMedia("(pointer: coarse)").matches ? "high" : "medium"));
+const DYN = { low: { start: 1, max: 1.5 }, medium: { start: 1.5, max: 2 }, high: { start: 2, max: 2 } };
 let dynQ = quality, dyn = createDynRes(DYN[quality]);
 const capDetector = createCapDetector();
 const audio = createAudio();
@@ -99,6 +101,8 @@ function lockCamera(dt) {
 heroScene.add(...rig.hero);
 
 const hero = createHero(heroScene, computeStats({}, []));
+const heroShadow = heroShadowProxy(hero.obj);
+world.add(heroShadow.group);
 const caps = CAPS[quality === "high" ? "medium" : quality];
 const fx = createFx(world, caps, hero.obj.userData.ghost);
 const enemies = createEnemies(world, quality);
@@ -179,6 +183,9 @@ function applySettings() {
   input.setPointerLock(hero.shiftLock && state === "run" && !ui.menuOpen());
   relayout = true; // Lock lights up with shift lock
   if (q !== dynQ) { dynQ = q; dyn = createDynRes(DYN[q]); }
+  r.setQuality(q);
+  enemies.realShadows(r.dynamicShadows);
+  heroShadow.group.visible = r.dynamicShadows;
 }
 
 function setSetting(key, value) {
@@ -364,6 +371,7 @@ r.three.setAnimationLoop((t) => {
       rm.ceiling.visible = cp.y < CEILING_Y - 0.25; // open from above (top-down view)
       rm.passages.visible = Math.abs(cp.x) < 9 && Math.abs(cp.z) < 6; // a camera behind a doorway would look into one
       placeMarker(hero.target);
+      heroShadow.sync();
       r.render(world, heroScene, camera, def.style, t / 1000);
     }
     drawnPaused = paused;
@@ -414,6 +422,7 @@ function testHooks() {
     save: () => JSON.parse(JSON.stringify(save)),
     saveLoaded: () => loaded,
     info: () => r.info(),
+    shadows: () => ({ dynamic: r.three.shadowMap.autoUpdate, blobs: enemies.blobs.visible, hero: heroShadow.group.visible, map: rig.sun.shadow.mapSize.x }),
     camera: cam,
     fadedWalls: () => cam.faded.size,
     camPos: () => camera.position.toArray(),
