@@ -225,7 +225,7 @@ export function buildRoom(room, world, rng) {
   const rg = [], rc = [], tones = ["#2e2a33", "#3a3540", "#4a3d33", "#55493e", "#26232b", "#6a6a72", "#7a6a58"].map((c) => new THREE.Color(c));
   // depth: metres out from the wall's outer face (kept >= r + 0.1 so nothing pokes into the room)
   const rubbleAt = (geom, ch, a, r, color, depth, tilt = 0, lift = 0.2) => {
-    const d = ch.inner + Math.min(r + 0.1 + depth, 2.7), y = ch.top + r * lift;
+    const d = ch.inner + Math.max(r + 0.1, Math.min(r + 0.1 + depth, 2.7, 3 - r)), y = ch.top + r * lift;
     rg.push(place(geom, ...(ch.alongX ? [a, y, ch.out * d] : [ch.out * d, y, a]), tilt, rng.next() * 6.28, tilt * 0.7));
     rc.push(color);
   };
@@ -246,7 +246,7 @@ export function buildRoom(room, world, rng) {
   };
   for (let i = rng.int(80, 120); i > 0; i--) { // boulders, mostly within ~3 m of the wall
     const r = 0.3 + rng.next() * rng.next() * 1.1, pc = pickChunk(r);
-    if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), Math.min(0.2 + rng.next() ** 2 * 2.4, 3 - r));
+    if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), 0.2 + rng.next() ** 2 * 2.4);
   }
   for (let i = rng.int(16, 22); i > 0; i--) { // big ones piled right at the edge
     const r = 0.8 + rng.next() * 0.8, pc = pickChunk(r);
