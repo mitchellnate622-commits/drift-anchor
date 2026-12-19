@@ -167,7 +167,9 @@ export function createEnemies(scene, quality = "low") {
     },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
     damage(e, n, burn = false) {
-      if (!e.alive || self.puppet) return;
+      if (!e.alive) return;
+      if (self.puppet) { fx?.damageNumber(e.x, e.z, n); fx?.hitSpark(e.x, e.z, n); return; } // a guest's own hit: feedback now, damage on the host
+
       if (self.by) e.by = self.by;
       e.hp -= n;
       e.flashT = FLASH;

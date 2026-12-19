@@ -10,7 +10,7 @@ import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
-import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf } from "./core/meta.js";
+import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf, ALTAR } from "./core/meta.js";
 import { RIFT_BLADE, ENEMIES, BOSS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS } from "./core/coop.js";
@@ -162,7 +162,9 @@ function queueEvent(owner, k, ...a) { if (net?.role === "host" && run?.coop && e
 const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "arc", "ring", "fireStrip", "slash", "afterimage"];
 function relayFx(owner) {
   const w = Object.create(fx);
-  for (const k of RELAY) w[k] = (...a) => { const v = fx[k](...a); queueEvent(owner, k, ...a.map((x) => (typeof x === "number" ? r2(x) : typeof x === "object" ? { x: r2(x.x), z: r2(x.z) } : x))); return v; };
+  // A hit a guest's hero lands (enemies.by) is that guest's: they already drew it from their own swing.
+  const who = () => (owner === "host" && enemies.by ? run?.players.find((p) => p.hero === enemies.by)?.id ?? owner : owner);
+  for (const k of RELAY) w[k] = (...a) => { const v = fx[k](...a); queueEvent(who(), k, ...a.map((x) => (typeof x === "number" ? r2(x) : typeof x === "object" ? { x: r2(x.x), z: r2(x.z) } : x))); return v; };
   return w;
 }
 // Teammates: one merged mesh each (and its shadow caster), plus a ring under any downed hero.
@@ -202,7 +204,7 @@ function showRing(id, x, z, dead, revP) {
 }
 // Moves teammate meshes (a guest eases them toward the last snapshot) and lays the downed flat.
 function updateRemotes(dt) {
-  const k = 1 - Math.exp(-15 * dt);
+  const k = 1 - Math.exp(-25 * dt);
   for (const [id, m] of remotes) {
     if (!mirror) {
       const p = run.player(id);
@@ -301,11 +303,12 @@ function onHostMsg(id, m) {
     p.hero.target = m.tg == null ? null : enemies.list().find((e) => e.nid === m.tg && e.alive) ?? null;
   } else if (m.t === "buy") run.buy(Math.trunc(Number(m.slot)) || 0, p);
   else if (m.t === "reroll") run.reroll(p);
+  else if (m.t === "pay") { if (!run.altarPay(p)) net.link.send(id, { t: "refused" }); }
 }
 function sendSnapshots(dt) {
   snapT -= dt;
   if (snapT > 0) return;
-  snapT = 1 / 15;
+  snapT = 1 / 30;
   const shared = {
     t: "s", r: run.roomId, cl: run.roomsCleared, dr: run.room().doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
     h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y)]),
@@ -338,6 +341,8 @@ function onGuestMsg(m) {
   else if (m.t === "start") guestStart(m);
   else if (m.t === "end") guestEnd(m);
   else if (m.t === "lobby") { net.count = m.n; refreshLobby(); }
+  else if (m.t === "altar" && mirror && state === "run") ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (v === "pay") net?.link.send("host", { t: "pay" }); });
+  else if (m.t === "refused") ui.toast("The altar refuses.");
 }
 function guestStart(m) {
   if (state !== "hub") return;
@@ -410,7 +415,7 @@ function applySnapshot(s) {
   for (let i = list.length - 1; i >= 0; i--) if (list[i].tag !== tag) { M.map.delete(list[i].nid); list[i] = list[list.length - 1]; list.pop(); }
   projectiles.show(s.pr);
   decoys.show(s.dc ?? []);
-  for (const [owner, k, ...a] of s.ev) if (owner !== net.you) { if (k === "snd") audio.play(a[0]); else if (RELAY.includes(k)) fx[k](...a); }
+  for (const [owner, k, ...a] of s.ev) if (owner !== net.you) { if (k === "snd") audio.play(a[0]); else if (k === "toast") ui.toast(a[0]); else if (RELAY.includes(k)) fx[k](...a); }
   if (s.me.pv !== M.econ.pv) hero.setStats(computeStats(s.me.pk, M.boons));
   M.econ = s.me;
   M.cleared = s.cl;
@@ -429,7 +434,7 @@ function guestFrame(s, dt) {
   const f = feel.update(dt);
   enemies.showBars = hero.stats.healthBars;
   hero.update(dt * f.simScale, inp, cam, M.room, enemies, fx);
-  const k = 1 - Math.exp(-15 * dt);
+  const k = 1 - Math.exp(-25 * dt); // eased toward the host's 30 Hz snapshots
   for (const e of enemies.list()) {
     e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.z += (e.tz - e.z) * k;
     e.facing += Math.atan2(Math.sin(e.tf - e.facing), Math.cos(e.tf - e.facing)) * k;
@@ -664,6 +669,8 @@ function startRun(seed, boons = [], guests = []) {
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", (n) => { audio.play(n); queueEvent("host", "snd", n); });
+  run.on("cache", (n) => queueEvent("host", "toast", `Mote cache +${n}`));
+  run.on("altar", () => { for (const p of run.players) if (p.id !== "host") net?.link.send(p.id, { t: "altar" }); });
   run.on("end", (res) => {
     if (me.coop) { sendSnapshots(1); net?.link.broadcast({ t: "end", won: res.won, tokens: res.tokens }); }
     save.tokens += res.tokens.total;
@@ -973,6 +980,7 @@ function testHooks() {
       players: () => (run ? run.players.map((p) => ({ id: p.id, x: p.hero.x, z: p.hero.z, hp: p.hero.hp, dead: p.hero.dead, motes: p.motesEarned, perks: { ...p.perks } })) : null),
       mirror: () => mirror && { room: mirror.roomId, motes: mirror.econ.m, remotes: remotes.size, hp: hero.hp, dead: hero.dead },
       hurt: (id, n) => run.player(id)?.hero.hit(n),
+      pay: () => net?.link.send("host", { t: "pay" }), // a guest's altar payment, sent again by hand
     },
   };
 }

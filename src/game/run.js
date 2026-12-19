@@ -84,6 +84,15 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
       players.splice(i, 1);
     },
     reviveProgress: (p) => p.revT / REVIVE.time,
+    // A player pays the Blood altar of the room the team is in: once each, and only with more than 20 health.
+    altarPay(p) {
+      if (cur.type !== "shrine" || p.altarUsed === cur.id || p.hero.dead || p.hero.hp <= ALTAR.hp) return false;
+      p.altarUsed = cur.id;
+      p.hero.hp -= ALTAR.hp;
+      p.motesEarned += ALTAR.motes;
+      if (p === me) emit("sound", "pickup");
+      return true;
+    },
     shopOpenable: () => self.state === "fight" || self.state === "clear" || self.state === "boss",
     enterDoor(dir) {
       const d = room.doors.find((q) => q.dir === dir);
@@ -163,8 +172,14 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     fx.moteBurst(hero.x, hero.z, n);
     emit("sound", "pickup");
     ui.toast(`Mote cache +${n}`);
+    emit("cache", n);
   }
   function altar() {
+    if (coop) { // co-op: everyone gets their own offer (guests through "altar"), and the world keeps going
+      emit("altar");
+      ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (!disposed && v === "pay") self.altarPay(me); });
+      return;
+    }
     self.state = "choose";
     ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => {
       if (disposed || self.state !== "choose") return; // closed by dispose, or by an abandon that ended the run

@@ -339,6 +339,47 @@ const scenarios = {
     console.log("next room", JSON.stringify({ roomId, host: nh, guest: ng }));
     assert(nh === ng, `guest shows the host's ${nh} enemies (${ng})`);
 
+    // A guest's own hit shows its damage number at once (from the guest's swing; the host's copy is skipped).
+    const me1 = await g.evaluate(() => window.__game.hero());
+    await page.evaluate(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.state() !== "fight", null, { timeout: 5000 });
+    await page.evaluate(([x, z, f]) => window.__game.spawnAt("knight", x + Math.sin(f) * 1.3, z + Math.cos(f) * 1.3), [me1.x, me1.z, me1.facing]);
+    await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
+    await g.mouse.move(448, 120); await g.mouse.down(); await g.waitForTimeout(120); await g.mouse.up();
+    await g.waitForFunction(() => window.__game.fxActive().numbers > 0, null, { timeout: 1500 });
+    await page.evaluate(() => window.__game.killAll());
+
+    // The team walks to the shrine: each player gets their own altar, the world doesn't pause, a guest pays once.
+    const rooms = await page.evaluate(() => window.__game.run.rooms()), bossId = rooms.find((r) => r.type === "boss").id;
+    const walkTo = async (type) => {
+      const target = rooms.find((r) => r.type === type).id;
+      let here = await page.evaluate(() => window.__game.run.roomId());
+      for (const d of path(rooms, here, target, bossId)) {
+        if ((await page.evaluate(() => window.__game.run.state())) === "fight") {
+          await page.evaluate(() => window.__game.killAll());
+          await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+        }
+        await page.evaluate(() => document.querySelector("#overlay .dialog[data-kind=altar] .card:last-child")?.click()); // the host leaves its own altar
+        assert(await page.evaluate((dd) => window.__game.run.enterDoor(dd), d), `door ${d} from ${here}`);
+        here = rooms[here].doors[d];
+        await page.waitForTimeout(200);
+      }
+    };
+    await walkTo("shrine");
+    await page.waitForSelector("#overlay .dialog[data-kind=altar]");
+    assert((await page.evaluate(() => window.__game.run.state())) !== "choose", "co-op: the altar doesn't pause the run");
+    await g.waitForSelector("#overlay .dialog[data-kind=altar]", { timeout: 5000 });
+    const before = await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id), gid);
+    await g.click("#overlay .dialog[data-kind=altar] .card >> nth=0");
+    await page.waitForFunction(([id, hp]) => window.__game.coop.players().find((p) => p.id === id).hp === hp - 20, [gid, before.hp], { timeout: 5000 });
+    const after = await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id), gid);
+    assert(after.motes === before.motes + 15, `the guest got 15 Motes (${before.motes} -> ${after.motes})`);
+    await g.evaluate(() => window.__game.coop.pay()); // again, by hand
+    await g.waitForFunction(() => /The altar refuses/.test(document.querySelector(".toast")?.textContent ?? ""), null, { timeout: 5000 });
+    assert((await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id).hp, gid)) === after.hp, "a second payment is refused");
+    await walkTo("treasure");
+    await g.waitForFunction(() => /Mote cache \+\d+/.test(document.querySelector(".toast")?.textContent ?? ""), null, { timeout: 5000 });
+
     // The host leaves: the guest is told and returns to the hub with the run banked as a loss.
     const runs0 = await g.evaluate(() => window.__game.save().runs);
     await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
