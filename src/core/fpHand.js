@@ -10,18 +10,36 @@ const MOVES = [
   // combo 2: overhead, from above the view straight down in front
   [[0.12, 0.26, -0.38, 1.05, 0.05, -0.1], [0.04, -0.48, -0.62, -1.05, 0, 0]],
 ];
-const SPIN = [[0.5, -0.2, -0.45, 0, 1.1, -0.3], [-0.5, -0.2, -0.45, 0, -1.1, 0.3]];
+const SPIN_R = 0.55, SPIN_Y = -0.22, SPIN_FROM = 1.1; // the skill: the blade circles the camera once, right to left
 const ease = (u) => u * u * (3 - 2 * u);
 const clamp01 = (u) => Math.min(1, Math.max(0, u));
 const mix = (out, a, b, k) => { for (let i = 0; i < 6; i++) out[i] = a[i] + (b[i] - a[i]) * k; return out; };
 
+const circle = (out, phi) => { // hand on a ring around the camera, blade pointing along the ring's outward line
+  out[0] = Math.sin(phi) * SPIN_R; out[1] = SPIN_Y; out[2] = -Math.cos(phi) * SPIN_R;
+  out[3] = 0.15; out[4] = phi; out[5] = -0.35;
+  return out;
+};
+const ringStart = [0, 0, 0, 0, 0, 0];
+circle(ringStart, SPIN_FROM);
+
 export function fpHand(a, out) {
   const p = a.p ?? 0, h = Math.min(0.85, Math.max(0.15, a.hitFrac ?? 0.4));
-  if (a.action === "swing" || a.action === "skill") {
-    const [start, end] = a.action === "skill" ? SPIN : MOVES[(a.combo ?? 0) % 3];
+  if (a.action === "skill") { // ease out onto the ring, one full turn (behind the view and back), ease home
+    if (p < 0.15) return mix(out, FP_REST, ringStart, ease(p / 0.15));
+    if (p < 0.85) return circle(out, SPIN_FROM - Math.PI * 2 * ease((p - 0.15) / 0.7));
+    return mix(out, ringStart, FP_REST, ease(clamp01((p - 0.85) / 0.15)));
+  }
+  if (a.action === "swing") {
+    const [start, end] = MOVES[(a.combo ?? 0) % 3];
     const s0 = h - 0.14, s1 = h + 0.08; // the fast sweep brackets the hit frame
     if (p < s0) return mix(out, FP_REST, start, ease(clamp01(p / s0)));
-    if (p < s1) return mix(out, start, end, ease((p - s0) / (s1 - s0)));
+    if (p < s1) {
+      const k = (p - s0) / (s1 - s0);
+      mix(out, start, end, ease(k));
+      out[2] -= 0.12 * Math.sin(Math.PI * k); // lean into the cut
+      return out;
+    }
     return mix(out, end, FP_REST, ease(clamp01((p - s1) / (1 - s1))));
   }
   mix(out, FP_REST, FP_REST, 0);

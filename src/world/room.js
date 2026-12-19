@@ -7,6 +7,7 @@ import { glowSprite } from "./models.js";
 // Room space: centered on the origin, x in [-9, 9], z in [-6, 6], north = -z. Walls stand outside that box.
 const W = 9, D = 6, T = 0.6, BODY = 4.6, MERLON = 0.4, GAP = 1.2, DOOR_H = 2.6;
 export const CEILING_Y = BODY; // main.js hides the ceiling when the camera rises above it (top-down view)
+export const ROOM_W = W, ROOM_D = D; // the room's half-size: the camera stays inside it
 const Box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const Cyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
 const SIDES = { n: [true, -D - T / 2], s: [true, D + T / 2], w: [false, -W - T / 2], e: [false, W + T / 2] };
@@ -189,6 +190,22 @@ export function buildRoom(room, world, rng) {
   const ceiling = new THREE.Group();
   roof.build(ceiling);
   group.add(ceiling);
+  // Solid rock around the room, flush with the top of the walls: from the top-down view the room reads as
+  // cut into stone, not floating in the void. Each door keeps a channel for its passage, roofed above it.
+  const rock = kit(), FAR = 30, PASS_END = 3.3, rockMat = mat("#3b3140");
+  for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
+    const out = Math.sign(c), inner = Math.abs(c) + T / 2, A = alongX ? FAR : D + T, half = GAP + 0.3;
+    const slab = (a0, a1, d0, d1, y0 = 0, y1 = BODY) => {
+      const ca = (a0 + a1) / 2, cd = out * (d0 + d1) / 2, la = a1 - a0, ld = d1 - d0, h = y1 - y0, cy = (y0 + y1) / 2;
+      rock.add(rockMat, alongX ? place(Box(la, h, ld), ca, cy, cd) : place(Box(ld, h, la), cd, cy, ca));
+    };
+    if (room.doors[dir] === undefined) { slab(-A, A, inner, FAR); continue; }
+    slab(-A, -half, inner, FAR);
+    slab(half, A, inner, FAR);
+    slab(-half, half, inner + PASS_END, FAR);
+    slab(-half, half, inner, inner + PASS_END, DOOR_H + 0.3, BODY);
+  }
+  rock.build(group);
   // Door passages: main.js shows them only while the camera is inside the room (from outside they'd block the view).
   const passages = new THREE.Group();
   hall.build(passages);

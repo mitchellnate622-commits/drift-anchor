@@ -398,6 +398,7 @@ function testHooks() {
     info: () => r.info(),
     camera: cam,
     fadedWalls: () => cam.faded.size,
+    camPos: () => camera.position.toArray(),
     placeHero(x, z, facing) { hero.place(x, z, facing); },
     // Builds, draws once and disposes n rooms; returns GPU geometry counts after the first and the last.
     cycleRooms(n) {

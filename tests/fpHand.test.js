@@ -31,3 +31,10 @@ test("the pose changes smoothly (no jumps between 60 Hz frames of a 0.45 s swing
     }
   }
 });
+
+test("the first-person spin carries the blade all the way round the camera", () => {
+  const at = (p) => fpHand({ action: "skill", p }, []);
+  let behind = false, front = false;
+  for (let p = 0.15; p <= 0.85; p += 0.01) { const [, , z] = at(p); if (z > 0.4) behind = true; if (z < -0.4) front = true; }
+  assert.ok(behind && front, "passes in front and behind");
+});

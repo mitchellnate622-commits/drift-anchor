@@ -1,4 +1,18 @@
 import * as THREE from "three";
+import { ROOM_W, ROOM_D, CEILING_Y } from "./world/room.js";
+
+// Below the top-down angle the camera stays inside the room (under the ceiling, in front of the walls):
+// it pulls in along its line to the hero instead of looking out through a faded wall.
+const TOP_DOWN = 55, MARGIN = 0.3;
+// The share of the eye-to-camera line that stays inside |v| <= max (1 when it already does); no allocation.
+const fit = (s, v, e, max) => (Math.abs(v) > max && Math.abs(v - e) > 1e-6 ? Math.min(s, (Math.sign(v) * max - e) / (v - e)) : s);
+function keepInside(p, ex, ey, ez) {
+  let s = fit(1, p.x, ex, ROOM_W - MARGIN);
+  s = fit(s, p.z, ez, ROOM_D - MARGIN);
+  if (p.y > CEILING_Y - MARGIN && p.y - ey > 1e-6) s = Math.min(s, (CEILING_Y - MARGIN - ey) / (p.y - ey));
+  s = Math.max(0, s);
+  p.set(ex + (p.x - ex) * s, ey + (p.y - ey) * s, ez + (p.z - ez) * s);
+}
 
 const RAD = Math.PI / 180, EYE = 1.6, AIM_Y = 1.0;
 const PRESETS = { third: [6, 25], top: [14, 65], first: [0, 0] };
@@ -51,6 +65,7 @@ export function createCamera(cam) {
       const cp = Math.cos(self.pitch);
       look.set(-Math.sin(self.yaw) * cp, -Math.sin(self.pitch), -Math.cos(self.yaw) * cp);
       cam.position.set(focus.x, focus.y + EYE, focus.z).addScaledVector(look, -cur);
+      if (!self.firstPerson && self.pitchDeg() <= TOP_DOWN) keepInside(cam.position, focus.x, focus.y + EYE, focus.z);
       cam.rotation.set(-self.pitch, self.yaw, 0);
 
       // Hero to camera, so a camera that sits inside a wall still hits that wall's inner face.

@@ -215,6 +215,20 @@ const scenarios = {
     assert(box.top >= 0 && box.bottom <= box.h, "menu fits the screen: " + JSON.stringify(box));
     a = await g(() => window.__game.aim());
     assert(a.shiftLock && a.mode === "auto", "menu toggles applied: " + JSON.stringify(a));
+    await page.click("#menu .resume");
+    await g(() => window.__game.clearAll());
+    // Auto lock-on carries into the next room: turn it on in the start room, walk into a combat room.
+    {
+      const next = await g(() => { const rs = window.__game.run.rooms(), d = Object.entries(rs[0].doors).find(([, id]) => rs.find((r) => r.id === id).type === "combat"); return d ? d[0] : null; });
+      if (next) {
+        await g(() => window.__game.godMode(true));
+        await page.keyboard.press("Tab");
+        await g((d) => window.__game.run.enterDoor(d), next);
+        await page.waitForTimeout(1200);
+        const r = await g(() => window.__game.aim());
+        assert(r.lockOn && r.target, "auto lock-on carries into the next room: " + JSON.stringify(r));
+      } else console.log("aim: no combat room next to the start room; room carry-over not checked");
+    }
   },
   full: async (page, h) => {
     await toHub(page, h, true);
@@ -437,8 +451,9 @@ const scenarios = {
       assert(i.calls > 0 && i.calls <= 150, `${view}: calls ${i.calls} in (0, 150]`);
       assert(i.triangles <= 150000, `${view}: triangles ${i.triangles} <= 150000`);
       if (view === "third") {
-        const faded = await page.evaluate(() => window.__game.fadedWalls());
-        assert(faded >= 1, `third: ${faded} faded walls >= 1`);
+        // The hero stands by the south wall: the camera pulls in instead of going through it.
+        const [x, y, z] = await page.evaluate(() => window.__game.camPos());
+        assert(Math.abs(x) <= 8.75 && Math.abs(z) <= 5.75 && y <= 4.35, `third: camera stays inside the room ${[x, y, z].map((v) => v.toFixed(2))}`);
       }
       await h.shot(`view-${view}`);
     }
