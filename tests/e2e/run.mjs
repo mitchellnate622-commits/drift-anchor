@@ -66,7 +66,7 @@ function path(rooms, from, to, bossId) {
   return dirs;
 }
 
-// Seed 7: visit every room in BFS order (clearing fights, taking the first Echo, leaving the shrine), then the boss.
+// Seed 7: visit every room in BFS order (clearing fights, leaving the Blood altar), then the boss.
 async function walkFloor(page, h, shots = true) {
   const run = () => page.evaluate(() => ({ state: window.__game.run.state(), id: window.__game.run.roomId() }));
   const rooms = await page.evaluate(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
@@ -74,7 +74,7 @@ async function walkFloor(page, h, shots = true) {
   const order = [0];
   for (const id of order) for (const n of Object.values(rooms[id].doors)) if (!order.includes(n) && n !== boss) order.push(n);
   order.push(boss);
-  let here = 0, echoShot = !shots, picks = 0;
+  let here = 0, altarShot = !shots;
   const settle = async () => {
     let s = await run();
     if (s.state === "boss") {
@@ -86,17 +86,14 @@ async function walkFloor(page, h, shots = true) {
     }
     if (s.state === "fight") {
       await page.evaluate(() => window.__game.killAll());
-      await page.waitForFunction(() => window.__game.run.state() === "choose", null, { timeout: 5000 });
-      s = await run();
+      await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+      assert(!(await page.isVisible("#overlay .dialog")), "no dialog after a cleared room");
     }
     if (s.state === "choose") {
-      const kind = await page.getAttribute("#overlay .dialog", "data-kind");
-      if (kind === "echo") {
-        await page.waitForTimeout(300);
-        if (!echoShot) { await h.shot("floor-echo"); echoShot = true; }
-        picks++;
-        await page.click("#overlay .card >> nth=0");
-      } else await page.click("#overlay .card >> nth=-1"); // shrine: leave
+      assert(await page.getAttribute("#overlay .dialog", "data-kind") === "altar", "only the Blood altar pauses a room");
+      await page.waitForTimeout(300);
+      if (!altarShot) { await h.shot("floor-altar"); altarShot = true; }
+      await page.click("#overlay .card >> nth=-1"); // leave
       await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
     }
   };
@@ -110,10 +107,10 @@ async function walkFloor(page, h, shots = true) {
     }
   }
   const end = await page.evaluate(() => ({ state: window.__game.run.state(), motes: window.__game.run.motes(), perks: window.__game.run.perks() }));
-  console.log("floor", JSON.stringify({ rooms: rooms.length, picks, ...end }));
-  assert(picks >= 1 && (echoShot || !shots), "an Echo choice was shown");
+  console.log("floor", JSON.stringify({ rooms: rooms.length, ...end }));
+  assert(altarShot, "the Blood altar was shown");
   assert(end.state === "victory", `state ${end.state} is victory`);
-  assert(Object.keys(end.perks).length >= 1, "the treasure room gave a perk");
+  assert(end.motes > 0 && Object.keys(end.perks).length === 0, "Motes earned, no perk given for free");
   return end;
 }
 
@@ -308,9 +305,7 @@ const scenarios = {
     console.log("hero after rotate", JSON.stringify(me));
     assert(Math.abs(me.x) <= 9 && Math.abs(me.z) <= 6, `hero at ${me.x}, ${me.z} is inside the room`);
 
-    // Abandon (from the auto-pause menu, over an open Echo choice) banks the run like a death.
-    await page.evaluate(() => window.__game.killAll());
-    await page.waitForSelector("#overlay .dialog[data-kind=echo]");
+    // Abandon (from the auto-pause menu, mid-fight) counts the run like a death.
     await portrait();
     await landscape();
     await page.click("#menu .abandon");
@@ -790,11 +785,8 @@ const scenarios = {
     assert(!(await page.evaluate(() => window.__game.feel().enabled)), "the toggle turns Screen shake off");
     await page.click("#menu .resume");
     await page.evaluate(() => window.__game.simulateTouch("end", 2));
-    // Clear this room, take its Echo, step back to the start, then finish the floor as `floor` does.
+    // Clear this room, step back to the start, then finish the floor as `floor` does.
     await page.evaluate(() => window.__game.killAll());
-    await page.waitForFunction(() => window.__game.run.state() === "choose", null, { timeout: 5000 });
-    await page.waitForTimeout(300);
-    await page.click("#overlay .card >> nth=0");
     await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
     assert(await page.evaluate((d) => window.__game.run.enterDoor(d), { n: "s", s: "n", e: "w", w: "e" }[dir]), "the door back is open");
     await page.waitForTimeout(150);
@@ -810,6 +802,124 @@ const scenarios = {
     assert(!(await page.evaluate(() => document.querySelector("#menu .toggle[data-key=shake]").classList.contains("on"))), "the menu shows Screen shake off");
     console.log("anim", JSON.stringify({ maxCalls }));
     assert(maxCalls <= 150, `calls ${maxCalls} <= 150`);
+  },
+  // Seed 7: Motes from kills and room clears, the Mote cache, the Blood altar, and each boon in play.
+  economy: async (page, h) => {
+    await h.waitReady();
+    const g = (f, ...a) => page.evaluate(f, ...a);
+    const DROPS = { knight: 3, gargoyle: 2, archer: 2 };
+    const rooms = await g(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
+    const boss = rooms.find((r) => r.type === "boss").id, depth = new Map([[0, 0]]);
+    for (const id of depth.keys()) for (const n of Object.values(rooms[id].doors)) if (!depth.has(n)) depth.set(n, depth.get(id) + 1);
+    let here = 0, cache = null;
+    // Walks to a room; fights on the way are cleared, an altar on the way is left. Checks the Mote cache when it is passed.
+    const go = async (to, settleLast = true) => {
+      const dirs = path(rooms, here, to, boss);
+      for (let i = 0; i < dirs.length; i++) {
+        const before = await g(() => window.__game.run.motes());
+        assert(await g((d) => window.__game.run.enterDoor(d), dirs[i]), `door ${dirs[i]} from ${here}`);
+        here = rooms[here].doors[dirs[i]];
+        const gain = (await g(() => window.__game.run.motes())) - before;
+        if (rooms[here].type === "treasure") {
+          const want = cache === null ? 10 + 3 * depth.get(here) : 0;
+          assert(gain === want, `treasure room ${here} (depth ${depth.get(here)}) paid ${gain}, want ${want}`);
+          cache = gain || cache;
+        }
+        if (i === dirs.length - 1 && !settleLast) break;
+        await page.waitForTimeout(150);
+        const st = await g(() => window.__game.run.state());
+        if (st === "fight") { await g(() => window.__game.killAll()); await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 }); }
+        if (st === "choose") { await page.click("#overlay .card >> nth=-1"); await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 }); }
+      }
+    };
+    // A combat room: every kill's drop plus 4 for the clear, and no dialog after it.
+    const combat = Object.entries(rooms[0].doors).find(([, n]) => rooms[n].type === "combat");
+    await go(combat[1], false);
+    const kinds = await g(() => window.__game.enemies().map((e) => e.kind));
+    await g(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+    let m = await g(() => window.__game.run.motes());
+    const want = kinds.reduce((s, k) => s + DROPS[k], 0) + 4;
+    console.log("combat room", JSON.stringify({ kinds, motes: m, want }));
+    assert(m === want, `clearing ${kinds.join(",")} gave ${m} Motes, want ${want}`);
+    assert(!(await page.isVisible("#overlay .dialog")), "no Echo pick after a cleared room");
+    // The Mote cache pays once: first entry, then again after leaving.
+    const treasure = rooms.find((r) => r.type === "treasure").id, shrine = rooms.find((r) => r.type === "shrine").id;
+    await go(treasure);
+    assert(cache > 0, "the Mote cache paid");
+    await go(rooms[treasure].doors[Object.keys(rooms[treasure].doors)[0]]);
+    await go(treasure); // the second visit pays 0 (checked in go)
+    // The Blood altar: 20 health for 15 Motes, once.
+    await go(shrine, false);
+    await page.waitForSelector("#overlay .dialog[data-kind=altar]");
+    let st = await g(() => ({ hp: window.__game.hero().hp, motes: window.__game.run.motes(), state: window.__game.run.state() }));
+    assert(st.state === "choose" && !(await page.isDisabled("#overlay .card >> nth=0")), "the altar offer is open at full health");
+    await h.shot("altar");
+    await page.click("#overlay .card >> nth=0");
+    await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+    let after = await g(() => ({ hp: window.__game.hero().hp, motes: window.__game.run.motes() }));
+    assert(after.hp === st.hp - 20 && after.motes === st.motes + 15, `the altar took 20 health for 15 Motes: ${JSON.stringify({ st, after })}`);
+    // A fresh run at 20 health: the altar shows, its offer disabled.
+    await g(() => { const G = window.__game; G.startRunWith([]); G.godMode(false); G.hurt(80); G.godMode(true); });
+    here = 0; cache = null;
+    await go(shrine, false);
+    await page.waitForSelector("#overlay .dialog[data-kind=altar]");
+    st = await g(() => ({ hp: window.__game.hero().hp, motes: window.__game.run.motes() }));
+    assert(st.hp === 20 && await page.isDisabled("#overlay .card >> nth=0"), `the altar offer is disabled at ${st.hp} health`);
+    assert((await page.textContent("#overlay .dialog")).includes("You need more than 20 health."), "the altar says why");
+    await page.click("#overlay .card >> nth=0", { force: true }); // a tap on the disabled offer does nothing
+    assert(await g(() => window.__game.run.state()) === "choose", "the disabled offer does not close the altar");
+    await page.click("#overlay .card >> nth=-1");
+    await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+    after = await g(() => ({ hp: window.__game.hero().hp, motes: window.__game.run.motes() }));
+    assert(after.hp === 20 && after.motes === st.motes, "leaving the altar costs nothing");
+
+    // Second Anchor: blocked damage never spends it; one 999 hit leaves 50%, the next one kills.
+    await g(() => { const G = window.__game; G.startRunWith(["second_anchor"]); G.clearAll(); G.godMode(true); G.hurt(999); });
+    let a = await g(() => ({ anchor: window.__game.anchor(), ...window.__game.hero() }));
+    assert(a.anchor === 1 && a.hp === 100, `god mode keeps the anchor: ${JSON.stringify(a)}`);
+    await g(() => { window.__game.godMode(false); window.__game.hurt(999); });
+    a = await g(() => ({ anchor: window.__game.anchor(), ...window.__game.hero() }));
+    assert(a.anchor === 0 && a.hp === 50 && !a.dead, `the anchor saved at 50%: ${JSON.stringify(a)}`);
+    await g(() => window.__game.hurt(999));
+    assert((await g(() => window.__game.hero())).hp === 50, "1 s of i-frames after the save");
+    await page.waitForTimeout(1300);
+    await g(() => window.__game.hurt(999));
+    a = await g(() => ({ anchor: window.__game.anchor(), ...window.__game.hero() }));
+    assert(a.dead && a.hp === 0, `the next killing blow kills: ${JSON.stringify(a)}`);
+
+    // Thunder Rite: with no enemy the skill only starts its cooldown; then it hits the 3 nearest of 4 for 30.
+    await g(() => { const G = window.__game; G.startRunWith(["thunder_rite"]); G.godMode(true); G.clearAll(); G.placeHero(0, 0); });
+    assert(await g(() => window.__game.skillKind()) === "thunder", "the skill is Thunder Strike");
+    await page.keyboard.press("l");
+    await page.waitForTimeout(300);
+    const cd = (await g(() => window.__game.hero())).skillCd;
+    assert(cd > 5 && cd <= 6, `Thunder Strike with no enemy starts the 6 s cooldown (${cd})`);
+    await g(() => { const G = window.__game; G.startRunWith(["thunder_rite"]); G.godMode(true); G.clearAll(); G.placeHero(0, 0);
+      G.spawnAt("knight", 2, 0); G.spawnAt("knight", 0, 3); G.spawnAt("knight", -4, 0); G.spawnAt("knight", 6, 4); });
+    await page.waitForTimeout(200);
+    await page.keyboard.press("l");
+    await page.waitForTimeout(300);
+    const es = await g(() => window.__game.enemies().map((e) => [Math.round(e.x), Math.round(e.z), e.hp]));
+    console.log("thunder", JSON.stringify(es));
+    assert(es.filter(([, , hp]) => hp === 10).length === 3, `three knights took 30: ${JSON.stringify(es)}`);
+    assert(es.find(([x]) => x === 6)?.[2] === 40, "the farthest knight was not hit");
+    assert((await g(() => window.__game.hero())).skillCd > 5, "the skill is on cooldown");
+
+    // Head Start + Lucky Coin: 25 Motes, 5 offers, the first reroll of a visit free, then 5.
+    await g(() => window.__game.startRunWith(["head_start", "lucky_coin"]));
+    let o = await g(() => ({ motes: window.__game.run.motes(), offers: window.__game.run.offers() }));
+    assert(o.motes === 25 && o.offers.length === 5 && new Set(o.offers).size === 5, `head start and lucky coin: ${JSON.stringify(o)}`);
+    assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 25, "the first reroll is free");
+    assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 20, "the second reroll costs 5");
+    // A buy pays the price, grants one stack and refills only that slot.
+    o = await g(() => window.__game.run.offers());
+    await g(() => window.__game.giveMotes(100));
+    assert(await g(() => window.__game.run.buy(0)), "buy succeeds");
+    const o2 = await g(() => window.__game.run.offers()), perks = await g(() => window.__game.run.perks());
+    assert(perks[o[0]] === 1 && o2[0] !== o[0] && o2.slice(1).join() === o.slice(1).join(), `bought ${o[0]}: ${JSON.stringify({ o, o2, perks })}`);
+    const left = await g(() => { const r = window.__game.run; for (let i = 0; i < 50 && r.buy(1); i++); return r.motes(); });
+    assert(left >= 0 && !(await g(() => window.__game.run.buy(1))), `buying stops when the Motes run out, never below 0 (${left} left)`);
   },
   storm: async (page, h) => {
     await h.waitReady();
@@ -878,7 +988,7 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim"].includes(name) ? "&seed=7" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy"].includes(name) ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

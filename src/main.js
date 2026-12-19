@@ -106,6 +106,7 @@ hero.onSound = enemies.onSound = audio.play;
 hero.onHitLanded = (dmg, isSkill, killed) => { feel.freeze(isSkill || killed ? 90 : 40); if (isSkill) feel.shake(1); };
 hero.onHeroHit = (dmg) => { if (dmg >= 15) feel.shake(1); };
 enemies.onSlamLanded = () => feel.shake(1.5);
+hero.onAnchor = () => { ui.toast("Second Anchor!"); feel.shake(1.5); };
 
 // Move effects that follow the hero's actions: blade trail, dash afterimages and dust, the Spin burst.
 // None in first person, where the eye is inside the body (the hand has no blade tip to trail).
@@ -120,7 +121,7 @@ hero.onDash = (x, z, f) => {
 };
 function moveFx() {
   const a = hero.anim;
-  if (a.action === "skill" && lastAction !== "skill") { fx.spinBurst(hero.x, hero.z, RIFT_BLADE.skill.radius); fx.trail.begin(3); }
+  if (a.action === "skill" && lastAction !== "skill") { if (hero.skillKind === "spin") fx.spinBurst(hero.x, hero.z, RIFT_BLADE.skill.radius); fx.trail.begin(3); }
   lastAction = a.action;
   // Sampled while the action layer is strong (heroPose's envelope ramps over p < 0.2 and p > 0.7).
   if ((a.action !== "swing" && a.action !== "skill") || hero.dead) fx.trail.end();
@@ -217,15 +218,15 @@ function enterRift() {
   if (state === "hub") startRun(seedOf());
 }
 
-function startRun(seed) {
+function startRun(seed, boons = []) {
   run?.dispose();
   ui.closeDialog();
-  hero.setStats(computeStats({}, []));
+  hero.setStats(computeStats({}, boons)); // before reset, so Iron Coat and Twin Step start full
   hero.reset();
   dashGhosts = 0; // no afterimage left over from a dash the last run ended in
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
   cam.yaw = hero.facing + Math.PI;
-  const me = createRun({ seed, def, scene: world, renderer: r, hero, enemies, projectiles, fx, quality });
+  const me = createRun({ seed, def, scene: world, renderer: r, hero, enemies, projectiles, fx, quality, boons });
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", audio.play);
@@ -424,6 +425,10 @@ function testHooks() {
       }
     },
     giveItem(id, n = 1) { run.grant(id, n); },
+    giveMotes(n) { run.motesEarned += n; },
+    startRunWith(boons) { startRun(seedOf(), boons); ui.closeDialog(); }, // a fresh run with these boons, past the hub and the intro
+    anchor: () => hero.anchor,
+    skillKind: () => hero.skillKind,
     // An idle enemy at an exact spot, for aiming checks.
     spawnAt(kind, x, z) { const e = enemies.spawn(kind, x, z); e.idle = true; },
     setSetting,
@@ -447,7 +452,7 @@ function testHooks() {
     },
     buttons: () => buttons,
     stats: () => hero.stats,
-    hero: Object.assign(() => ({ x: hero.x, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing }), { anim: hero.anim }),
+    hero: Object.assign(() => ({ x: hero.x, z: hero.z, hp: hero.hp, dead: hero.dead, facing: hero.facing, skillCd: hero.skillCooldown }), { anim: hero.anim }),
     hurt(n) { hero.hit(n); },
     // The hero's on-screen bounding box in CSS px, clamped to the viewport.
     heroScreenRect() {
@@ -481,6 +486,9 @@ function testHooks() {
       rooms: () => run.rooms.map(({ id, gx, gy, type, doors }) => ({ id, gx, gy, type, doors })),
       motes: () => run.motesEarned,
       perks: () => ({ ...run.perks }),
+      offers: () => [...run.offers],
+      buy: (slot) => run.buy(slot),
+      reroll: () => run.reroll(),
     },
     projectilesActive: () => projectiles.active,
     fxActive: () => ({ effects: fx.active, numbers: fx.numbersActive }),

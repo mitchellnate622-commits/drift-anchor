@@ -6,7 +6,7 @@ export const CAPS = {
   medium: { projectiles: 120, effects: 80, numbers: 30 },
 };
 
-const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9;
+const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9, ZAP = 10;
 const MOTE_MAX = 12; // particles in one burst
 const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16;
 // Blade trail: one ribbon of TRAIL_N segments; a sample lives TRAIL_LIFE s, the ribbon fades over TRAIL_FADE s after end().
@@ -266,6 +266,11 @@ export function createFx(scene, caps, ghost = null) {
       const f = add(SPIN, 0.45, x, z);
       if (f) f.r = r;
     },
+    // Thunder Strike: a white-blue ring flashing out to radius r around the hero.
+    zap(x, z, r) {
+      const f = add(ZAP, 0.35, x, z);
+      if (f) f.r = r;
+    },
     // A knight's wind-up: a star on its blade at height y.
     glint(x, y, z) {
       const f = add(GLINT, 0.25, x, z);
@@ -389,6 +394,8 @@ export function createFx(scene, caps, ghost = null) {
             const a = f.seed + (j * Math.PI * 2) / SPIN_SPARKS, d = 0.4 + f.r * u * (0.8 + 0.2 * (j & 1));
             put(f.x + Math.sin(a) * d, 1.0 + 0.5 * p - 1.2 * p * p, f.z + Math.cos(a) * d, 0.7 * k, 1 * k, 1 * k, 0.35);
           }
+        } else if (f.kind === ZAP) {
+          ring(f.x, f.z, Math.max(0.05, f.r * (0.3 + 0.7 * (1 - k * k))), 1.4 * k, 0.75, 0.9, 1);
         } else if (f.kind === GLINT) {
           const s = Math.sin(Math.PI * Math.min(1, p * 1.6)); // flares quickly, then dims
           put(f.x, f.x1, f.z, 1.6 * s, 1.5 * s, 1.2 * s, 1.5 * s + 0.1, 1);

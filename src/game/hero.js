@@ -6,6 +6,7 @@ import { collide, moveCollide } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
 
 const R = 0.4, HURT = 0.15, SPIN = 0.35, FADE = 0.12, TAU = Math.PI * 2, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
+const THUNDER = { n: 3, range: 12, dmg: 30 }, ANCHOR_IFRAMES = 1;
 
 // Facing f points along (sin f, cos f); 0 is +z, as in core/combat.js.
 export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
@@ -30,6 +31,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     onSound: null, // (name) for "swing", "dash" and "hurt"
     onDash: null, // (x, z, facing) when a dash starts
     onSwing: null, // (combo) when a swing starts
+    onAnchor: null, // () when Second Anchor saves the hero
+    anchor: 0, // Second Anchor saves left (the run sets it from its boons)
+    skillKind: "spin", // "spin" (Spin slash) or "thunder" (Thunder Strike, from the thunder_rite boon)
     anim, pose,
     // Aim settings (main.js sets them from the save). Shift lock: the hero faces where the camera looks.
     // Target: a lock-on; the camera turns to keep the locked enemy ahead and the hero faces and swings at it.
@@ -85,10 +89,17 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       const hp = takeDamage(self.hp, dmg, self.stats, iT > 0 || self.god);
       if (hp === self.hp) return;
       self.onHeroHit?.(self.hp - hp);
-      self.hp = hp;
       hurtT = HURT;
       anim.hurtT = 0;
       self.onSound?.("hurt");
+      if (hp <= 0 && self.anchor > 0) { // Second Anchor: the killing blow leaves half health instead, once
+        self.anchor = 0;
+        self.hp = Math.round(self.stats.maxHp / 2);
+        iT = ANCHOR_IFRAMES;
+        self.onAnchor?.();
+        return;
+      }
+      self.hp = hp;
       if (hp <= 0) { self.dead = true; anim.deathP = 0; }
     },
     update(dt, input, cam, room, enemies, fx) {
@@ -174,13 +185,30 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         const K = RIFT_BLADE.skill;
         skillCd = K.cd * s.skillCdMul;
         skillT = SPIN;
-        fx.slash(self.x, self.z, self.facing, K.radius, 360, CYAN, 0.35);
         self.onSound?.("swing");
         let landed = 0;
         killed = false;
-        for (let j = list.length - 1; j >= 0; j--) {
-          const e = list[j];
-          if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) landed = Math.max(landed, strike(e, K.dmg, enemies, fx));
+        if (self.skillKind === "thunder") {
+          // Thunder Strike: the THUNDER.n nearest living enemies within range, each picked before any is hit.
+          zapped.length = 0;
+          for (let k = 0; k < THUNDER.n; k++) {
+            let best = null, bestD = THUNDER.range;
+            for (let j = 0; j < list.length; j++) {
+              const e = list[j], d = dist(e);
+              if (e.alive && d <= bestD && !zapped.includes(e)) { best = e; bestD = d; }
+            }
+            if (!best) break;
+            zapped.push(best);
+          }
+          for (let j = 0; j < zapped.length; j++) { fx.arc(self, zapped[j]); landed = Math.max(landed, strike(zapped[j], THUNDER.dmg, enemies, fx)); }
+          fx.zap(self.x, self.z, 2.5);
+          zapped.length = 0; // no enemy records held past the strike
+        } else {
+          fx.slash(self.x, self.z, self.facing, K.radius, 360, CYAN, 0.35);
+          for (let j = list.length - 1; j >= 0; j--) {
+            const e = list[j];
+            if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) landed = Math.max(landed, strike(e, K.dmg, enemies, fx));
+          }
         }
         if (landed) self.onHitLanded?.(landed, true, killed);
       }
@@ -227,7 +255,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     halo.material.opacity = pulse * life;
   }
 
-  const COS60 = 0.5;
+  const COS60 = 0.5, zapped = [];
   const TARGET_RANGE = 20;
   const dist = (e) => Math.hypot(e.x - self.x, e.z - self.z);
   // Living enemies within lock range, nearest first (only on a Target press or a re-pick: allocation is fine).

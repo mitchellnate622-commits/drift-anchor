@@ -159,6 +159,7 @@ function dialog(kind, title, lines, choices, opts) {
   const me = cur;
   for (const c of choices) {
     const b = button("card", "", () => me.close(c.value));
+    b.disabled = !!c.disabled;
     b.append(el("strong", "", c.label));
     if (c.text) b.append(el("span", "", c.text));
     row.append(b);
@@ -166,17 +167,11 @@ function dialog(kind, title, lines, choices, opts) {
   return p;
 }
 
-export const showEchoChoice = (ids) => dialog("echo", "Choose an Echo", [], ids.map((id) => {
-  const e = PERKS.find((q) => q.id === id);
-  return { label: e.name, text: e.text, value: id };
-}));
-
-// opts: { hp, motes } say which offerings the hero can afford.
-export const showShrine = ({ hp = false, motes = false } = {}) => dialog("shrine", "Shrine", ["Leave an offering and take a relic."], [
-  hp && { label: "Offer 15 health", value: "hp" },
-  motes && { label: "Offer 10 Motes", value: "motes" },
+// The Blood altar. can: the hero has more than 20 health; otherwise the offer shows disabled. Resolves "pay" or null.
+export const showAltar = ({ can }) => dialog("altar", "Blood altar", ["Offer 20 health for 15 Motes.", ...(can ? [] : ["You need more than 20 health."])], [
+  { label: "Offer 20 health", text: "+15 Motes", value: "pay", disabled: !can },
   { label: "Leave", value: null },
-].filter(Boolean));
+]);
 
 // Closes itself after 3.5 s, or on a tap anywhere.
 export function showIntro(lines, title = "") {
