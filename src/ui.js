@@ -1,3 +1,4 @@
+import { heartQuarters } from "./core/hearts.js";
 import { BINDABLE, keyLabel } from "./core/keys.js";
 import { PERKS } from "./core/loot.js";
 import { BOONS, MAX_BOONS } from "./core/meta.js";
@@ -16,8 +17,8 @@ const hud = document.getElementById("hud");
 const overlay = document.getElementById("overlay");
 const menuEl = document.getElementById("menu");
 const corner = el("div", "hud-tl run-only");
-const hpBar = el("div", "hp"), hpFill = el("div", "hp-fill"), hpText = el("span", "hp-text");
-hpBar.append(hpFill, hpText);
+const hpBar = el("div", "hearts"); // one .heart per 20 health, filled by quarters (core/hearts.js)
+hpBar.setAttribute("role", "img");
 const motesEl = el("div", "motes"), itemsEl = el("div", "items");
 corner.append(hpBar, motesEl, itemsEl);
 const map = el("div", "minimap run-only");
@@ -41,9 +42,15 @@ export function makeButtons(defs) {
 }
 
 export function updateHud({ hp, maxHp, motes, skillCd, dash, perks, perksRev, shopOk }) {
-  set(hpText, `${Math.ceil(hp)} / ${maxHp}`);
-  const f = Math.round(Math.max(0, Math.min(1, hp / maxHp)) * 1000) / 1000; // compared before building a string
-  if (hpFill._f !== f) { hpFill._f = f; hpFill.style.transform = `scaleX(${f})`; } // a transform: no layout per frame
+  const hpI = Math.ceil(hp);
+  if (hpBar._hp !== hpI || hpBar._max !== maxHp) { // only when health changes: no per-frame work
+    hpBar._hp = hpI; hpBar._max = maxHp;
+    const q = heartQuarters(hpI, maxHp);
+    while (hpBar.children.length < q.length) hpBar.append(el("span", "heart"));
+    while (hpBar.children.length > q.length) hpBar.lastChild.remove();
+    for (let i = 0; i < q.length; i++) if (hpBar.children[i].dataset.q !== String(q[i])) hpBar.children[i].dataset.q = q[i];
+    hpBar.setAttribute("aria-label", `Health ${Math.max(0, hpI)} of ${maxHp}`);
+  }
   set(motesEl, `Motes ${motes}`);
   set(shopMotes, `${motes}`);
   if (shopBtn._ok !== shopOk) { shopBtn._ok = shopOk; shopBtn.classList.toggle("off", !shopOk); }
