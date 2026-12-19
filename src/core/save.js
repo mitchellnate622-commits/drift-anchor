@@ -1,6 +1,9 @@
 import { cleanKeys, DEFAULT_KEYS } from "./keys.js";
 import { BOONS, MAX_BOONS } from "./meta.js";
 
+// Boons taken out of the game, with the tokens a save that had picked one gets back.
+export const REMOVED_BOONS = { head_start: 3, iron_coat: 4 };
+
 const V1_UNLOCK_COST = { vitality: 30, second_dash: 60, deep_pool: 45 };
 
 export const SAVE_VERSION = 2;
@@ -29,7 +32,9 @@ export function migrate(raw) {
   out.runs = nonNegInt(raw.runs);
   out.wins = nonNegInt(raw.wins);
   if (Array.isArray(raw.boons)) {
-    out.boons = [...new Set(raw.boons)].filter((id) => BOONS.some((b) => b.id === id)).slice(0, MAX_BOONS);
+    const picked = [...new Set(raw.boons)];
+    for (const id of picked) out.tokens += REMOVED_BOONS[id] ?? 0; // refunded once: the ids are dropped just below
+    out.boons = picked.filter((id) => BOONS.some((b) => b.id === id)).slice(0, MAX_BOONS);
   }
   const s = isObj(raw.settings) ? raw.settings : {};
   const o = out.settings;

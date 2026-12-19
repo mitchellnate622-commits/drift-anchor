@@ -38,8 +38,17 @@ test('echo perks stack and compound', () => {
   close(s.rangeMul, 1.2); close(s.burnChance, 0.25); assert.equal(s.dashTrail, true);
   assert.equal(s.maxHp, 100);
 });
-test('boons twin_step and iron_coat apply', () => {
-  const s = computeStats({ whetstone: 2 }, ['twin_step', 'iron_coat']);
-  close(s.damageMul, 1.3); assert.equal(s.dashCharges, 2); assert.equal(s.maxHp, 140);
-  assert.equal(computeStats({}, ['head_start']).dashCharges, 1);
+test('boon twin_step applies with perks; a removed boon id does nothing', () => {
+  const s = computeStats({ whetstone: 2 }, ['twin_step']);
+  close(s.damageMul, 1.3); assert.equal(s.dashCharges, 2); assert.equal(s.maxHp, 100);
+  assert.deepEqual(computeStats({}, ['iron_coat']), BASE_STATS);
+});
+
+test("boon stats: Rift Wings gives 2 jumps, Ember Blade burns on every hit", () => {
+  assert.equal(computeStats({}, []).jumps, 1);
+  assert.equal(computeStats({}, ["rift_wings"]).jumps, 2);
+  const e = computeStats({}, ["ember_blade"]);
+  assert.equal(e.burnChance, 1); assert.equal(e.emberBlade, true);
+  assert.equal(computeStats({}, ["bulwark"]).bulwark, true);
+  assert.equal(computeStats({}, ["echo_step"]).echoStep, true);
 });

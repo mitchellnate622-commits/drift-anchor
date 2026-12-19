@@ -11,7 +11,6 @@ test("constants", () => {
   assert.deepEqual(ALTAR, { hp: 20, motes: 15 });
   assert.deepEqual(RARITY_PRICE, { common: 8, rare: 13 });
   assert.equal(MAX_BOONS, 2);
-  assert.deepEqual(BOONS.map((b) => [b.id, b.cost]), [["second_anchor", 6], ["twin_step", 5], ["thunder_rite", 6], ["head_start", 3], ["iron_coat", 4], ["lucky_coin", 4]]);
   for (const b of BOONS) assert.ok(b.name && b.text);
 });
 
@@ -72,18 +71,24 @@ test("runTokens", () => {
 });
 
 test("pickBoon rules", () => {
-  const s = { ...defaultSave(), tokens: 12 };
+  const s = { ...defaultSave(), tokens: 25 };
   const a = pickBoon(s, "second_anchor");
-  assert.equal(a.ok, true); assert.equal(a.save.tokens, 6); assert.deepEqual(a.save.boons, ["second_anchor"]);
-  assert.equal(s.tokens, 12); assert.deepEqual(s.boons, []);
-  const b = pickBoon(a.save, "head_start");
-  assert.equal(b.ok, true); assert.equal(b.save.tokens, 3);
-  const c = pickBoon(b.save, "iron_coat");
+  assert.equal(a.ok, true); assert.equal(a.save.tokens, 15); assert.deepEqual(a.save.boons, ["second_anchor"]);
+  assert.equal(s.tokens, 25); assert.deepEqual(s.boons, []);
+  const b = pickBoon(a.save, "rift_wings");
+  assert.equal(b.ok, true); assert.equal(b.save.tokens, 5);
+  const c = pickBoon(b.save, "bulwark");
   assert.equal(c.ok, false); assert.equal(c.save, b.save);
   const u = pickBoon(b.save, "second_anchor");
-  assert.equal(u.ok, true); assert.equal(u.save.tokens, 9); assert.deepEqual(u.save.boons, ["head_start"]);
-  assert.equal(b.save.tokens, 3);
-  const poor = { ...defaultSave(), tokens: 2 };
-  assert.equal(pickBoon(poor, "head_start").ok, false);
+  assert.equal(u.ok, true); assert.equal(u.save.tokens, 15); assert.deepEqual(u.save.boons, ["rift_wings"]);
+  assert.equal(b.save.tokens, 5);
+  const poor = { ...defaultSave(), tokens: 9 };
+  assert.equal(pickBoon(poor, "echo_step").ok, false);
+  assert.equal(pickBoon(s, "head_start").ok, false, "a removed boon can't be picked");
   assert.equal(pickBoon(s, "nope").ok, false);
+});
+
+test("eight boons, each 10 tokens, each changing how a run plays", () => {
+  assert.deepEqual(BOONS.map((b) => b.id), ["second_anchor", "twin_step", "thunder_rite", "lucky_coin", "rift_wings", "ember_blade", "echo_step", "bulwark"]);
+  assert.ok(BOONS.every((b) => b.cost === 10 && b.name && b.text));
 });

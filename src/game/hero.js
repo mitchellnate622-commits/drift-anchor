@@ -5,6 +5,7 @@ import { pickTarget } from "../core/aim.js";
 import { collide, moveCollide, groundAt } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
 
+const EMBER = "#ff7a2a"; // Ember Blade's glow
 const R = 0.4, HURT = 0.15, SPIN = 0.35, FADE = 0.12, TAU = Math.PI * 2, CYAN = "#5ff4ff", ARC_RANGE = 5, ARC_DMG = 6;
 const THUNDER = { n: 3, range: 12, dmg: 30 }, ANCHOR_IFRAMES = 1;
 
@@ -15,12 +16,14 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   const mats = [];
   obj.userData.body.traverse((m) => { if (m.isMesh && m.material.emissive && !mats.includes(m.material)) mats.push(m.material); });
   const emissive0 = mats.map((m) => m.emissive.clone());
+  const bladeI = mats.findIndex((m) => m.color.getHex() === 0xd8fbff); // the Rift Blade's material (models.js)
   const fwd = { x: 0, z: -1 };
 
   let swingT = 0, swingDur = 0, hitAt = 0, hitDone = true, combo = 0, sinceSwing = 9;
   let skillCd = 0, dashT = 0, dashDx = 0, dashDz = 0, iT = 0, hurtT = 0, dashX0 = 0, dashZ0 = 0;
   let charges = stats.dashCharges;
-  let vy = 0, onGround = true, airSwing = false, airUsed = false, lungeT = 0; // jump: vertical speed, feet on the floor or a block; the air slash (one per jump)
+  // Jump: vertical speed, feet on the floor or a block, jumps left in the air (Rift Wings), air slashes left this airtime.
+  let vy = 0, onGround = true, airJumps = 0, airSwing = false, airSlashes = 1, lungeT = 0;
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
   const anim = { air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
   const pose = createPose(), from = createPose(), { gear, halo } = obj.userData;
@@ -57,12 +60,13 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       self.hp = Math.min(s.maxHp, self.hp + Math.max(0, s.maxHp - self.stats.maxHp));
       self.stats = s;
       charges = Math.min(charges, s.dashCharges);
+      if (bladeI >= 0) emissive0[bladeI].set(s.emberBlade ? EMBER : CYAN); // Ember Blade: the blade glows orange
     },
     // Moves the hero (door transitions) without touching hp or cooldowns. Ends a dash, so it cannot
     // carry on (or lay a fire strip from old-room coordinates) after a door.
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
-      self.y = vy = lungeT = 0; airSwing = airUsed = false; onGround = true; // doors and resets land on the floor
+      self.y = vy = lungeT = 0; airSwing = false; land(); // doors and resets land on the floor
       dashT = 0;
       self.target = null; // a new room's enemies are new records
       px = x; pz = z; pf = facing; // a teleport is not a run
@@ -113,7 +117,10 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       charges = Math.min(s.dashCharges, charges + dt / HERO.dashCd);
       fall(dt, room); // first, so a hero downed in the air still drops
       if (self.dead || anim.victoryP >= 0) { obj.position.y = self.y; return animate(dt); } // pose only: death and victory play under the end dialog
-      if (input.pressed.has("jump") && onGround && dashT <= 0) { vy = JUMP.v; onGround = false; self.onSound?.("dash"); }
+      if (input.pressed.has("jump") && dashT <= 0 && (onGround || airJumps > 0)) {
+        if (!onGround) airJumps--; // Rift Wings: a second jump in mid-air
+        vy = JUMP.v; onGround = false; self.onSound?.("dash");
+      }
 
       // Camera-relative move: stick up is the camera's forward, stick right is its right.
       fwd.x = -Math.sin(cam.yaw); fwd.z = -Math.cos(cam.yaw); // same as cam.forward(), without allocating
@@ -158,7 +165,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       }
       if (sinceSwing > RIFT_BLADE.comboWindow) combo = 0;
       const inAir = self.y > groundAt(self.x, self.z, self.y, room.solids) + 0.3, A = JUMP.air;
-      if (swingT <= 0 && input.held.has("attack") && !(inAir && airUsed)) {
+      if (swingT <= 0 && input.held.has("attack") && !(inAir && airSlashes <= 0)) {
         // Aim: the locked target first; with shift lock (or in first person) the camera's forward, nudged to
         // the assist target; otherwise where the hero moves or faces. With no target, melee magnetism snaps
         // to the nearest enemy within 1.5x range and +-60 degrees.
@@ -175,8 +182,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         swingDur = swingT = (inAir ? A.swing : RIFT_BLADE.swing) / s.attackSpeedMul;
         hitAt = swingDur * (inAir ? 0.55 : 0.6);
         hitDone = false;
-        if (inAir) { airUsed = true; lungeT = A.lungeT; vy = Math.max(vy, A.lift); } // a lunge and a moment's hang
-        fx.slash(self.x, self.z, self.facing, inAir ? A.range * s.rangeMul : range, inAir ? A.arc : RIFT_BLADE.arcDeg, CYAN, swingDur * 0.8);
+        if (inAir) { airSlashes--; lungeT = A.lungeT; vy = Math.max(vy, A.lift); } // a lunge and a moment's hang
+        fx.slash(self.x, self.z, self.facing, inAir ? A.range * s.rangeMul : range, inAir ? A.arc : RIFT_BLADE.arcDeg, bladeColor(), swingDur * 0.8);
         self.onSound?.("swing");
         self.onSwing?.(inAir ? 0 : combo);
       }
@@ -220,7 +227,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
           fx.zap(self.x, self.z, 2.5);
           zapped.length = 0; // no enemy records held past the strike
         } else {
-          fx.slash(self.x, self.z, self.facing, K.radius, 360, CYAN, 0.35);
+          fx.slash(self.x, self.z, self.facing, K.radius, 360, bladeColor(), 0.35);
           for (let j = list.length - 1; j >= 0; j--) {
             const e = list[j];
             if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) landed = Math.max(landed, strike(e, K.dmg, enemies, fx));
@@ -236,6 +243,10 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     animate, // pose only, for when update is not called (the hub, the death screen)
   };
 
+  // Feet down: the air jumps and air slashes come back.
+  function land() { onGround = true; airJumps = self.stats.jumps - 1; airSlashes = self.stats.jumps; }
+  const bladeColor = () => (self.stats.emberBlade ? EMBER : CYAN);
+
   // Gravity and landing (on the floor or on top of a low block).
   function fall(dt, room) {
     const y0 = self.y, floor = groundAt(self.x, self.z, y0, room.solids);
@@ -246,7 +257,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     const g = groundAt(self.x, self.z, y0, room.solids); // what was under the feet before this step
     if (self.y > g) return;
     if (vy < -3) anim.landT = 0; // a real drop, not a step off a ledge's lip
-    self.y = g; vy = 0; airUsed = false; onGround = true;
+    self.y = g; vy = 0; land();
   }
 
   // Advances the pose clock and applies heroPose. Paused means not called, so every pose freezes.

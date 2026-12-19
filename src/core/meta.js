@@ -6,13 +6,16 @@ export const ALTAR = { hp: 20, motes: 15 };
 export const RARITY_PRICE = { common: 8, rare: 13 };
 export const MAX_BOONS = 2;
 
+// Every boon changes how a run plays or looks; each costs 10 Rift Tokens.
 export const BOONS = [
-  { id: "second_anchor", name: "Second Anchor", cost: 6, text: "Once, a killing blow leaves you at 50% health." },
-  { id: "twin_step", name: "Twin Step", cost: 5, text: "Start with 2 dash charges." },
-  { id: "thunder_rite", name: "Thunder Rite", cost: 6, text: "Your skill strikes the 3 nearest enemies for 30." },
-  { id: "head_start", name: "Head Start", cost: 3, text: "Start the run with 25 Motes." },
-  { id: "iron_coat", name: "Iron Coat", cost: 4, text: "+40 max health." },
-  { id: "lucky_coin", name: "Lucky Coin", cost: 4, text: "5 offers, and the first reroll each visit is free." },
+  { id: "second_anchor", name: "Second Anchor", cost: 10, text: "Once, a killing blow leaves you at half health." },
+  { id: "twin_step", name: "Twin Step", cost: 10, text: "Start with 2 dash charges." },
+  { id: "thunder_rite", name: "Thunder Rite", cost: 10, text: "Your skill strikes the 3 nearest enemies for 30." },
+  { id: "lucky_coin", name: "Lucky Coin", cost: 10, text: "4 shop offers instead of 3, and the first reroll each visit is free." },
+  { id: "rift_wings", name: "Rift Wings", cost: 10, text: "Jump again in mid-air, with a second air slash." },
+  { id: "ember_blade", name: "Ember Blade", cost: 10, text: "Your blade burns: every hit sets the enemy alight." },
+  { id: "echo_step", name: "Echo Step", cost: 10, text: "Each dash leaves a ghost that enemies chase for 2 s." },
+  { id: "bulwark", name: "Bulwark", cost: 10, text: "A shimmer blocks one hit, and returns 10 s after it breaks." },
 ];
 
 export const cacheMotes = (depth) => 10 + 3 * depth;

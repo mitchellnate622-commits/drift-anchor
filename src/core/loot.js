@@ -1,7 +1,7 @@
 export const BASE_STATS = {
   maxHp: 100, moveSpeed: 5, damageMul: 1, attackSpeedMul: 1, damageTakenMul: 1, rangeMul: 1,
   skillCdMul: 1, burnChance: 0, arcChance: 0, arcTargets: 0, healOnKill: 0, dashTrail: false, dashCharges: 1,
-  healthBars: false,
+  healthBars: false, jumps: 1, emberBlade: false, bulwark: false, echoStep: false,
 };
 
 const MOVE = BASE_STATS.moveSpeed; // moveSpeed bonuses are additive in one bracket: base * (1 + sum)
@@ -28,7 +28,10 @@ export const PERKS = [
 
 const BOON_STATS = {
   twin_step: (s) => { s.dashCharges = 2; },
-  iron_coat: (s) => { s.maxHp += 40; },
+  rift_wings: (s) => { s.jumps = 2; },
+  ember_blade: (s) => { s.burnChance = 1; s.emberBlade = true; },
+  bulwark: (s) => { s.bulwark = true; },
+  echo_step: (s) => { s.echoStep = true; },
 };
 
 export function computeStats(perks = {}, boons = []) {

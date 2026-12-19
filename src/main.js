@@ -868,6 +868,7 @@ function testHooks() {
       return e ? (e.act ? Object.keys(ACTIONS)[e.act] : "move") : null;
     },
     setEnemyHp(kind, hp) { const e = enemies.list().find((q) => q.kind === kind && q.alive); if (e) e.hp = hp; },
+    enemyBurning: (kind) => enemies.list().some((q) => q.kind === kind && q.burnT > 0),
     enemyProgress: (kind) => enemies.list().find((q) => q.kind === kind)?.actP ?? 0,
     // Live enemies with AI at the room's spawn points.
     spawn(kind, n = 1) {

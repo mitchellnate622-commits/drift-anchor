@@ -1094,7 +1094,7 @@ const scenarios = {
     await toHub(page, h);
     const g = (f, ...a) => page.evaluate(f, ...a);
     await page.waitForFunction(() => window.__game.saveLoaded() && !document.querySelector(".hub-btn.keeper").disabled);
-    await g(() => window.__game.giveTokens(13));
+    await g(() => window.__game.giveTokens(25));
     await page.click(".hub-btn.keeper");
     await page.waitForSelector(".boons .bn-card");
     await h.shot("boons");
@@ -1104,25 +1104,25 @@ const scenarios = {
     assert(sizes.every((v) => v >= 44), `boon buttons >= 44px: ${sizes}`);
     const pick = (id) => page.click(`.boons .buy[data-id=${id}]`);
     const sv = () => g(() => window.__game.save());
-    await pick("twin_step"); await pick("head_start");
+    await pick("twin_step"); await pick("rift_wings");
     let s = await sv();
-    assert(s.boons.length === 2 && s.tokens === 13 - 5 - 3, `two picks: ${JSON.stringify(s)}`);
+    assert(s.boons.length === 2 && s.tokens === 25 - 10 - 10, `two picks at 10 each: ${JSON.stringify(s)}`);
     assert(await g(() => document.querySelector(".boons .bn-count").textContent) === "Picked 2/2", "Picked 2/2");
-    assert(await g(() => document.querySelector(".boons .buy[data-id=iron_coat]").disabled), "a third pick is disabled");
-    await g(() => document.querySelector(".boons .buy[data-id=iron_coat]").click()); // even forced
+    assert(await g(() => document.querySelector(".boons .buy[data-id=bulwark]").disabled), "a third pick is disabled");
+    await g(() => document.querySelector(".boons .buy[data-id=bulwark]").click()); // even forced
     assert((await sv()).boons.length === 2, "a third pick is refused");
-    await pick("head_start");
+    await pick("rift_wings");
     s = await sv();
-    assert(s.boons.join() === "twin_step" && s.tokens === 8, `unpick refunds: ${JSON.stringify(s)}`);
-    await pick("head_start");
+    assert(s.boons.join() === "twin_step" && s.tokens === 15, `unpick refunds: ${JSON.stringify(s)}`);
+    await pick("rift_wings");
     await page.click(".boons .back");
     await page.waitForFunction(() => !document.querySelector(".boons"));
-    assert(/Next run: Twin Step, Head Start/.test(await page.textContent(".hub-next")), "the hub lists the picked boons");
+    assert(/Next run: Twin Step, Rift Wings/.test(await page.textContent(".hub-next")), "the hub lists the picked boons");
     await enterRun(page);
     s = await sv();
     assert(s.boons.length === 0, "the boons are used up when the run starts");
     assert((await g(() => window.__game.stats().dashCharges)) === 2, "twin step: 2 dash charges");
-    assert((await g(() => window.__game.run.motes())) === 25, "head start: 25 Motes");
+    assert((await g(() => window.__game.stats().jumps)) === 2, "rift wings: 2 jumps");
     await page.click(".menu-btn");
     await page.click("#menu .abandon");
     await page.waitForSelector("#overlay .dialog[data-kind=end]");
@@ -1131,6 +1131,25 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.state() === "hub");
     assert(!(await page.textContent(".hub-next")), "no boons listed after the run");
     await h.shot("hub-after");
+    // In play: Rift Wings jumps again in mid-air (higher than one jump); Ember Blade sets a struck knight burning.
+    await g(() => { const G = window.__game; G.startRunWith(["rift_wings", "ember_blade"]); G.godMode(true); G.clearAll(); G.placeHero(0, 0, 0); });
+    await page.waitForTimeout(400);
+    let peak1 = 0, peak2 = 0;
+    await page.keyboard.press("Space");
+    for (let i = 0; i < 40; i++) { peak1 = Math.max(peak1, (await g(() => window.__game.hero().y))); await page.waitForTimeout(25); }
+    await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero.anim.vy < 0.2, null, { timeout: 5000 }); // near the top
+    await page.keyboard.press("Space");
+    for (let i = 0; i < 50; i++) { peak2 = Math.max(peak2, (await g(() => window.__game.hero().y))); await page.waitForTimeout(25); }
+    console.log("wings", JSON.stringify({ peak1, peak2 }));
+    assert(peak2 > peak1 + 0.5, `a second jump in the air goes higher (${peak1} -> ${peak2})`);
+    await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+    await g(() => { const G = window.__game; G.placeHero(0, 0, 0); G.spawnAt("knight", 0, 1.6); });
+    await page.mouse.move(448, 120);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();
+    await page.waitForFunction(() => window.__game.enemyBurning("knight"), null, { timeout: 3000 });
+    assert((await g(() => window.__game.stats().emberBlade)) === true, "ember blade on");
     console.log("boons ok");
   },
   // Seed 7: Motes from kills and room clears, the Mote cache, the Blood altar, and each boon in play.

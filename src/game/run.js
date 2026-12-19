@@ -27,7 +27,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     const lucky = b.includes("lucky_coin");
     const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
     const nOffers = lucky ? OFFERS.lucky : OFFERS.base;
-    return { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: b.includes("head_start") ? 25 : 0,
+    return { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: 0,
       perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, nOffers, []), rerollsThisVisit: 0,
       input: null, cam: null, fx: fxFor(id), revT: 0 };
   };
