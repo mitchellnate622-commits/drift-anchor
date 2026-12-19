@@ -803,6 +803,67 @@ const scenarios = {
     console.log("anim", JSON.stringify({ maxCalls }));
     assert(maxCalls <= 150, `calls ${maxCalls} <= 150`);
   },
+  // The run shop: button and B key, buying at exactly the price, disabled Buy, reroll costs, pausing, and refusal after death.
+  shop: async (page, h) => {
+    await h.waitReady();
+    const g = (f, ...a) => page.evaluate(f, ...a);
+    const label = () => g(() => document.querySelector(".shop-btn small").textContent);
+    await g(() => window.__game.giveMotes(40));
+    await page.waitForFunction(() => document.querySelector(".shop-btn small").textContent === "40");
+    const box = await g(() => { const r = document.querySelector(".shop-btn").getBoundingClientRect(); return [r.width, r.height]; });
+    assert(box[0] >= 44 && box[1] >= 44, `shop button ${box} is at least 44px`);
+    await page.click(".shop-btn");
+    await page.waitForSelector(".runshop .rs-card");
+    assert(await g(() => window.__game.paused()), "the shop pauses the simulation");
+    const t0 = await g(() => window.__game.hero.anim.t);
+    await page.waitForTimeout(500);
+    assert((await g(() => window.__game.hero.anim.t)) === t0, "hero anim.t is unchanged while the shop is open");
+    const cards = await g(() => document.querySelectorAll(".rs-card").length);
+    assert(cards === 4, `4 offers shown, got ${cards}`);
+    await h.shot("shop");
+    const fit = await g(() => { const r = document.querySelector(".runshop").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+    assert(fit[0] >= 0 && fit[1] >= 0 && fit[2] <= 896 && fit[3] <= 414, `the dialog fits 896x414: ${fit}`);
+    // Buy the first card with exactly its price.
+    const id = (await g(() => window.__game.run.offers()))[0];
+    const price = await g(() => +document.querySelector(".rs-card .buy").textContent.split("\u00b7")[1]);
+    await g((d) => window.__game.giveMotes(d), price - (await g(() => window.__game.run.motes())));
+    await page.click(".rs-card .buy");
+    assert((await g(() => window.__game.run.motes())) === 0, "buying at exactly the price leaves 0 Motes");
+    assert((await g((i) => window.__game.run.perks()[i], id)) === 1, "the perk count is +1");
+    const offers = await g(() => window.__game.run.offers());
+    assert(offers.length === 4 && offers.every(Boolean), "the slot refilled");
+    assert(await g(() => [...document.querySelectorAll(".rs-card .buy")].every((b) => b.disabled)), "Buy is disabled when short");
+    await g(() => document.querySelector(".rs-card .buy").click()); // a tap on a disabled button
+    assert((await g((i) => window.__game.run.perks()[i], id)) === 1 && (await g(() => window.__game.run.motes())) === 0, "a second tap does not buy");
+    assert((await g(() => document.querySelector(".rs-card small").textContent)).startsWith("Owned"), "owned count shown");
+    // Reroll: 3 then 5, and 3 again on the next visit.
+    await page.click(".back"); // the dialog does not watch hook-given Motes: reopen it (the B key) with some
+    await page.waitForFunction(() => !document.querySelector(".runshop"));
+    await g(() => window.__game.giveMotes(20));
+    await page.keyboard.press("b");
+    await page.waitForSelector(".runshop");
+    const rr = () => g(() => document.querySelector(".rs-foot .buy").textContent);
+    assert((await rr()).endsWith("3"), `first reroll costs 3: ${await rr()}`);
+    await page.click(".rs-foot .buy");
+    assert((await rr()).endsWith("5"), `second reroll costs 5: ${await rr()}`);
+    await page.click(".back");
+    await page.waitForFunction(() => !document.querySelector(".runshop"));
+    assert(!(await g(() => window.__game.paused())), "closing resumes");
+    await page.waitForFunction(() => document.querySelector(".shop-btn small").textContent === "17"); // the count follows once the run resumes
+    await page.keyboard.press("b");
+    await page.waitForSelector(".runshop");
+    assert((await rr()).endsWith("3"), "the reroll cost resets on the next visit");
+    await page.click(".back");
+    await page.waitForFunction(() => !document.querySelector(".runshop"));
+    // Not while dead: the B key does nothing under the end dialog.
+    await g(() => window.__game.hurt(9999));
+    await page.waitForSelector("#overlay .dialog");
+    await page.keyboard.press("b");
+    await page.waitForTimeout(300);
+    assert(await g(() => !document.querySelector(".runshop")), "B does not open the shop after death");
+    assert((await g(() => window.__game.run.state())) === "dead", "the run is still over");
+    console.log("shop ok");
+  },
   // Seed 7: Motes from kills and room clears, the Mote cache, the Blood altar, and each boon in play.
   economy: async (page, h) => {
     await h.waitReady();

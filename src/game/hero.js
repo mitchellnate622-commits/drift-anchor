@@ -200,7 +200,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
             if (!best) break;
             zapped.push(best);
           }
-          for (let j = 0; j < zapped.length; j++) { fx.arc(self, zapped[j]); landed = Math.max(landed, strike(zapped[j], THUNDER.dmg, enemies, fx)); }
+          for (let j = 0; j < zapped.length; j++) { if (!zapped[j].alive) continue; fx.arc(self, zapped[j]); landed = Math.max(landed, strike(zapped[j], THUNDER.dmg, enemies, fx)); }
           fx.zap(self.x, self.z, 2.5);
           zapped.length = 0; // no enemy records held past the strike
         } else {

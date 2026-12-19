@@ -10,6 +10,7 @@ import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
+import { perkPrice, rerollCost } from "./core/meta.js";
 import { RIFT_BLADE } from "./core/combat.js";
 import { createTouchRouter } from "./core/touchRouter.js";
 import { createInput } from "./input.js";
@@ -155,8 +156,8 @@ const hub = createHub();
 hub.keeper.visible = false; // the Keeper is gone until the Rift Boons screen replaces it
 
 // States: "title" -> "hub" -> "run" -> "end" (the end dialog over the run) -> "hub".
-let state = "title", paused = false, run = null;
-ui.makeHub({ onMenu: openMenu, onEnter: enterRift });
+let state = "title", paused = false, run = null, shopOpen = false;
+ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onShop: openShop });
 ui.setMode("title");
 applySettings();
 
@@ -193,9 +194,26 @@ function openMenu() {
   paused = inRun;
   input.setPointerLock(false); // free the mouse for the menu
   ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting }).then((v) => {
-    paused = false;
+    paused = shopOpen; // a shop opened under the menu (hidden tab) stays paused
     if (v === "abandon" && state === "run") run.abandon(); // ends the run as a loss
     else input.setPointerLock(hero.shiftLock && state === "run");
+  });
+}
+function openShop() {
+  if (state !== "run" || shopOpen || ui.menuOpen() || !run.shopOpenable()) return;
+  shopOpen = true;
+  run.openShop();
+  paused = true;
+  input.setPointerLock(false);
+  ui.showRunShop({
+    motes: () => run.motesEarned, offers: () => run.offers, price: (id) => perkPrice(id, run.perksBought),
+    rerollCost: () => rerollCost(run.rerollsThisVisit, run.boons.includes("lucky_coin")), owned: (id) => run.perks[id] ?? 0,
+    onBuy: (slot) => run.buy(slot), onReroll: () => run.reroll(),
+  }).then(() => {
+    shopOpen = false;
+    if (state !== "run") return; // the run ended meanwhile: its dialog owns what follows
+    if (!ui.menuOpen()) paused = false;
+    input.setPointerLock(hero.shiftLock && !ui.menuOpen());
   });
 }
 const pause = () => { if (state === "run") openMenu(); };
@@ -309,6 +327,7 @@ r.three.setAnimationLoop((t) => {
   const s = input.poll();
   if (run) {
     if (!paused) {
+      if (s.pressed.has("shop")) openShop();
       if (s.pressed.has("camera")) cam.cycle();
       if (s.pressed.has("lock")) setSetting("shiftLock", !save.settings.shiftLock);
       if (s.pressed.has("target")) hero.pressTarget(enemies.list());

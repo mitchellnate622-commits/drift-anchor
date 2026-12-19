@@ -43,6 +43,7 @@ export function updateHud({ hp, maxHp, motes, skillCd, dash, perks, perksRev }) 
   const f = Math.round(Math.max(0, Math.min(1, hp / maxHp)) * 1000) / 1000; // compared before building a string
   if (hpFill._f !== f) { hpFill._f = f; hpFill.style.transform = `scaleX(${f})`; } // a transform: no layout per frame
   set(motesEl, `Motes ${motes}`);
+  set(shopMotes, `${motes}`);
   if (btns.dash) {
     set(btns.dash.sub, `\u00d7${dash}`);
     btns.dash.b.classList.toggle("off", dash < 1);
@@ -102,16 +103,20 @@ export function drawMinimap(rooms, currentId, visited) {
 export function setMode(mode) { hud.dataset.mode = mode; }
 
 // The menu button (top-left, both in the hub and in a run) and the hub's own panel.
-export function makeHub({ onMenu, onEnter, onKeeper }) {
+export function makeHub({ onMenu, onEnter, onShop }) {
   const menuBtn = el("button", "menu-btn", "\u2759\u2759");
   menuBtn.setAttribute("aria-label", "Menu");
   menuBtn.addEventListener("click", onMenu);
   const stats = el("div", "hub-stats hub-only");
   const enter = el("button", "hub-btn enter hub-only", "Enter the rift");
   enter.addEventListener("click", onEnter);
-  hud.append(menuBtn, stats, enter);
+  const shopBtn = el("button", "menu-btn shop-btn run-only");
+  shopBtn.append(el("span", "", "Shop"), shopMotes);
+  shopBtn.addEventListener("click", onShop);
+  hud.append(menuBtn, shopBtn, stats, enter);
   hubStats = stats;
 }
+const shopMotes = el("small");
 let hubStats = null;
 export function updateHub({ runs, wins }) {
   if (hubStats) set(hubStats, `Runs ${runs}  \u00b7  Wins ${wins}`);
@@ -172,6 +177,36 @@ export const showAltar = ({ can }) => dialog("altar", "Blood altar", ["Offer 20 
   { label: "Offer 20 health", text: "+15 Motes", value: "pay", disabled: !can },
   { label: "Leave", value: null },
 ]);
+
+// The run shop. model: { motes(), offers(), price(id), rerollCost(), owned(id), onBuy(slot) => bool, onReroll() => bool }.
+// Re-renders after every action; resolves when "Back to the fight" is tapped.
+export function showRunShop(model) {
+  const box = el("div", "dialog runshop");
+  const p = openDialog("shop", box);
+  const me = cur;
+  const render = () => {
+    const m = model.motes(), cost = model.rerollCost();
+    const head = el("div", "rs-head");
+    head.append(el("h2", "", "Rift shop"), el("span", "rs-motes", `Motes ${m}`));
+    const row = el("div", "rs-cards");
+    model.offers().forEach((id, slot) => {
+      const perk = PERKS.find((q) => q.id === id);
+      if (!perk) return;
+      const price = model.price(id), c = el("div", `rs-card ${perk.rarity}`);
+      const buy = button("buy", `Buy \u00b7 ${price}`, () => { model.onBuy(slot); render(); });
+      buy.disabled = m < price;
+      c.append(el("strong", "", perk.name), el("span", "rs-text", perk.text), el("small", "", `Owned ${model.owned(id)}`), buy);
+      row.append(c);
+    });
+    const foot = el("div", "rs-foot");
+    const reroll = button("buy", cost ? `Reroll \u00b7 ${cost}` : "Reroll \u00b7 Free", () => { model.onReroll(); render(); });
+    reroll.disabled = m < cost;
+    foot.append(reroll, button("buy back", "Back to the fight", () => me.close(null)));
+    box.replaceChildren(head, row, foot);
+  };
+  render();
+  return p;
+}
 
 // Closes itself after 3.5 s, or on a tap anywhere.
 export function showIntro(lines, title = "") {

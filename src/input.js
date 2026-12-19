@@ -4,8 +4,8 @@ export function createInput(canvas, router) {
   const kbPressed = new Set(), mouseLook = { x: 0, y: 0 };
   let wheel = 0, dragging = false, usedTouch = false, mouseAttack = false;
   // Shift toggles shift lock, Tab cycles the manual target; both are presses only, never held.
-  const KEYMAP = { j: "attack", k: "dash", l: "skill", c: "camera", shift: "lock", tab: "target" };
-  const PRESS_ONLY = new Set(["camera", "lock", "target"]);
+  const KEYMAP = { j: "attack", k: "dash", l: "skill", c: "camera", shift: "lock", tab: "target", b: "shop" };
+  const PRESS_ONLY = new Set(["camera", "lock", "target", "shop"]);
   const rect = () => canvas.getBoundingClientRect();
 
   const touchEvt = (fn) => (e) => {
