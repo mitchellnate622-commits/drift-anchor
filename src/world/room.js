@@ -199,14 +199,15 @@ export function buildRoom(room, world, rng) {
       const ca = (a0 + a1) / 2, cd = out * (d0 + d1) / 2, la = a1 - a0, ld = d1 - d0, h = y1 - y0, cy = (y0 + y1) / 2;
       rock.add(rockMat, alongX ? place(Box(la, h, ld), ca, cy, cd) : place(Box(ld, h, la), cd, cy, ca));
     };
-    // Uneven run of 3-5 chunks, tops between BODY - 1.5 and BODY + 0.3; boulders later sit on these tops.
+    // Uneven run of 3-5 chunks, each a near row (3 m deep, tops BODY - 2.5..BODY + 0.3, rubble sits here) and a far row.
     const run = (a0, a1) => {
       const n = rng.int(3, 5), cuts = [a0];
       for (let i = 1; i < n; i++) cuts.push(a0 + ((i + rng.next() * 0.6 - 0.3) * (a1 - a0)) / n);
       cuts.push(a1);
       for (let i = 0; i < n; i++) {
-        const top = BODY - 1.5 + rng.next() * 1.8;
-        slab(cuts[i], cuts[i + 1], inner, FAR, 0, top);
+        const top = BODY - 2.5 + rng.next() * 2.8;
+        slab(cuts[i], cuts[i + 1], inner, inner + 3, 0, top);
+        slab(cuts[i], cuts[i + 1], inner + 3, FAR, 0, BODY - 2.5 + rng.next() * 2.8);
         chunks.push({ alongX, out, inner, a0: cuts[i], a1: cuts[i + 1], top });
       }
     };
@@ -218,9 +219,10 @@ export function buildRoom(room, world, rng) {
   }
   rock.build(group);
   // Rubble: boulders (jittered dodecahedra) and tilted wall chunks heaped on the rock, one merged vertex-colored mesh.
-  const rg = [], rc = [], tones = ["#4a4350", "#5a5260", "#6b6068", "#5b4a3e", "#6e5a47", "#3f3a46"].map((c) => new THREE.Color(c));
-  const rubbleAt = (geom, ch, a, r, color, tilt = 0) => {
-    const d = ch.inner + r + 0.4 + rng.next() * rng.next() * 8, y = ch.top + r * 0.2;
+  const rg = [], rc = [], tones = ["#2e2a33", "#3a3540", "#4a3d33", "#55493e", "#26232b", "#6a6a72"].map((c) => new THREE.Color(c));
+  // depth: metres out from the wall's outer face (kept >= r + 0.1 so nothing pokes into the room)
+  const rubbleAt = (geom, ch, a, r, color, depth, tilt = 0, lift = 0.2) => {
+    const d = ch.inner + r + 0.1 + depth, y = ch.top + r * lift;
     rg.push(place(geom, ...(ch.alongX ? [a, y, ch.out * d] : [ch.out * d, y, a]), tilt, rng.next() * 6.28, tilt * 0.7));
     rc.push(color);
   };
@@ -230,25 +232,34 @@ export function buildRoom(room, world, rng) {
       if (hi > lo) return [ch, lo + rng.next() * (hi - lo)];
     }
   };
-  for (let i = rng.int(40, 60); i > 0; i--) {
-    const r = 0.3 + rng.next() * rng.next() * 1.1, pc = pickChunk(r);
-    if (!pc) continue;
+  const boulder = (r) => {
     const g = new THREE.DodecahedronGeometry(r, 0), p = g.attributes.position, sd = rng.next() * 100;
     for (let k = 0; k < p.count; k++) { // same jitter for coincident vertices, so faces stay joined
       const h = Math.sin((p.getX(k) * 12.9 + p.getY(k) * 78.2 + p.getZ(k) * 37.7) * 43758.5 + sd) * 0.5 + 0.5;
-      p.setXYZ(k, p.getX(k) * (0.75 + h * 0.5), p.getY(k) * (0.55 + h * 0.4), p.getZ(k) * (0.75 + h * 0.5));
+      p.setXYZ(k, p.getX(k) * (0.7 + h * 0.6), p.getY(k) * (0.55 + h * 0.4), p.getZ(k) * (0.7 + h * 0.6));
     }
     g.computeVertexNormals();
-    rubbleAt(g, pc[0], pc[1], r, rng.pick(tones));
+    return g;
+  };
+  for (let i = rng.int(80, 120); i > 0; i--) { // boulders, mostly within ~3 m of the wall
+    const r = 0.3 + rng.next() * rng.next() * 1.1, pc = pickChunk(r);
+    if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), 0.2 + rng.next() ** 2 * 3.5);
   }
-  for (let i = rng.int(4, 6); i > 0; i--) { // broken wall chunks, leaning
-    const w = 0.8 + rng.next() * 0.8, h = 0.6 + rng.next() * 0.6, pc = pickChunk(w / 2);
-    if (pc) rubbleAt(Box(w, h, 0.6), pc[0], pc[1], w / 2, new THREE.Color(P.wall), 0.15 + rng.next() * 0.25);
+  for (let i = rng.int(16, 22); i > 0; i--) { // big ones piled right at the edge
+    const r = 0.8 + rng.next() * 0.8, pc = pickChunk(r);
+    if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), rng.next() * 0.8, 0, 0.1);
+  }
+  for (let i = rng.int(26, 34); i > 0; i--) { // flat slivers of rock
+    const w = 0.5 + rng.next() * 0.8, pc = pickChunk(w);
+    if (pc) rubbleAt(Box(w, 0.1 + rng.next() * 0.15, w * (0.5 + rng.next() * 0.5)), pc[0], pc[1], w, rng.pick(tones), rng.next() * 3.5, 0.05 + rng.next() * 0.2, 0.1);
+  }
+  for (let i = rng.int(12, 16); i > 0; i--) { // broken wall chunks, leaning
+    const w = 1.2 + rng.next() * 1.0, h = 0.9 + rng.next() * 0.9, pc = pickChunk(w / 2);
+    if (pc) rubbleAt(Box(w, h, 0.6), pc[0], pc[1], w / 2, rng.pick(tones), rng.next() * 3, 0.2 + rng.next() * 0.3, 0.3);
   }
   const rubble = new THREE.Mesh(mergeGeometries(rg, rc), Object.assign(mat("#ffffff").clone(), { vertexColors: true }));
   rubble.receiveShadow = true;
   group.add(rubble);
-  rock.build(group);
   // Door passages: main.js shows them only while the camera is inside the room (from outside they'd block the view).
   const passages = new THREE.Group();
   hall.build(passages);
