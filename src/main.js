@@ -521,6 +521,8 @@ function testHooks() {
       enterDoor: (dir) => run.enterDoor(dir),
       rooms: () => run.rooms.map(({ id, gx, gy, type, doors }) => ({ id, gx, gy, type, doors })),
       motes: () => run.motesEarned,
+      cleared: () => run.roomsCleared,
+      bossKilled: () => run.bossKilled,
       perks: () => ({ ...run.perks }),
       offers: () => [...run.offers],
       buy: (slot) => run.buy(slot),

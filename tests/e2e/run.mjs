@@ -67,7 +67,7 @@ function path(rooms, from, to, bossId) {
 }
 
 // Seed 7: visit every room in BFS order (clearing fights, leaving the Blood altar), then the boss.
-async function walkFloor(page, h, shots = true) {
+async function walkFloor(page, h, shots = true, freePerks = true) {
   const run = () => page.evaluate(() => ({ state: window.__game.run.state(), id: window.__game.run.roomId() }));
   const rooms = await page.evaluate(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
   const boss = rooms.find((r) => r.type === "boss").id;
@@ -110,7 +110,7 @@ async function walkFloor(page, h, shots = true) {
   console.log("floor", JSON.stringify({ rooms: rooms.length, ...end }));
   assert(altarShot, "the Blood altar was shown");
   assert(end.state === "victory", `state ${end.state} is victory`);
-  assert(end.motes > 0 && Object.keys(end.perks).length === 0, "Motes earned, no perk given for free");
+  assert(end.motes > 0 && (!freePerks || Object.keys(end.perks).length === 0), "Motes earned, no perk given for free");
   return end;
 }
 
@@ -1047,6 +1047,60 @@ const scenarios = {
     const left = await g(() => { const r = window.__game.run; for (let i = 0; i < 50 && r.buy(1); i++); return r.motes(); });
     assert(left >= 0 && !(await g(() => window.__game.run.buy(1))), `buying stops when the Motes run out, never below 0 (${left} left)`);
   },
+  // Whole economy: a v1 save converts to tokens, a boon and a shop buy in one run, a win pays out exactly.
+  "economy-run": async (page, h) => {
+    await h.waitReady();
+    const g = (f, ...a) => page.evaluate(f, ...a);
+    await g(() => localStorage.setItem("drift-anchor-save", JSON.stringify({ version: 1, motes: 95, unlocks: ["second_dash"] })));
+    await page.reload();
+    await toHub(page, h);
+    await page.waitForFunction(() => window.__game.saveLoaded() && !document.querySelector(".hub-btn.keeper").disabled);
+    assert((await g(() => window.__game.save())).tokens === 15, "v1 save: 9 + 6 = 15 tokens");
+    assert(/Rift Tokens 15/.test(await page.textContent(".hub-stats")), "the hub shows 15 tokens");
+    await page.click(".hub-btn.keeper");
+    await page.click(".bn-card .buy[data-id=head_start]");
+    await page.click(".boons .back");
+    await page.waitForFunction(() => !document.querySelector(".boons"));
+    await enterRun(page);
+    assert((await g(() => window.__game.stats().dashCharges)) === 1, "the hero has 1 dash");
+    assert((await g(() => window.__game.run.motes())) === 25, "head start: 25 Motes");
+    const rooms = await g(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
+    const [dir, n] = Object.entries(rooms[0].doors).find(([, n]) => rooms[n].type === "combat");
+    assert(await g((d) => window.__game.run.enterDoor(d), dir), "enter a combat room");
+    await page.waitForTimeout(150);
+    const kinds = await g(() => window.__game.enemies().map((e) => e.kind));
+    await g(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+    const drops = { knight: 3, gargoyle: 2, archer: 2 };
+    const want = 25 + kinds.reduce((s, k) => s + drops[k], 0) + 4;
+    assert((await g(() => window.__game.run.motes())) === want, `Motes ${await g(() => window.__game.run.motes())} = ${want}`);
+    // Buy through the real Shop button and card.
+    await page.click(".shop-btn");
+    await page.waitForSelector(".runshop .rs-card");
+    const price = await g(() => +document.querySelector(".rs-card .buy").textContent.split("\u00b7")[1]);
+    await page.click(".rs-card .buy");
+    assert((await g(() => window.__game.run.motes())) === want - price, "the card paid its price");
+    assert(Object.keys(await g(() => window.__game.run.perks())).length === 1, "one perk bought");
+    assert((await h.info()).calls <= 150, "calls <= 150 with the shop open");
+    await page.click(".runshop .back");
+    await page.waitForFunction(() => !document.querySelector(".runshop"));
+    // Back through the door, then the whole floor and the boss.
+    const back = Object.entries(rooms[n].doors).find(([, t]) => t === 0)[0];
+    assert(await g((d) => window.__game.run.enterDoor(d), back), "back to the start room");
+    await walkFloor(page, h, false, false);
+    const t = await g(() => ({ rooms: window.__game.run.cleared(), boss: window.__game.run.bossKilled() }));
+    assert((await h.info()).calls <= 150, "calls <= 150 at the end");
+    assert(t.boss && t.rooms >= 1, `the boss fell after ${t.rooms} cleared rooms`);
+    await page.waitForSelector("#overlay .dialog[data-kind=end]");
+    const earned = t.rooms + 5 + 3;
+    assert(new RegExp(`\\+${earned} Rift Tokens`).test(await page.textContent("#overlay .dialog")), `the end dialog shows +${earned}`);
+    await page.click("#overlay .card");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    await page.waitForTimeout(300);
+    assert((await g(() => window.__game.save())).tokens === 15 - 3 + earned, `hub tokens ${(await g(() => window.__game.save())).tokens} = ${15 - 3 + earned}`);
+    assert(new RegExp(`Rift Tokens ${15 - 3 + earned}\\b`).test(await page.textContent(".hub-stats")), "the hub shows the total");
+    console.log("economy-run", JSON.stringify({ rooms: t.rooms, tokens: 15 - 3 + earned }));
+  },
   storm: async (page, h) => {
     await h.waitReady();
     await page.evaluate(() => {
@@ -1114,7 +1168,7 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${["full", "slowsave", "boons"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy"].includes(name) ? "&seed=7" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1${["full", "slowsave", "boons", "economy-run"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run"].includes(name) ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }
