@@ -1,11 +1,13 @@
 import { generateFloor } from "../core/floorgen.js";
 import { createRng } from "../core/rng.js";
-import { ITEMS, computeStats, rollItem, rollEchoes, itemPool } from "../core/loot.js";
+import { PERKS, computeStats } from "../core/loot.js";
 import { MOTE_DROPS } from "../core/meta.js";
 import { BOSS } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
 import * as ui from "../ui.js";
 
+// Relics are the 8 original item perks, Echo picks the 8 original echo perks (both removed in Task 2).
+const RELICS = PERKS.slice(0, 8).map((p) => p.id), ECHO_IDS = PERKS.slice(8).map((p) => p.id);
 const OUT = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
 const OPP = { n: "s", s: "n", e: "w", w: "e" };
 const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
@@ -13,7 +15,7 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // One floor of one world. Owns the current room; hero, enemies, projectiles and fx are shared systems.
 // state: "fight" | "clear" | "choose" (a dialog is open, the simulation pauses) | "boss" | "victory" | "dead".
 // Events: "room" (room def), "end" ({ won, motesEarned }), "kill" (no data), "sound" (name: "door" | "pickup" | "boss").
-export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enemies, projectiles, fx, quality }) {
+export function createRun({ seed, def, scene, renderer, hero, enemies, projectiles, fx, quality }) {
   const rng = createRng(seed);
   const { rooms, startId } = generateFloor(rng);
   const depth = new Map([[startId, 0]]);
@@ -24,13 +26,13 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
   let room = null, stale = null, cur = null, disposed = false;
 
   const self = {
-    state: "clear", items: {}, itemsRev: 0, echoes: {}, motesEarned: 0, kills: 0, rooms, visited,
+    state: "clear", perks: {}, perksRev: 0, motesEarned: 0, kills: 0, rooms, visited,
     get roomId() { return cur.id; },
     room: () => room,
     on(ev, fn) { (listeners[ev] ??= []).push(fn); },
     grant(id, n = 1) {
-      self.items[id] = (self.items[id] ?? 0) + n;
-      self.itemsRev++; // the HUD rebuilds its item list only when this changes
+      self.perks[id] = (self.perks[id] ?? 0) + n;
+      self.perksRev++; // the HUD rebuilds its perk list only when this changes
       restat();
     },
     enterDoor(dir) {
@@ -80,25 +82,25 @@ export function createRun({ seed, unlocks = [], def, scene, renderer, hero, enem
     end(true);
   };
 
-  const restat = () => hero.setStats(computeStats(self.items, self.echoes, unlocks));
+  const restat = () => hero.setStats(computeStats(self.perks, []));
   function end(won) {
     if (self.state === "victory" || self.state === "dead") return;
     self.state = won ? "victory" : "dead";
     emit("end", { won, motesEarned: self.motesEarned });
   }
   function giveItem() {
-    const id = rollItem(rng, itemPool(unlocks), Object.keys(self.items));
+    const left = RELICS.filter((id) => !self.perks[id]); // until Task 2 removes relics
+    const id = rng.pick(left.length ? left : RELICS);
     self.grant(id);
     emit("sound", "pickup");
-    const it = ITEMS.find((i) => i.id === id);
+    const it = PERKS.find((p) => p.id === id);
     ui.toast(`${it.name}: ${it.text}`);
   }
   function choose() {
     self.state = "choose";
-    ui.showEchoChoice(rollEchoes(rng, 3)).then((id) => {
+    ui.showEchoChoice(rng.shuffle(ECHO_IDS).slice(0, 3)).then((id) => {
       if (disposed || self.state !== "choose") return; // closed by dispose, or by an abandon that ended the run
-      self.echoes[id] = (self.echoes[id] ?? 0) + 1;
-      restat();
+      self.grant(id);
       emit("sound", "pickup");
       if (id === "second_wind") hero.heal(20);
       self.state = "clear";

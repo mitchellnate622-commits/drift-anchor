@@ -1,10 +1,12 @@
-import { UNLOCKS } from "./meta.js";
+import { BOONS, MAX_BOONS } from "./meta.js";
 
-export const SAVE_VERSION = 1;
+const V1_UNLOCK_COST = { vitality: 30, second_dash: 60, deep_pool: 45 };
+
+export const SAVE_VERSION = 2;
 const KEY = "drift-anchor-save";
 
 export const defaultSave = () => ({
-  version: SAVE_VERSION, rev: 0, motes: 0, unlocks: [], runs: 0, wins: 0, // rev: bumped by every save, orders saves
+  version: SAVE_VERSION, rev: 0, tokens: 0, boons: [], runs: 0, wins: 0, // rev: bumped by every save, orders saves
   settings: { quality: null, sens: 1, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto" },
 });
 
@@ -18,11 +20,15 @@ export function migrate(raw) {
   const out = defaultSave();
   if (!isObj(raw)) return out;
   out.rev = nonNegInt(raw.rev);
-  out.motes = nonNegInt(raw.motes);
+  out.tokens = nonNegInt(raw.tokens);
+  if (!(raw.version >= 2)) { // one-time v1 conversion: the old Motes and unlocks become tokens
+    const owned = Array.isArray(raw.unlocks) ? [...new Set(raw.unlocks)] : [];
+    out.tokens += Math.floor(nonNegInt(raw.motes) / 10) + owned.reduce((n, id) => n + Math.floor((V1_UNLOCK_COST[id] ?? 0) / 10), 0);
+  }
   out.runs = nonNegInt(raw.runs);
   out.wins = nonNegInt(raw.wins);
-  if (Array.isArray(raw.unlocks)) {
-    out.unlocks = [...new Set(raw.unlocks)].filter((id) => UNLOCKS.some((u) => u.id === id));
+  if (Array.isArray(raw.boons)) {
+    out.boons = [...new Set(raw.boons)].filter((id) => BOONS.some((b) => b.id === id)).slice(0, MAX_BOONS);
   }
   const s = isObj(raw.settings) ? raw.settings : {};
   const o = out.settings;

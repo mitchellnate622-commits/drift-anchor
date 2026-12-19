@@ -22,7 +22,6 @@ import { createRun } from "./game/run.js";
 import { createHub } from "./game/hub.js";
 import { createAudio } from "./audio.js";
 import { createStore, defaultSave, migrate } from "./core/save.js";
-import { buy } from "./core/meta.js";
 import { createDynRes, createCapDetector } from "./core/perf.js";
 import * as ui from "./ui.js";
 
@@ -53,7 +52,7 @@ const persist = () => { save.rev++; changed = true; store.save(save); };
 store.load().then((s) => {
   if (s.rev > save.rev) adopt(s);
   else if (changed) store.save(save); // ours is newer: make sure it reaches the db too
-}).finally(() => { loaded = true; ui.refreshShop(); }); // load() settles within the store's timeout
+}).finally(() => { loaded = true; }); // load() settles within the store's timeout
 
 // Quality: shadow map size and effect caps are fixed at start; the pixel-ratio range applies at once.
 const quality = save.settings.quality ?? (matchMedia("(pointer: coarse)").matches ? "low" : "medium");
@@ -98,7 +97,7 @@ function lockCamera(dt) {
 }
 heroScene.add(...rig.hero);
 
-const hero = createHero(heroScene, computeStats({}, {}, []));
+const hero = createHero(heroScene, computeStats({}, []));
 const caps = CAPS[quality === "high" ? "medium" : quality];
 const fx = createFx(world, caps, hero.obj.userData.ghost);
 const enemies = createEnemies(world, quality);
@@ -152,10 +151,11 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 80);
 const cam = createCamera(camera);
 cam.preset("third");
 const hub = createHub();
+hub.keeper.visible = false; // the Keeper is gone until the Rift Boons screen replaces it
 
 // States: "title" -> "hub" -> "run" -> "end" (the end dialog over the run) -> "hub".
 let state = "title", paused = false, run = null;
-ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onKeeper: openShop });
+ui.makeHub({ onMenu: openMenu, onEnter: enterRift });
 ui.setMode("title");
 applySettings();
 
@@ -163,7 +163,6 @@ function adopt(s) {
   save = s;
   applySettings();
   ui.updateHub(save);
-  ui.refreshShop();
 }
 
 function applySettings() {
@@ -194,7 +193,7 @@ function openMenu() {
   input.setPointerLock(false); // free the mouse for the menu
   ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting }).then((v) => {
     paused = false;
-    if (v === "abandon" && state === "run") run.abandon(); // banks the run's Motes, like a death
+    if (v === "abandon" && state === "run") run.abandon(); // ends the run as a loss
     else input.setPointerLock(hero.shiftLock && state === "run");
   });
 }
@@ -203,19 +202,6 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) pause();
   else drawnPaused = false; // the paused backdrop may be gone after a tab switch: draw it again
 });
-
-function openShop() {
-  if (state !== "hub") return;
-  // Buying waits for the load, so a purchase cannot race the merge with the stored save.
-  ui.showShop(() => save, () => loaded, (id) => {
-    const res = loaded && buy(save, id);
-    if (!res.ok) return;
-    save = res.save;
-    persist();
-    ui.updateHub(save);
-    audio.play("pickup");
-  });
-}
 
 function goHub() {
   run?.dispose();
@@ -234,18 +220,16 @@ function enterRift() {
 function startRun(seed) {
   run?.dispose();
   ui.closeDialog();
-  const unlocks = save.unlocks;
-  hero.setStats(computeStats({}, {}, unlocks));
+  hero.setStats(computeStats({}, []));
   hero.reset();
   dashGhosts = 0; // no afterimage left over from a dash the last run ended in
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
   cam.yaw = hero.facing + Math.PI;
-  const me = createRun({ seed, unlocks, def, scene: world, renderer: r, hero, enemies, projectiles, fx, quality });
+  const me = createRun({ seed, def, scene: world, renderer: r, hero, enemies, projectiles, fx, quality });
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", audio.play);
   run.on("end", (res) => {
-    save.motes += res.motesEarned;
     save.runs++;
     if (res.won) { save.wins++; hero.setVictory(true); }
     persist();
@@ -275,7 +259,7 @@ function warm() {
   projectiles.clear();
 }
 
-// Hub taps on the 3D portal and keeper (the DOM buttons do the same).
+// Hub taps on the 3D portal (the DOM button does the same).
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 canvas.addEventListener("pointerup", (e) => {
   if (state !== "hub" || !w) return;
@@ -283,7 +267,6 @@ canvas.addEventListener("pointerup", (e) => {
   ray.setFromCamera(ndc, camera);
   const hit = hub.pick(ray);
   if (hit === "portal") enterRift();
-  else if (hit === "keeper") openShop();
 });
 
 if (skipToRun) startRun(seedOf());
@@ -335,7 +318,7 @@ r.three.setAnimationLoop((t) => {
       moveFx();
       shake = f;
       if (hold?.()) { hold = null; paused = true; }
-      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, items: run.items, itemsRev: run.itemsRev });
+      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, perks: run.perks, perksRev: run.perksRev });
     }
     // Paused: draw once (the frame behind the menu), then stop rendering to save battery.
     if (!paused || !drawnPaused) {
@@ -497,8 +480,7 @@ function testHooks() {
       enterDoor: (dir) => run.enterDoor(dir),
       rooms: () => run.rooms.map(({ id, gx, gy, type, doors }) => ({ id, gx, gy, type, doors })),
       motes: () => run.motesEarned,
-      items: () => ({ ...run.items }),
-      echoes: () => ({ ...run.echoes }),
+      perks: () => ({ ...run.perks }),
     },
     projectilesActive: () => projectiles.active,
     fxActive: () => ({ effects: fx.active, numbers: fx.numbersActive }),

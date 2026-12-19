@@ -109,11 +109,11 @@ async function walkFloor(page, h, shots = true) {
       await settle();
     }
   }
-  const end = await page.evaluate(() => ({ state: window.__game.run.state(), motes: window.__game.run.motes(), items: window.__game.run.items(), echoes: window.__game.run.echoes() }));
+  const end = await page.evaluate(() => ({ state: window.__game.run.state(), motes: window.__game.run.motes(), perks: window.__game.run.perks() }));
   console.log("floor", JSON.stringify({ rooms: rooms.length, picks, ...end }));
   assert(picks >= 1 && (echoShot || !shots), "an Echo choice was shown");
   assert(end.state === "victory", `state ${end.state} is victory`);
-  assert(Object.keys(end.items).length >= 1, "the treasure room gave an item");
+  assert(Object.keys(end.perks).length >= 1, "the treasure room gave a perk");
   return end;
 }
 
@@ -127,8 +127,7 @@ async function toHub(page, h, shot) {
   await page.waitForFunction(() => window.__game.state() === "hub");
   await page.waitForTimeout(600);
 }
-const hubMotes = async (page) => Number((await page.textContent(".hub-stats")).match(/Motes (\d+)/)[1]);
-const vitalityRow = ".shop-row[data-id=vitality] .buy";
+const hubRuns = async (page) => Number((await page.textContent(".hub-stats")).match(/Runs (\d+)/)[1]);
 
 async function enterRun(page) {
   await page.click(".hub-btn.enter");
@@ -236,7 +235,8 @@ const scenarios = {
     console.log("hub", JSON.stringify(hi));
     assert(hi.calls > 0 && hi.calls <= 150, `hub calls ${hi.calls} in (0, 150]`);
     await h.shot("hub");
-    assert(await hubMotes(page) === 0, "a fresh save has 0 Motes");
+    assert(await hubRuns(page) === 0, "a fresh save has 0 runs");
+    assert(!(await page.$(".hub-btn.keeper")), "the Keeper button is hidden");
 
     // Settings from the hub, then a run: the pause menu stops the simulation.
     await enterRun(page);
@@ -260,31 +260,18 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.state() === "hub");
     const banked = await page.evaluate(() => window.__game.save());
     console.log("after victory", JSON.stringify(banked));
-    assert(banked.motes > 0 && banked.runs === 1 && banked.wins === 1, "the run was banked");
+    assert(banked.runs === 1 && banked.wins === 1 && !("motes" in banked), "the run was counted");
 
-    // Reload: the local fallback keeps the Motes.
+    // Reload: the local fallback keeps the runs.
     await page.reload();
     await toHub(page, h);
-    const motes = await hubMotes(page);
-    assert(motes === banked.motes, `hub shows ${motes} Motes after reload (want ${banked.motes})`);
-
-    // Buy Vitality at the keeper, reload, still owned.
-    await page.click(".hub-btn.keeper");
-    await page.waitForSelector("#overlay .dialog[data-kind=shop]");
-    await page.click(vitalityRow);
-    assert((await page.textContent(vitalityRow)) === "Owned", "vitality shows Owned after buying");
-    await h.shot("shop");
-    await page.click("#overlay .back");
-    await page.reload();
-    await toHub(page, h);
-    await page.click(".hub-btn.keeper");
-    assert((await page.textContent(vitalityRow)) === "Owned", "vitality is still owned after reload");
-    await page.click("#overlay .back");
+    const runs = await hubRuns(page);
+    assert(runs === banked.runs, `hub shows ${runs} runs after reload (want ${banked.runs})`);
 
     // Rotate to portrait mid-fight: paused behind #rotate; back to landscape, the hero is still in the room.
     await enterRun(page);
     const maxHp = await page.evaluate(() => window.__game.stats().maxHp);
-    assert(maxHp === 115, `vitality gives max health ${maxHp} = 115`);
+    assert(maxHp === 100, `base max health ${maxHp} = 100`);
     const dir = await page.evaluate(() => {
       const rs = window.__game.run.rooms();
       window.__game.godMode(true);
@@ -335,8 +322,8 @@ const scenarios = {
     const s2 = await page.evaluate(() => window.__game.save());
     assert(s2.runs === 2 && s2.wins === 1, `abandon counts as a run (${s2.runs} runs, ${s2.wins} wins)`);
   },
-  // A cloud save that answers late: the keeper's Buy stays disabled until load() settles, and a purchase
-  // made after that is neither reverted by the merge nor lost on the db.
+  // A cloud save that answers late: a settings change made while it loads is neither reverted by the merge
+  // nor lost on the db.
   slowsave: async (page, h) => {
     await page.addInitScript(() => {
       const held = new Promise((r) => { window.__releaseDb = r; });
@@ -344,30 +331,29 @@ const scenarios = {
         get: () => held.then(() => ({ exists: !!window.__dbData, data: () => window.__dbData })),
         set: async (o) => { window.__dbData = o; },
       };
-      window.__dbData = { version: 1, rev: 5, motes: 100, unlocks: [], runs: 3, wins: 1 };
+      window.__dbData = { version: 2, rev: 5, tokens: 7, boons: [], runs: 3, wins: 1 };
       window.claude = { use: async (n) => (n === "db" ? { doc: () => doc } : n === "user" ? { id: async () => "u1" } : null) };
     });
-    await page.evaluate(() => localStorage.setItem("drift-anchor-save", JSON.stringify({ version: 1, rev: 5, motes: 100, unlocks: [], runs: 3, wins: 1 })));
+    await page.evaluate(() => localStorage.setItem("drift-anchor-save", JSON.stringify({ version: 2, rev: 5, tokens: 7, boons: [], runs: 3, wins: 1 })));
     const t0 = Date.now();
     await page.reload();
     await h.waitReady();
     await page.click("#overlay");
     await page.waitForFunction(() => window.__game.state() === "hub");
-    await page.click(".hub-btn.keeper");
-    console.log("shop open after", Date.now() - t0, "ms; loaded:", await page.evaluate(() => window.__game.saveLoaded()));
     assert(!(await page.evaluate(() => window.__game.saveLoaded())), "the save is still loading");
-    assert(await page.isDisabled(vitalityRow), "Buy is disabled while the save loads");
-    assert((await page.textContent(vitalityRow)) === "Loading save\u2026", "Buy says the save is loading");
-    await h.shot("shop-loading");
+    assert(await hubRuns(page) === 3, "the hub shows the local runs while the db is slow");
+    console.log("hub up after", Date.now() - t0, "ms");
+    await page.click(".menu-btn");
+    await page.waitForSelector("#menu .dialog");
+    await page.click("#menu .toggle[data-key=perf]");
+    await page.click("#menu .resume");
     await page.evaluate(() => window.__releaseDb());
-    await page.waitForFunction((sel) => !document.querySelector(sel).disabled, vitalityRow);
-    await page.click(vitalityRow);
+    await page.waitForFunction(() => window.__game.saveLoaded());
     await page.waitForTimeout(500);
     const r = await page.evaluate(() => ({ save: window.__game.save(), db: window.__dbData }));
-    console.log("after buy", JSON.stringify(r));
-    assert(r.save.unlocks.includes("vitality") && r.save.motes === 70 && r.save.rev === 6, "the purchase stands in memory");
-    assert(r.db.unlocks.includes("vitality") && r.db.rev === 6, "the purchase reached the db");
-    assert((await page.textContent(vitalityRow)) === "Owned", "vitality shows Owned");
+    console.log("after change", JSON.stringify(r));
+    assert(r.save.settings.perf === true && r.save.rev === 6 && r.save.runs === 3, "the change stands in memory");
+    assert(r.db.settings?.perf === true && r.db.rev === 6 && r.db.tokens === 7, "the change reached the db");
   },
   // Seed 7's start room: from 0.75 m off a door's centre (inside the 2.4 m gap, outside the old 0.9 m circle),
   // pushing the stick outward walks through within 2 s. Then door swaps after warm-up link no shader programs.

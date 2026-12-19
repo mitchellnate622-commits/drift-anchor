@@ -1,5 +1,4 @@
-import { ECHOES, ITEMS } from "./core/loot.js";
-import { UNLOCKS } from "./core/meta.js";
+import { PERKS } from "./core/loot.js";
 
 // DOM HUD and dialogs. Every string from game data goes in through textContent.
 const el = (tag, cls = "", text) => {
@@ -39,7 +38,7 @@ export function makeButtons(defs) {
   });
 }
 
-export function updateHud({ hp, maxHp, motes, skillCd, dash, items, itemsRev }) {
+export function updateHud({ hp, maxHp, motes, skillCd, dash, perks, perksRev }) {
   set(hpText, `${Math.ceil(hp)} / ${maxHp}`);
   const f = Math.round(Math.max(0, Math.min(1, hp / maxHp)) * 1000) / 1000; // compared before building a string
   if (hpFill._f !== f) { hpFill._f = f; hpFill.style.transform = `scaleX(${f})`; } // a transform: no layout per frame
@@ -52,10 +51,10 @@ export function updateHud({ hp, maxHp, motes, skillCd, dash, items, itemsRev }) 
     set(btns.skill.sub, skillCd > 0 ? skillCd.toFixed(1) : "");
     btns.skill.b.classList.toggle("off", skillCd > 0);
   }
-  if (items === shownItems && itemsRev === shownRev) return; // a new run brings a new items object
-  shownItems = items; shownRev = itemsRev;
-  itemsEl.replaceChildren(...ITEMS.filter((i) => items[i.id] > 0).map((i) => {
-    const s = el("span", "", i.name.split(" ").map((w) => w[0]).join("") + (items[i.id] > 1 ? `\u00d7${items[i.id]}` : ""));
+  if (perks === shownItems && perksRev === shownRev) return; // a new run brings a new perks object
+  shownItems = perks; shownRev = perksRev;
+  itemsEl.replaceChildren(...PERKS.filter((i) => perks[i.id] > 0).map((i) => {
+    const s = el("span", "", i.name.split(" ").map((w) => w[0]).join("") + (perks[i.id] > 1 ? `\u00d7${perks[i.id]}` : ""));
     s.title = i.name;
     return s;
   }));
@@ -108,16 +107,14 @@ export function makeHub({ onMenu, onEnter, onKeeper }) {
   menuBtn.setAttribute("aria-label", "Menu");
   menuBtn.addEventListener("click", onMenu);
   const stats = el("div", "hub-stats hub-only");
-  const keeper = el("button", "hub-btn keeper hub-only", "Keeper");
   const enter = el("button", "hub-btn enter hub-only", "Enter the rift");
-  keeper.addEventListener("click", onKeeper);
   enter.addEventListener("click", onEnter);
-  hud.append(menuBtn, stats, keeper, enter);
+  hud.append(menuBtn, stats, enter);
   hubStats = stats;
 }
 let hubStats = null;
-export function updateHub({ motes, runs, wins }) {
-  if (hubStats) set(hubStats, `Motes ${motes}  \u00b7  Runs ${runs}  \u00b7  Wins ${wins}`);
+export function updateHub({ runs, wins }) {
+  if (hubStats) set(hubStats, `Runs ${runs}  \u00b7  Wins ${wins}`);
 }
 
 // One modal at a time in #overlay. close(value) resolves its promise; a new modal closes the old one with null.
@@ -170,7 +167,7 @@ function dialog(kind, title, lines, choices, opts) {
 }
 
 export const showEchoChoice = (ids) => dialog("echo", "Choose an Echo", [], ids.map((id) => {
-  const e = ECHOES.find((q) => q.id === id);
+  const e = PERKS.find((q) => q.id === id);
   return { label: e.name, text: e.text, value: id };
 }));
 
@@ -201,41 +198,6 @@ export function showTitle() {
   overlay.addEventListener("click", () => me.close(true), { once: true });
   return p;
 }
-
-const SHOP_TEXT = {
-  vitality: "+15 max health.",
-  second_dash: "Dash twice in a row.",
-  deep_pool: "Adds Chain Spark and Leech Thread to the item pool.",
-};
-let shopRender = null;
-// The keeper's unlock shop. onBuy(id) buys; Buy stays disabled until ready() (the save has loaded).
-// Resolves when closed.
-export function showShop(getSave, ready, onBuy) {
-  const box = el("div", "dialog shop");
-  const p = openDialog("shop", box);
-  const me = cur;
-  const render = () => {
-    const save = getSave();
-    const rows = UNLOCKS.map((u) => {
-      const owned = save.unlocks.includes(u.id);
-      const row = el("div", "shop-row");
-      row.dataset.id = u.id;
-      const info = el("div", "info");
-      info.append(el("strong", "", u.name), el("span", "", SHOP_TEXT[u.id] ?? ""));
-      const b = button("buy", owned ? "Owned" : !ready() ? "Loading save\u2026" : `Buy \u00b7 ${u.cost}`, () => { onBuy(u.id); render(); });
-      b.disabled = owned || !ready() || save.motes < u.cost;
-      row.append(info, b);
-      return row;
-    });
-    box.replaceChildren(el("h2", "", "The Keeper"), el("p", "", `Motes ${save.motes}. What you buy here stays with you.`),
-      ...rows, button("card back", "Back", () => me.close(null)));
-  };
-  render();
-  shopRender = () => { if (cur === me) render(); };
-  return p;
-}
-// Re-reads the save into an open shop (after the save loads or a cloud save arrives).
-export const refreshShop = () => shopRender?.();
 
 // Pause / settings menu in #menu, above any dialog. settings is read for the initial state;
 // onChange(key, value) applies a change. Resolves "resume" or "abandon".
