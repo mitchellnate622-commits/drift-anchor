@@ -68,6 +68,10 @@ function compose(e) {
 const turn = (e, tx, tz) => { e.facing = Math.atan2(tx - e.x, tz - e.z); };
 
 // Enemy: { kind, obj, x, z, facing, hp, maxHp, alive, radius, flying, ... }.
+// Heroes: update() takes one hero or an array (co-op); each enemy goes after the nearest living one.
+// Co-op: hpMul scales spawned health; by (the hero whose hit is being applied) is kept on the enemy as e.by,
+// so killInfo.by names the last hero to hit it. puppet: a guest's copy, drawn from host snapshots
+// (records hold pose = [walk, action, p, flash]); no AI, and damage() does nothing.
 // Callbacks (set by the game): onKill({kind, x, z}) on every death, onBossDead() when the Hollow Regent dies,
 // onSound(name) for "hit" and "kill".
 export function createEnemies(scene, quality = "low") {
@@ -78,6 +82,17 @@ export function createEnemies(scene, quality = "low") {
   const crowds = {};
   for (const k of KINDS) crowds[k] = createCrowd(scene, k, k === BOSS.id ? 1 : quality === "low" ? 32 : 40);
   let simT = 0; // pose clock: advances only with update()
+  const solo = [null];
+  let heroes = solo; // this frame's heroes
+  // The nearest living hero to e, or null when every hero is down.
+  const target = (e) => {
+    let best = null, bd = Infinity;
+    for (let i = 0; i < heroes.length; i++) {
+      const h = heroes[i], d = h.dead ? Infinity : Math.hypot(h.x - e.x, h.z - e.z);
+      if (d < bd) { bd = d; best = h; }
+    }
+    return best;
+  };
 
   const self = {
     quality,
@@ -90,13 +105,14 @@ export function createEnemies(scene, quality = "low") {
     onKill: null,
     onBossDead: null,
     onSound: null,
+    hpMul: 1, by: null, puppet: false,
     list: () => list,
     aliveCount() { let n = 0; for (const e of list) if (e.alive) n++; return n; },
     spawn(kind, x, z) {
       const tpl = enemyTemplate(kind);
-      const def = kind === BOSS.id ? { hp: BOSS.hp } : ENEMIES[kind];
+      const def = kind === BOSS.id ? { hp: BOSS.hp } : ENEMIES[kind], hp = Math.round(def.hp * self.hpMul);
       const e = {
-        kind, x, z, y: 0, facing: Math.PI, hp: def.hp, maxHp: def.hp, alive: true,
+        kind, x, z, y: 0, facing: Math.PI, hp, maxHp: hp, alive: true, by: null, pose: null,
         radius: RADIUS[kind], flying: kind === "gargoyle", blobR: tpl.blobR, s0: tpl.scale,
         state: "move", t: 0, cd: 0.5 + Math.random() * 1.5, flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0,
         burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, aimX: 0, aimZ: 0,
@@ -107,7 +123,8 @@ export function createEnemies(scene, quality = "low") {
     },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
     damage(e, n, burn = false) {
-      if (!e.alive) return;
+      if (!e.alive || self.puppet) return;
+      if (self.by) e.by = self.by;
       e.hp -= n;
       e.flashT = FLASH;
       e.squashT = SQUASH;
@@ -124,30 +141,32 @@ export function createEnemies(scene, quality = "low") {
       e.alive = false;
       e.dieT = DIE;
       self.onSound?.("kill");
-      killInfo.kind = e.kind; killInfo.x = e.x; killInfo.z = e.z;
+      killInfo.kind = e.kind; killInfo.x = e.x; killInfo.z = e.z; killInfo.by = e.by;
       self.onKill?.(killInfo);
       if (e.kind === BOSS.id) self.onBossDead?.();
     },
     update(dt, hero, room, projectiles, fxSys) {
       fx = fxSys;
       simT += dt;
+      if (Array.isArray(hero)) heroes = hero; else { solo[0] = hero; heroes = solo; }
       blobs.begin();
-      if (!hero.dead) blobs.add(hero.x, hero.z, hero.obj.userData.blobR);
-      for (let i = 0; i < list.length; i++) {
+      for (let i = 0; i < heroes.length; i++) if (!heroes[i].dead) blobs.add(heroes[i].x, heroes[i].z, 0.45);
+      for (let i = 0; i < list.length && !self.puppet; i++) {
         const e = list[i];
         if (!e.alive) continue;
+        const hero = target(e);
         if (e.staggerT > 0 && e.state !== "slam" && e.state !== "sweep") e.staggerT -= dt; // a slam or sweep in progress shows over it, so it waits
         if (e.burnT > 0) {
           e.burnT -= dt;
           e.burnAcc += 5 * dt;
           if (e.burnAcc >= 5) { e.burnAcc -= 5; self.damage(e, 5); if (!e.alive) continue; }
         }
-        if (hero.dead) e.state = "move";
+        if (!hero) e.state = "move";
         else if (!e.idle) AI[e.kind](e, dt, hero, projectiles); // idle: test-only static crowds
         collide(e, e.radius, room.solids, room.doors, e.flying);
       }
-      separate(hero);
-      for (let i = list.length - 1; i >= 0; i--) {
+      if (!self.puppet) separate();
+      for (let i = list.length - 1; i >= 0 && !self.puppet; i--) {
         const e = list[i];
         if (!e.alive) {
           e.dieT -= dt;
@@ -163,9 +182,11 @@ export function createEnemies(scene, quality = "low") {
       for (const k of KINDS) crowds[k].begin();
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
-        enemyPose(e, simT, out);
+        if (e.pose) for (let k = 0; k < 4; k++) out[k] = e.pose[k]; // puppet: the host's pose
+        else enemyPose(e, simT, out);
         e.act = out[1]; e.actP = out[2]; // for the test hooks and telegraphs
-        if (e.act === ACTIONS.draw) { // the archer's aim line, tracking the hero until the shot
+        const hero = e.act === ACTIONS.draw && target(e);
+        if (hero) { // the archer's aim line, tracking the hero until the shot
           e.aimX = hero.x; e.aimZ = hero.z;
           const dx = e.aimX - e.x, dz = e.aimZ - e.z, l = Math.hypot(dx, dz) || 1;
           fx?.bowLine(e.x + (dx / l) * 0.5, e.z + (dz / l) * 0.5, e.aimX, e.aimZ, e.actP);
@@ -195,8 +216,8 @@ export function createEnemies(scene, quality = "low") {
   };
   let fx = null;
 
-  // Enemies keep apart from each other and from the hero (fliers pass over).
-  function separate(hero) {
+  // Enemies keep apart from each other and from the heroes (fliers pass over).
+  function separate() {
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
       if (!a.alive || a.flying) continue;
@@ -208,9 +229,12 @@ export function createEnemies(scene, quality = "low") {
         const k = (min - d) / d / 2;
         a.x -= dx * k; a.z -= dz * k; b.x += dx * k; b.z += dz * k;
       }
-      if (hero.dead) continue;
-      const dx = a.x - hero.x, dz = a.z - hero.z, d = Math.hypot(dx, dz), min = a.radius + 0.4;
-      if (d < min && d > 1e-6) { a.x += (dx / d) * (min - d); a.z += (dz / d) * (min - d); }
+      for (let h = 0; h < heroes.length; h++) {
+        const hero = heroes[h];
+        if (hero.dead) continue;
+        const dx = a.x - hero.x, dz = a.z - hero.z, d = Math.hypot(dx, dz), min = a.radius + 0.4;
+        if (d < min && d > 1e-6) { a.x += (dx / d) * (min - d); a.z += (dz / d) * (min - d); }
+      }
     }
   }
 

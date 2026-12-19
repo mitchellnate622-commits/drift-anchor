@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { fpHand, FP_REST } from "../core/fpHand.js";
 import { heroMaterial, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
-import { JOINTS } from "../core/heroPose.js";
+import { JOINTS, createPose, heroPose } from "../core/heroPose.js";
 
 // Every model faces +z (Object3D.lookAt points +z at the target) and stands on y = 0.
 const { Box, Cyl, Cone, Ico, Sphere, Torus } = {
@@ -191,6 +191,24 @@ export function makeHero() {
 
   hero.userData = { body, hand, blobR: 0.45, joints, bladeTip, ghost, gear, halo };
   return hero;
+}
+
+// A co-op teammate: the Wanderer in its idle pose merged into one vertex-coloured mesh (one draw call, plus one in
+// the shadow pass), tinted per player. It turns and moves; its actions show through the relayed effects.
+export function makeRemoteHero(tint) {
+  const src = makeHero(), gs = [], cs = [], pose = createPose();
+  heroPose({ t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 }, pose);
+  applyHeroPose(src, pose);
+  src.updateMatrixWorld(true);
+  src.userData.body.traverse((m) => {
+    if (m.isMesh && m.material.side !== THREE.BackSide) { gs.push(m.geometry.clone().applyMatrix4(m.matrixWorld)); cs.push(m.material.color); }
+  });
+  const mat = heroMaterial(tint);
+  mat.vertexColors = true;
+  const obj = new THREE.Mesh(mergeGeometries(gs, cs), mat);
+  for (const g of gs) g.dispose();
+  src.traverse((m) => m.geometry?.dispose());
+  return obj;
 }
 
 // The hero's shadow in the world: the hero draws in its own scene after the style pass, but the sun's shadow map is

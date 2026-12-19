@@ -105,7 +105,7 @@ export function drawMinimap(rooms, currentId, visited) {
 export function setMode(mode) { hud.dataset.mode = mode; }
 
 // The menu button (top-left, both in the hub and in a run) and the hub's own panel.
-export function makeHub({ onMenu, onEnter, onShop, onBoons }) {
+export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop }) {
   const menuBtn = el("button", "menu-btn", "\u2759\u2759");
   menuBtn.setAttribute("aria-label", "Menu");
   menuBtn.addEventListener("click", onMenu);
@@ -117,12 +117,15 @@ export function makeHub({ onMenu, onEnter, onShop, onBoons }) {
   shopBtn.append(el("span", "", "Shop"), shopMotes);
   shopBtn.addEventListener("click", onShop);
   nextEl = el("div", "hub-next hub-only");
-  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, enter);
+  coopBtn = el("button", "hub-btn coop hub-only", "Co-op");
+  coopBtn.addEventListener("click", onCoop);
+  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, coopBtn, enter);
   hubStats = stats;
 }
 const shopMotes = el("small");
 const shopBtn = el("button", "menu-btn shop-btn run-only");
-let hubStats = null, nextEl = null, boonsBtn = null;
+let hubStats = null, nextEl = null, boonsBtn = null, coopBtn = null;
+export const setCoopLabel = (t) => set(coopBtn, t);
 export function updateHub({ tokens, runs, wins, boons }) {
   if (!hubStats) return;
   set(hubStats, `Rift Tokens ${tokens}  \u00b7  Runs ${runs}  \u00b7  Wins ${wins}`);
@@ -249,6 +252,35 @@ export function showBoons(getSave, onPick) {
 }
 
 // Closes itself after 3.5 s, or on a tap anywhere.
+// Co-op lobby. model: { info() -> { role: null | "host" | "guest", code, players, status }, onCreate(), onJoin(code),
+// onLeave() }. Returns { done (resolves when closed), refresh() } so joins and leaves show at once.
+export function showLobby(model) {
+  const box = el("div", "dialog lobby");
+  const done = openDialog("lobby", box);
+  const me = cur;
+  const refresh = () => {
+    if (cur !== me) return;
+    const { role, code, players, status } = model.info();
+    box.replaceChildren(el("h2", "", "Co-op"));
+    if (!role) {
+      const input = el("input", "code-in");
+      Object.assign(input, { maxLength: 4, placeholder: "CODE", autocapitalize: "characters", autocomplete: "off", spellcheck: false });
+      const row = el("div", "choices");
+      row.append(button("card", "Create a game", model.onCreate), input, button("card", "Join", () => model.onJoin(input.value)));
+      box.append(el("p", "", "Play with up to 3 friends. Create a game and share its code, or type a friend's code."), row);
+    } else {
+      box.append(el("p", "code", code), el("p", "", `${players} / 4 players \u00b7 ${role === "host" ? "you are the host: Enter the rift when ready" : "waiting for the host to enter the rift"}`));
+      const row = el("div", "choices");
+      row.append(button("card", "Leave", model.onLeave), button("card", "Done", () => me.close(null)));
+      box.append(row);
+    }
+    if (status) box.append(el("p", "status", status));
+    if (!role) box.append(button("back card", "Back", () => me.close(null)));
+  };
+  refresh();
+  return { done, refresh };
+}
+
 export function showIntro(lines, title = "") {
   const p = dialog("intro", title, lines, [], { autoMs: 3500 });
   const me = cur;

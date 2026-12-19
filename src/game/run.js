@@ -4,6 +4,7 @@ import { computeStats } from "../core/loot.js";
 import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens } from "../core/meta.js";
 import { BOSS } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
+import { coopScale, reviveStep, REVIVE } from "../core/coop.js";
 import * as ui from "../ui.js";
 
 const OUT = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
@@ -14,11 +15,24 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // state: "fight" | "clear" | "choose" (the Blood altar dialog is open, the simulation pauses) | "boss" | "victory" | "dead".
 // Events: "room" (room def), "end" ({ won, motesEarned, tokens }), "kill" (no data), "sound" (name: "door" | "pickup" | "boss").
 // Motes (motesEarned) are the run's wallet: drops, room clears, the Mote cache and the altar fill it, the shop spends it.
-export function createRun({ seed, def, scene, renderer, hero, enemies, projectiles, fx, quality, boons = [] }) {
+// Co-op (host): guests [{ id, hero, boons }] join the host's hero as players, each with their own wallet, shop and
+// boons (run.players; the run's own motesEarned, perks, offers... are the host's). setInput(id, input, cam) feeds a
+// guest's hero; fxFor(id) gives the effects system that player's hero draws into. A downed hero is revived by a
+// teammate standing close; the run is lost when all are down.
+export function createRun({ seed, def, scene, renderer, hero, enemies, projectiles, fx, quality, boons = [], guests = [], fxFor = () => fx }) {
   const rng = createRng(seed);
-  const shopRng = createRng(seed + 1); // its own stream: shopping never changes which enemies spawn
-  const lucky = boons.includes("lucky_coin"), nOffers = lucky ? 5 : 4;
   const { rooms, startId } = generateFloor(rng);
+  const player = (id, h, b, k) => {
+    const lucky = b.includes("lucky_coin");
+    const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
+    return { id, hero: h, boons: b, lucky, nOffers: lucky ? 5 : 4, shopRng, motesEarned: b.includes("head_start") ? 25 : 0,
+      perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, lucky ? 5 : 4, []), rerollsThisVisit: 0,
+      input: null, cam: null, fx: fxFor(id), revT: 0 };
+  };
+  const me = player("host", hero, boons, 0);
+  const players = [me, ...guests.map((g, k) => player(g.id, g.hero, g.boons, k + 1))];
+  const coop = players.length > 1, heroes = players.map((p) => p.hero), { extra, hpMul } = coopScale(players.length);
+  enemies.hpMul = hpMul;
   const depth = new Map([[startId, 0]]);
   for (const id of depth.keys())
     for (const n of Object.values(rooms[id].doors)) if (!depth.has(n)) depth.set(n, depth.get(id) + 1);
@@ -27,38 +41,47 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
   let room = null, stale = null, cur = null, disposed = false;
 
   const self = {
-    state: "clear", perks: {}, perksRev: 0, motesEarned: boons.includes("head_start") ? 25 : 0, kills: 0, rooms, visited,
-    boons, offers: rollOffers(shopRng, nOffers, []), perksBought: 0, rerollsThisVisit: 0, roomsCleared: 0, bossKilled: false,
+    state: "clear", kills: 0, rooms, visited, roomsCleared: 0, bossKilled: false, players, coop,
     get roomId() { return cur.id; },
     room: () => room,
     on(ev, fn) { (listeners[ev] ??= []).push(fn); },
-    grant(id, n = 1) {
-      self.perks[id] = (self.perks[id] ?? 0) + n;
-      self.perksRev++; // the HUD rebuilds its perk list only when this changes
-      restat();
+    player: (id) => players.find((p) => p.id === id),
+    grant(id, n = 1, p = me) {
+      p.perks[id] = (p.perks[id] ?? 0) + n;
+      p.perksRev++; // the HUD rebuilds its perk list only when this changes
+      restat(p);
     },
     // Buys the offer in a slot: false (nothing changes) when the slot is empty or the Motes are short.
-    buy(slot) {
-      const id = self.offers[slot];
+    buy(slot, p = me) {
+      const id = p.offers[slot];
       if (!id) return false;
-      const price = perkPrice(id, self.perksBought);
-      if (self.motesEarned < price) return false;
-      self.motesEarned -= price;
-      self.perksBought++;
-      self.grant(id);
-      if (id === "second_wind") hero.heal(20);
-      emit("sound", "pickup");
-      self.offers = rollOffers(shopRng, nOffers, self.offers.map((x, i) => (i === slot ? null : x)));
+      const price = perkPrice(id, p.perksBought);
+      if (p.motesEarned < price) return false;
+      p.motesEarned -= price;
+      p.perksBought++;
+      self.grant(id, 1, p);
+      if (id === "second_wind") p.hero.heal(20);
+      if (p === me) emit("sound", "pickup");
+      p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)));
       return true;
     },
-    reroll() {
-      const cost = rerollCost(self.rerollsThisVisit, lucky);
-      if (self.motesEarned < cost) return false;
-      self.motesEarned -= cost;
-      self.rerollsThisVisit++;
-      self.offers = rollOffers(shopRng, nOffers, []);
+    reroll(p = me) {
+      const cost = rerollCost(p.rerollsThisVisit, p.lucky);
+      if (p.motesEarned < cost) return false;
+      p.motesEarned -= cost;
+      p.rerollsThisVisit++;
+      p.offers = rollOffers(p.shopRng, p.nOffers, []);
       return true;
     },
+    setInput(id, input, cam) { const p = self.player(id); if (p) { p.input = input; p.cam = cam; } },
+    // A guest left: their hero leaves the run.
+    removePlayer(id) {
+      const i = players.findIndex((p) => p.id === id);
+      if (i <= 0) return;
+      heroes.splice(heroes.indexOf(players[i].hero), 1);
+      players.splice(i, 1);
+    },
+    reviveProgress: (p) => p.revT / REVIVE.time,
     shopOpenable: () => self.state === "fight" || self.state === "clear" || self.state === "boss",
     enterDoor(dir) {
       const d = room.doors.find((q) => q.dir === dir);
@@ -68,22 +91,35 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     },
     // dt drives the simulation (0 in a freeze-frame); realDt (default dt) drives effects.
     update(dt, input, cam, realDt = dt) {
+      me.input = input; me.cam = cam;
       if (self.state === "dead") hero.animate(dt); // the death pose plays on under the end dialog
       if (self.state === "choose" || self.state === "dead") return void fx.update(realDt, enemies, dt); // effects fade out behind the dialog
-      hero.update(dt, input, cam, room, enemies, fx);
-      enemies.update(dt, hero, room, projectiles, fx);
-      projectiles.update(dt, hero, enemies, room);
+      for (const p of players) {
+        if (!p.input) continue; // a guest whose first input hasn't arrived
+        enemies.by = p.hero; // kills go to the hero whose hit it was
+        p.hero.update(dt, p.input, p.cam, room, enemies, p.fx);
+      }
+      enemies.by = null;
+      enemies.update(dt, coop ? heroes : hero, room, projectiles, fx);
+      projectiles.update(dt, coop ? heroes : hero, enemies, room);
       fx.update(realDt, enemies, dt); // strip damage on sim time: none lands in a freeze-frame
       if (self.state === "victory") return;
-      if (hero.dead) return end(false);
+      if (coop) {
+        for (const p of players) {
+          if (!p.hero.dead) continue;
+          p.revT = reviveStep(p.revT, dt, p.hero, heroes);
+          if (p.revT >= REVIVE.time) { p.revT = 0; p.hero.revive(Math.round(p.hero.stats.maxHp * REVIVE.hp)); }
+        }
+        if (heroes.every((h) => h.dead)) return end(false);
+      } else if (hero.dead) return end(false);
       const alive = enemies.aliveCount();
       if (self.state === "fight" && enemies.list().length === 0) { // after the last death animation
         cleared.add(cur.id);
         for (const d of room.doors) d.open();
-        self.motesEarned += ROOM_CLEAR_MOTES;
+        for (const p of players) p.motesEarned += ROOM_CLEAR_MOTES;
         self.roomsCleared++;
         self.state = "clear";
-      } else if (alive === 0 && self.state !== "fight") walkThrough(input, cam);
+      } else if (alive === 0 && self.state !== "fight") for (const p of players) if (p.input && !p.hero.dead && walkThrough(p)) break;
     },
     // Gives up: ends as a loss, like a death.
     abandon() { end(false); },
@@ -99,9 +135,10 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
 
   enemies.onKill = (k) => {
     const kind = k.kind; // k is reused by enemies.js: read it now
+    const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
     self.kills++;
-    self.motesEarned += MOTE_DROPS[kind === BOSS.id ? "boss" : kind] ?? 0;
-    hero.onKill();
+    p.motesEarned += MOTE_DROPS[kind === BOSS.id ? "boss" : kind] ?? 0;
+    p.hero.onKill();
     emit("kill");
   };
   enemies.onBossDead = () => {
@@ -110,14 +147,14 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     end(true);
   };
 
-  const restat = () => hero.setStats(computeStats(self.perks, boons));
+  const restat = (p) => p.hero.setStats(computeStats(p.perks, p.boons));
   function end(won) {
     if (self.state === "victory" || self.state === "dead") return;
     self.state = won ? "victory" : "dead";
     emit("end", { won, motesEarned: self.motesEarned, tokens: runTokens({ rooms: self.roomsCleared, boss: self.bossKilled, won }) });
   }
   function moteCache(n) {
-    self.motesEarned += n;
+    for (const p of players) p.motesEarned += n;
     fx.moteBurst(hero.x, hero.z, n);
     emit("sound", "pickup");
     ui.toast(`Mote cache +${n}`);
@@ -136,7 +173,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
   }
 
   // Leaves through an open door the hero stands in while pushing outward (or pinned at the room edge).
-  function walkThrough(input, cam) {
+  function walkThrough({ hero, input, cam }) {
     const fx_ = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), mx = input.move.x, my = input.move.y;
     const vx = -fz * mx + fx_ * my, vz = fx_ * mx + fz * my; // stick in world space, as in hero.js
     for (const d of room.doors) {
@@ -164,7 +201,8 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     if (fromDir) {
       emit("sound", "door");
       const d = room.doors.find((q) => q.dir === fromDir), [ox, oz] = OUT[fromDir];
-      hero.place(d.x - ox * INSET, d.z - oz * INSET, Math.atan2(-ox, -oz));
+      // The team arrives side by side across the doorway.
+      heroes.forEach((h, i) => { const s = (i - (heroes.length - 1) / 2) * 0.8; h.place(d.x - ox * INSET + oz * s, d.z - oz * INSET + ox * s, Math.atan2(-ox, -oz)); });
     }
     const first = !visited.has(id);
     visited.add(id);
@@ -172,9 +210,9 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     const fight = cur.type === "combat" && !cleared.has(id);
     for (const d of room.doors) (fight || cur.type === "boss" ? d.close() : d.open());
     self.state = "clear";
-    self.rerollsThisVisit = 0; // a shop "visit" is a room
+    for (const p of players) p.rerollsThisVisit = 0; // a shop "visit" is a room
     if (fight) {
-      const n = Math.min(2 + depth.get(id), quality === "low" ? 5 : 7);
+      const n = Math.min(2 + depth.get(id), quality === "low" ? 5 : 7) + extra; // +1 per extra player
       const far = room.spawnPoints.filter((p) => Math.hypot(p.x - hero.x, p.z - hero.z) >= 5);
       const pts = far.length >= n ? far : room.spawnPoints;
       for (let i = 0; i < n; i++) enemies.spawn(rng.pick(def.enemies), pts[i % pts.length].x, pts[i % pts.length].z);
@@ -190,9 +228,14 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     emit("room", cur);
   }
 
-  restat();
-  hero.anchor = boons.includes("second_anchor") ? 1 : 0;
-  hero.skillKind = boons.includes("thunder_rite") ? "thunder" : "spin";
+  for (const p of players) {
+    restat(p);
+    p.hero.anchor = p.boons.includes("second_anchor") ? 1 : 0;
+    p.hero.skillKind = p.boons.includes("thunder_rite") ? "thunder" : "spin";
+  }
+  // The host's wallet and shop stay readable on the run itself (HUD, shop, tests).
+  for (const k of ["motesEarned", "perks", "perksRev", "perksBought", "offers", "rerollsThisVisit", "boons"])
+    Object.defineProperty(self, k, { get: () => me[k], set: (v) => { me[k] = v; }, enumerable: true });
   enter(startId);
   return self;
 }
