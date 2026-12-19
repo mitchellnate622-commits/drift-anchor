@@ -162,6 +162,25 @@ const scenarios = {
     console.log("over", JSON.stringify({ walked, over }));
     assert(over.z < -2.3 && over.y === 0, `jumping, the hero clears it (z ${over.z})`);
 
+    // Onto the block: standing there is not "in the air", a jump from it works, and walking off drops to the floor.
+    await g(() => { const G = window.__game; G.placeHero(0, -0.5, Math.PI); G.camera.yaw = 0; });
+    await page.waitForTimeout(100);
+    await page.keyboard.down("w"); await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero().z < -1.45, null, { timeout: 5000 }); // over the block
+    await page.keyboard.up("w");
+    await page.waitForFunction(() => window.__game.hero().y === 1 && window.__game.hero.anim.air < 0.05, null, { timeout: 5000 });
+    await page.waitForTimeout(200);
+    await h.shot("jump-on-block");
+    const top = await hero();
+    console.log("on block", JSON.stringify({ y: top.y, z: top.z, air: await g(() => window.__game.hero.anim.air) }));
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero().y > 1.6, null, { timeout: 5000 }); // a jump from the top
+    await page.waitForFunction(() => window.__game.hero().y === 1, null, { timeout: 5000 });
+    await page.keyboard.down("w");
+    await page.waitForFunction(() => window.__game.hero().z < -2.6, null, { timeout: 5000 });
+    await page.keyboard.up("w");
+    await landed(); // stepped off the far side
+
     await g(() => { const G = window.__game; G.placeHero(0, 0, 0); G.spawnAt("knight", 0, 2.2); }); // facing +z, away from the block
     const hp0 = (await g(() => window.__game.enemies()))[0].hp;
     await page.mouse.move(448, 120);

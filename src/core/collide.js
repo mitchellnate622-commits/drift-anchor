@@ -44,10 +44,11 @@ export function moveCollide(o, dx, dz, r, solids, doors, wallsOnly = false) {
   }
 }
 
-// The floor height under (x, z) for feet at y: the top of the highest low block under the point that the feet are
-// at or above (so a jump lands on it), else 0.
+// The floor height under (x, z) for feet at y: the top of the highest low block under the body (its centre within
+// EDGE of the block, so a landing half on still holds) that the feet are at or above, else 0.
+const EDGE = 0.2;
 export function groundAt(x, z, y, solids) {
   let g = 0;
-  for (const s of solids) if (s.h !== undefined && s.h > g && s.h <= y + 0.05 && x > s.x0 && x < s.x1 && z > s.z0 && z < s.z1) g = s.h;
+  for (const s of solids) if (s.h !== undefined && s.h > g && s.h <= y + 0.05 && x > s.x0 - EDGE && x < s.x1 + EDGE && z > s.z0 - EDGE && z < s.z1 + EDGE) g = s.h;
   return g;
 }

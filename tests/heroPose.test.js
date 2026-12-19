@@ -132,13 +132,28 @@ test("the run phase follows ground covered: one step (pi) per step length, so pl
   assert.equal(strideStep(0, 1), 0, "standing still: no stepping");
 });
 
+// On the model, +x swings a thigh backward and folds a shin back behind the knee (the hero faces +z).
+// So a knee raised forward is thigh.x < 0, and a bent knee is shin.x > 0; shin.x < 0 would bend it like a bird's.
+test("knees only ever bend the human way while running", async () => {
+  const { createPose, heroPose } = await import("../src/core/heroPose.js");
+  for (let ph = 0; ph < 6.3; ph += 0.2) {
+    const q = heroPose({ speed: 1, phase: ph, t: 0 }, createPose());
+    assert.ok(q.lShin.x >= 0 && q.rShin.x >= 0, `phase ${ph.toFixed(1)}: shins ${q.lShin.x}, ${q.rShin.x}`);
+  }
+  // The knee folds while that leg swings forward (its thigh.x falling: d/dph sin = cos < 0 for the left).
+  const fwd = heroPose({ speed: 1, phase: Math.PI, t: 0 }, createPose());
+  assert.ok(fwd.lShin.x > 0.5 && fwd.rShin.x < 0.1, "left swinging forward: its knee bent, the planted right one straight");
+});
+
 test("air pose: knee up rising, legs reaching down falling, an air slash tucks both knees back", async () => {
   const { createPose, heroPose } = await import("../src/core/heroPose.js");
   const rise = heroPose({ air: 1, vy: 1 }, createPose()), fall = heroPose({ air: 1, vy: -1 }, createPose());
-  assert.ok(rise.lThigh.x > 0.8 && rise.lShin.x < -0.8, "rising: lead knee up");
-  assert.ok(fall.lThigh.x < rise.lThigh.x && fall.lShin.x > rise.lShin.x, "falling: legs open toward the ground");
+  assert.ok(rise.lThigh.x < -0.8 && rise.lShin.x > 0.8, "rising: lead knee driven up in front, shin folded under");
+  assert.ok(rise.rThigh.x > 0.1 && rise.rShin.x > 0.3, "rising: trail leg back, bent");
+  assert.ok(fall.lThigh.x > rise.lThigh.x && fall.lShin.x < rise.lShin.x && fall.lShin.x >= 0, "falling: legs open toward the ground");
+  for (const q of [rise, fall]) for (const j of ["lShin", "rShin"]) assert.ok(q[j].x >= 0, `${j} bends the human way`);
   const slash = heroPose({ air: 1, vy: 0, action: "airslash", p: 0.5, hitFrac: 0.45 }, createPose());
-  assert.ok(slash.lShin.x < -1 && slash.rShin.x < -0.9 && slash.lean > 0.3, "air slash: knees back, body forward");
+  assert.ok(slash.lShin.x > 1 && slash.rShin.x > 0.9 && slash.lean > 0.3, "air slash: knees folded back, body forward");
   const land = heroPose({ landT: 0.09 }, createPose());
-  assert.ok(land.y < -0.1, "landing squash");
+  assert.ok(land.y < -0.1 && land.lThigh.x < -0.3 && land.lShin.x > 0.5, "landing: a crouch, knees forward");
 });

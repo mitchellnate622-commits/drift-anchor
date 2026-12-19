@@ -20,7 +20,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   let swingT = 0, swingDur = 0, hitAt = 0, hitDone = true, combo = 0, sinceSwing = 9;
   let skillCd = 0, dashT = 0, dashDx = 0, dashDz = 0, iT = 0, hurtT = 0, dashX0 = 0, dashZ0 = 0;
   let charges = stats.dashCharges;
-  let vy = 0, airSwing = false, airUsed = false, lungeT = 0; // jump: vertical speed; the air slash (one per jump)
+  let vy = 0, onGround = true, airSwing = false, airUsed = false, lungeT = 0; // jump: vertical speed, feet on the floor or a block; the air slash (one per jump)
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
   const anim = { air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
   const pose = createPose(), from = createPose(), { gear, halo } = obj.userData;
@@ -62,14 +62,14 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     // carry on (or lay a fire strip from old-room coordinates) after a door.
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
-      self.y = vy = lungeT = 0; airSwing = airUsed = false; // doors and resets land on the floor
+      self.y = vy = lungeT = 0; airSwing = airUsed = false; onGround = true; // doors and resets land on the floor
       dashT = 0;
       self.target = null; // a new room's enemies are new records
       px = x; pz = z; pf = facing; // a teleport is not a run
       obj.position.set(x, 0, z);
       obj.rotation.y = facing;
     },
-    get airborne() { return self.y > 0.05 || vy > 0; },
+    get airborne() { return !onGround; }, // standing on a block is not airborne
     // A fresh hero for a new run: full hp and dash charges, no swing, cooldowns or i-frames.
     reset({ x = 0, z = 0, facing = Math.PI } = {}) {
       self.hp = self.stats.maxHp;
@@ -113,7 +113,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       charges = Math.min(s.dashCharges, charges + dt / HERO.dashCd);
       fall(dt, room); // first, so a hero downed in the air still drops
       if (self.dead || anim.victoryP >= 0) { obj.position.y = self.y; return animate(dt); } // pose only: death and victory play under the end dialog
-      if (input.pressed.has("jump") && !self.airborne && dashT <= 0) { vy = JUMP.v; self.onSound?.("dash"); }
+      if (input.pressed.has("jump") && onGround && dashT <= 0) { vy = JUMP.v; onGround = false; self.onSound?.("dash"); }
 
       // Camera-relative move: stick up is the camera's forward, stick right is its right.
       fwd.x = -Math.sin(cam.yaw); fwd.z = -Math.cos(cam.yaw); // same as cam.forward(), without allocating
@@ -239,13 +239,14 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   // Gravity and landing (on the floor or on top of a low block).
   function fall(dt, room) {
     const y0 = self.y, floor = groundAt(self.x, self.z, y0, room.solids);
-    if (y0 <= floor && vy <= 0) { self.y = floor; vy = 0; return; }
+    if (y0 <= floor + 1e-4 && vy <= 0) { self.y = floor; vy = 0; onGround = true; return; }
+    onGround = false;
+    self.y += vy * dt - 0.5 * JUMP.g * dt * dt; // exact under constant gravity: the same peak at any frame rate
     vy -= JUMP.g * dt;
-    self.y += vy * dt;
     const g = groundAt(self.x, self.z, y0, room.solids); // what was under the feet before this step
     if (self.y > g) return;
     if (vy < -3) anim.landT = 0; // a real drop, not a step off a ledge's lip
-    self.y = g; vy = 0; airUsed = false;
+    self.y = g; vy = 0; airUsed = false; onGround = true;
   }
 
   // Advances the pose clock and applies heroPose. Paused means not called, so every pose freezes.

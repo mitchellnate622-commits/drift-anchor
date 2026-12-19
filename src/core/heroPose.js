@@ -35,8 +35,9 @@ function runLayer(q, t, ph, speed, turn) {
   q.lean = 0.25 * speed;
   q.tilt = clamp(turn * 0.1, -0.25, 0.25);
   q.lThigh.x = sw; q.rThigh.x = -sw;
-  // Knees fold back while that leg swings forward (thigh speed ~ cos(ph)); they bent forward before.
-  q.lShin.x = -Math.max(0, Math.cos(ph)) * amp * 1.1; q.rShin.x = -Math.max(0, -Math.cos(ph)) * amp * 1.1;
+  // +x swings a thigh back and folds a shin back behind the knee. A knee folds while its leg swings forward
+  // (thigh.x falling: cos(ph) < 0 for the left) and the planted leg stays straight.
+  q.lShin.x = Math.max(0, -Math.cos(ph)) * amp * 1.1; q.rShin.x = Math.max(0, Math.cos(ph)) * amp * 1.1;
   q.lArm.x = -sw * 0.7; q.lFore.x = -0.3 - 0.3 * speed;
   q.rArm.x = sw * 0.3 - 0.2; q.rFore.x = -0.5;
   q.spine.y = Math.sin(ph) * 0.12 * speed;
@@ -80,7 +81,7 @@ export function heroPose(s, out) {
       q.rArm.x = -1.5; q.rArm.y = lerp(-1.3, 1.9, u); q.rFore.x = -0.05; q.blade.x = 1.15;
       q.hips.y = lerp(-0.6, 0.6, u); q.spine.y = lerp(-0.45, 0.45, u);
       q.lArm.x = 0.7; q.lArm.z = 1.0; // the off arm flung back for balance
-      q.lThigh.x = -0.15; q.lShin.x = -1.5; q.rThigh.x = 0.4; q.rShin.x = -1.25;
+      q.lThigh.x = 0.25; q.lShin.x = 1.5; q.rThigh.x = -0.3; q.rShin.x = 1.25;
       q.coat.x = 0.9; q.scarf.x = 1.4;
     } else if (action === "dash") {
       const k = Math.sin(Math.PI * clamp(p, 0, 1));
@@ -109,10 +110,10 @@ export function heroPose(s, out) {
   const air = (s.air ?? 0) * (1 - slashW);
   if (air > 0) {
     const up = clamp(s.vy ?? 0, 0, 1), down = clamp(-(s.vy ?? 0), 0, 1), mid = 1 - up - down;
-    out.lThigh.x = lerp(out.lThigh.x, 1.1 * up + 0.7 * mid + 0.35 * down, air);
-    out.lShin.x = lerp(out.lShin.x, -1.3 * up - 0.9 * mid - 0.3 * down, air);
-    out.rThigh.x = lerp(out.rThigh.x, -0.35 * up - 0.1 * mid + 0.15 * down, air);
-    out.rShin.x = lerp(out.rShin.x, -0.5 * up - 0.6 * mid - 0.2 * down, air);
+    out.lThigh.x = lerp(out.lThigh.x, -1.1 * up - 0.7 * mid - 0.35 * down, air);
+    out.lShin.x = lerp(out.lShin.x, 1.3 * up + 0.9 * mid + 0.3 * down, air);
+    out.rThigh.x = lerp(out.rThigh.x, 0.35 * up + 0.1 * mid - 0.15 * down, air);
+    out.rShin.x = lerp(out.rShin.x, 0.5 * up + 0.6 * mid + 0.2 * down, air);
     out.lean = lerp(out.lean, 0.15 * up + 0.05 * mid - 0.05 * down, air);
     out.lArm.z += 0.6 * air; out.lArm.x -= 0.3 * up * air;
     out.coat.x += (0.2 + 0.5 * down) * air; out.scarf.x += (0.4 + 0.6 * down) * air;
@@ -121,7 +122,7 @@ export function heroPose(s, out) {
   if (landT < 0.18) {
     const k = Math.sin((Math.PI * landT) / 0.18);
     out.y -= 0.16 * k; out.lean += 0.15 * k;
-    out.lThigh.x += 0.55 * k; out.rThigh.x += 0.55 * k; out.lShin.x -= 0.8 * k; out.rShin.x -= 0.8 * k;
+    out.lThigh.x -= 0.55 * k; out.rThigh.x -= 0.55 * k; out.lShin.x += 0.8 * k; out.rShin.x += 0.8 * k;
   }
 
   if (hurtT < 0.25) { const f = 1 - hurtT / 0.25; out.spine.x -= 0.5 * f; out.head.x -= 0.3 * f; out.lean -= 0.2 * f; }
