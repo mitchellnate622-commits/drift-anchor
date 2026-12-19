@@ -66,19 +66,26 @@ button{-webkit-tap-highlight-color:transparent}
 .hub-stats{position:absolute;top:calc(env(safe-area-inset-top) + 18px);left:calc(env(safe-area-inset-left) + 66px);font-size:15px;color:#9fe8ff;text-shadow:0 1px 3px #000;white-space:pre}
 .hub-btn{bottom:calc(env(safe-area-inset-bottom) + 18px);min-height:52px;padding:0 22px;border-radius:26px;font-size:17px;font-weight:600;letter-spacing:.5px}
 .hub-btn.keeper{left:calc(env(safe-area-inset-left) + 18px);border:2px solid #d0a548;background:rgba(36,27,44,.8)}
+.hub-next{position:absolute;top:calc(env(safe-area-inset-top) + 40px);left:calc(env(safe-area-inset-left) + 66px);font-size:14px;color:#d0a548;text-shadow:0 1px 3px #000}
+.hub-btn:disabled{opacity:.5}
+.dialog.boons{width:min(880px,100%);box-sizing:border-box;padding:0 12px;text-align:left}
+.dialog.boons .rs-head{gap:12px}
+.dialog.boons .rs-head h2{flex:1}
+.bn-count{font-size:15px;opacity:.85}
+.bn-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.bn-card{max-width:none;min-height:104px;padding:8px}
+.bn-card.picked{border-color:#5ff4ff;box-shadow:0 0 10px rgba(95,244,255,.3)}
 .hub-btn.enter{right:calc(env(safe-area-inset-right) + 18px);border:2px solid #5ff4ff;background:rgba(14,40,56,.85);box-shadow:0 0 16px rgba(95,244,255,.45)}
 #overlay.title{background:radial-gradient(ellipse at center,rgba(10,9,18,.25),rgba(10,9,18,.75));cursor:pointer}
 .title-box h1{font-size:46px;letter-spacing:6px;text-shadow:0 0 18px rgba(95,244,255,.6),0 2px 4px #000}
 .title-box .sub{margin:0 0 28px;font-style:italic;opacity:.9;text-shadow:0 1px 3px #000}
 .title-box .tap{margin:0;font-size:17px;letter-spacing:2px;animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.35}}
-.dialog.shop,.dialog.menu{width:min(560px,100%);text-align:left}
-.dialog.shop h2,.dialog.menu h2,.dialog.shop>p{text-align:center}
+.dialog.menu{width:min(560px,100%);text-align:left}
+.dialog.menu h2{text-align:center}
 .dialog.menu{max-height:100%;overflow-y:auto;box-sizing:border-box;padding:0 20px}
 @media (min-width:640px){.dialog.menu{width:min(900px,100%);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;align-content:start}.dialog.menu>h2,.dialog.menu>.choices{grid-column:1/-1}}
-.shop-row,.menu .row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:4px 0;border-top:1px solid rgba(239,230,216,.15)}
-.shop-row .info{display:flex;flex-direction:column}
-.shop-row .info span{font-size:13px;opacity:.85}
+.menu .row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:4px 0;border-top:1px solid rgba(239,230,216,.15)}
 .buy,.seg button,.toggle{min-width:96px;min-height:44px;border:2px solid #d0a548;border-radius:10px;background:#241b2c;color:#efe6d8;font:inherit;cursor:pointer;touch-action:manipulation}
 .buy:disabled{opacity:.4;border-color:#6d5f78}
 .card:disabled{opacity:.4;border-color:#6d5f78;cursor:default}
@@ -88,8 +95,7 @@ button{-webkit-tap-highlight-color:transparent}
 .sens{display:flex;align-items:center;gap:10px}
 .sens input{width:180px;height:44px;accent-color:#d0a548}
 .sens .val{min-width:48px;font-weight:400}
-.back,.dialog.shop .card,.dialog.menu .card{width:180px;min-height:46px;padding:8px}
-.dialog.shop .back{display:flex;margin:10px auto 0}
+.back,.dialog.menu .card{width:180px;min-height:46px;padding:8px}
 .menu .choices{margin-top:10px}
 </style>
 </head>

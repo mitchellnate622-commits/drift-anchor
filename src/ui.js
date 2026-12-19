@@ -1,4 +1,5 @@
 import { PERKS } from "./core/loot.js";
+import { BOONS, MAX_BOONS } from "./core/meta.js";
 
 // DOM HUD and dialogs. Every string from game data goes in through textContent.
 const el = (tag, cls = "", text) => {
@@ -38,12 +39,13 @@ export function makeButtons(defs) {
   });
 }
 
-export function updateHud({ hp, maxHp, motes, skillCd, dash, perks, perksRev }) {
+export function updateHud({ hp, maxHp, motes, skillCd, dash, perks, perksRev, shopOk }) {
   set(hpText, `${Math.ceil(hp)} / ${maxHp}`);
   const f = Math.round(Math.max(0, Math.min(1, hp / maxHp)) * 1000) / 1000; // compared before building a string
   if (hpFill._f !== f) { hpFill._f = f; hpFill.style.transform = `scaleX(${f})`; } // a transform: no layout per frame
   set(motesEl, `Motes ${motes}`);
   set(shopMotes, `${motes}`);
+  if (shopBtn._ok !== shopOk) { shopBtn._ok = shopOk; shopBtn.classList.toggle("off", !shopOk); }
   if (btns.dash) {
     set(btns.dash.sub, `\u00d7${dash}`);
     btns.dash.b.classList.toggle("off", dash < 1);
@@ -103,23 +105,33 @@ export function drawMinimap(rooms, currentId, visited) {
 export function setMode(mode) { hud.dataset.mode = mode; }
 
 // The menu button (top-left, both in the hub and in a run) and the hub's own panel.
-export function makeHub({ onMenu, onEnter, onShop }) {
+export function makeHub({ onMenu, onEnter, onShop, onBoons }) {
   const menuBtn = el("button", "menu-btn", "\u2759\u2759");
   menuBtn.setAttribute("aria-label", "Menu");
   menuBtn.addEventListener("click", onMenu);
   const stats = el("div", "hub-stats hub-only");
   const enter = el("button", "hub-btn enter hub-only", "Enter the rift");
   enter.addEventListener("click", onEnter);
-  const shopBtn = el("button", "menu-btn shop-btn run-only");
+  boonsBtn = el("button", "hub-btn keeper hub-only");
+  boonsBtn.addEventListener("click", onBoons);
   shopBtn.append(el("span", "", "Shop"), shopMotes);
   shopBtn.addEventListener("click", onShop);
-  hud.append(menuBtn, shopBtn, stats, enter);
+  nextEl = el("div", "hub-next hub-only");
+  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, enter);
   hubStats = stats;
 }
 const shopMotes = el("small");
-let hubStats = null;
-export function updateHub({ runs, wins }) {
-  if (hubStats) set(hubStats, `Runs ${runs}  \u00b7  Wins ${wins}`);
+const shopBtn = el("button", "menu-btn shop-btn run-only");
+let hubStats = null, nextEl = null, boonsBtn = null;
+export function updateHub({ tokens, runs, wins, boons }) {
+  if (!hubStats) return;
+  set(hubStats, `Rift Tokens ${tokens}  \u00b7  Runs ${runs}  \u00b7  Wins ${wins}`);
+  set(nextEl, boons.length ? `Next run: ${boons.map((id) => BOONS.find((b) => b.id === id)?.name ?? id).join(", ")}` : "");
+}
+// Enables the Rift Boons button once the save has loaded.
+export function setBoonsReady(ready) {
+  boonsBtn.disabled = !ready;
+  set(boonsBtn, ready ? "Rift Boons" : "Loading save\u2026");
 }
 
 // One modal at a time in #overlay. close(value) resolves its promise; a new modal closes the old one with null.
@@ -208,6 +220,34 @@ export function showRunShop(model) {
   return p;
 }
 
+// Rift Boons: model getSave() -> save, onPick(id). Re-renders after each pick; resolves on "Back".
+export function showBoons(getSave, onPick) {
+  const box = el("div", "dialog boons");
+  const p = openDialog("boons", box);
+  const me = cur;
+  setMode("title"); // the hub's own HUD would show through the dim backdrop
+  p.then(() => setMode("hub"));
+  const render = () => {
+    const sv = getSave();
+    const head = el("div", "rs-head");
+    head.append(el("h2", "", "Rift Boons"), el("span", "rs-motes", `Rift Tokens ${sv.tokens}`), el("span", "bn-count", `Picked ${sv.boons.length}/${MAX_BOONS}`));
+    const grid = el("div", "bn-grid");
+    for (const b of BOONS) {
+      const on = sv.boons.includes(b.id), c = el("div", `rs-card bn-card${on ? " picked" : ""}`);
+      const btn = button("buy", on ? "Picked" : `Pick \u00b7 ${b.cost}`, () => { onPick(b.id); render(); });
+      btn.disabled = !on && (sv.boons.length >= MAX_BOONS || sv.tokens < b.cost);
+      btn.dataset.id = b.id;
+      c.append(el("strong", "", b.name), el("span", "rs-text", b.text), btn);
+      grid.append(c);
+    }
+    const foot = el("div", "rs-foot");
+    foot.append(button("buy back", "Back", () => me.close(null)));
+    box.replaceChildren(head, grid, foot);
+  };
+  render();
+  return p;
+}
+
 // Closes itself after 3.5 s, or on a tap anywhere.
 export function showIntro(lines, title = "") {
   const p = dialog("intro", title, lines, [], { autoMs: 3500 });
@@ -216,8 +256,9 @@ export function showIntro(lines, title = "") {
   return p;
 }
 
-export const showEnd = ({ won, motesEarned }) =>
-  dialog("end", won ? "Victory" : "Fallen", [won ? "The keep falls quiet. The Anchor holds." : "The Drift pulls you home.", `Motes earned: ${motesEarned}`], [{ label: "Continue" }]);
+export const showEnd = ({ won, motesEarned, tokens: t }) =>
+  dialog("end", won ? "Victory" : "Fallen", [won ? "The keep falls quiet. The Anchor holds." : "The Drift pulls you home.", `Motes earned: ${motesEarned}`,
+    `+${t.total} Rift Tokens (rooms ${t.rooms} \u00b7 boss ${t.boss} \u00b7 win ${t.win})`], [{ label: "Continue" }]);
 
 // Title over the hub backdrop. Resolves on the first tap.
 export function showTitle() {

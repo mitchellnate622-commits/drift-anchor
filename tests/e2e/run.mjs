@@ -233,7 +233,8 @@ const scenarios = {
     assert(hi.calls > 0 && hi.calls <= 150, `hub calls ${hi.calls} in (0, 150]`);
     await h.shot("hub");
     assert(await hubRuns(page) === 0, "a fresh save has 0 runs");
-    assert(!(await page.$(".hub-btn.keeper")), "the Keeper button is hidden");
+    assert((await page.textContent(".hub-btn.keeper")) === "Rift Boons", "the Rift Boons button is on the hub");
+    assert(/Rift Tokens 0/.test(await page.textContent(".hub-stats")), "the hub shows the tokens");
 
     // Settings from the hub, then a run: the pause menu stops the simulation.
     await enterRun(page);
@@ -258,12 +259,14 @@ const scenarios = {
     const banked = await page.evaluate(() => window.__game.save());
     console.log("after victory", JSON.stringify(banked));
     assert(banked.runs === 1 && banked.wins === 1 && !("motes" in banked), "the run was counted");
+    assert(banked.tokens >= 8, `a win banks tokens (${banked.tokens} >= rooms + 5 + 3)`);
 
     // Reload: the local fallback keeps the runs.
     await page.reload();
     await toHub(page, h);
     const runs = await hubRuns(page);
     assert(runs === banked.runs, `hub shows ${runs} runs after reload (want ${banked.runs})`);
+    assert((await page.evaluate(() => window.__game.save().tokens)) === banked.tokens, "the tokens survive a reload");
 
     // Rotate to portrait mid-fight: paused behind #rotate; back to landscape, the hero is still in the room.
     await enterRun(page);
@@ -316,6 +319,7 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.state() === "hub");
     const s2 = await page.evaluate(() => window.__game.save());
     assert(s2.runs === 2 && s2.wins === 1, `abandon counts as a run (${s2.runs} runs, ${s2.wins} wins)`);
+    assert(s2.tokens >= banked.tokens, "an abandoned run keeps the banked tokens");
   },
   // A cloud save that answers late: a settings change made while it loads is neither reverted by the merge
   // nor lost on the db.
@@ -349,6 +353,23 @@ const scenarios = {
     console.log("after change", JSON.stringify(r));
     assert(r.save.settings.perf === true && r.save.rev === 6 && r.save.runs === 3, "the change stands in memory");
     assert(r.db.settings?.perf === true && r.db.rev === 6 && r.db.tokens === 7, "the change reached the db");
+    // The boons screen waits for the save; after it settles a pick survives a reload.
+    await page.reload();
+    await h.waitReady();
+    await page.click("#overlay");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    assert((await page.textContent(".hub-btn.keeper")).startsWith("Loading") && await page.isDisabled(".hub-btn.keeper"), "Rift Boons is disabled while the save loads");
+    await page.evaluate(() => window.__releaseDb());
+    await page.waitForFunction(() => window.__game.saveLoaded());
+    await page.waitForFunction(() => !document.querySelector(".hub-btn.keeper").disabled);
+    await page.click(".hub-btn.keeper");
+    await page.click(".bn-card .buy[data-id=head_start]");
+    await page.waitForTimeout(300);
+    await page.reload();
+    await h.waitReady();
+    await page.click("#overlay");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    assert(/Next run: Head Start/.test(await page.textContent(".hub-next")) && (await page.evaluate(() => window.__game.save().tokens)) === 7 - 3, "the pick survives a reload");
   },
   // Seed 7's start room: from 0.75 m off a door's centre (inside the 2.4 m gap, outside the old 0.9 m circle),
   // pushing the stick outward walks through within 2 s. Then door swaps after warm-up link no shader programs.
@@ -864,6 +885,50 @@ const scenarios = {
     assert((await g(() => window.__game.run.state())) === "dead", "the run is still over");
     console.log("shop ok");
   },
+  // Rift Boons: pick limits and refunds, then a run uses them up exactly once.
+  boons: async (page, h) => {
+    await toHub(page, h);
+    const g = (f, ...a) => page.evaluate(f, ...a);
+    await page.waitForFunction(() => window.__game.saveLoaded() && !document.querySelector(".hub-btn.keeper").disabled);
+    await g(() => window.__game.giveTokens(13));
+    await page.click(".hub-btn.keeper");
+    await page.waitForSelector(".boons .bn-card");
+    await h.shot("boons");
+    const fit = await g(() => { const r = document.querySelector(".boons").getBoundingClientRect(); return [r.top, r.bottom, r.left, r.right]; });
+    assert(fit[0] >= 0 && fit[1] <= 414 && fit[2] >= 0 && fit[3] <= 896, `boons screen fits: ${fit}`);
+    const sizes = await g(() => [...document.querySelectorAll(".boons .buy")].map((b) => b.getBoundingClientRect().height));
+    assert(sizes.every((v) => v >= 44), `boon buttons >= 44px: ${sizes}`);
+    const pick = (id) => page.click(`.boons .buy[data-id=${id}]`);
+    const sv = () => g(() => window.__game.save());
+    await pick("twin_step"); await pick("head_start");
+    let s = await sv();
+    assert(s.boons.length === 2 && s.tokens === 13 - 5 - 3, `two picks: ${JSON.stringify(s)}`);
+    assert(await g(() => document.querySelector(".boons .bn-count").textContent) === "Picked 2/2", "Picked 2/2");
+    assert(await g(() => document.querySelector(".boons .buy[data-id=iron_coat]").disabled), "a third pick is disabled");
+    await g(() => document.querySelector(".boons .buy[data-id=iron_coat]").click()); // even forced
+    assert((await sv()).boons.length === 2, "a third pick is refused");
+    await pick("head_start");
+    s = await sv();
+    assert(s.boons.join() === "twin_step" && s.tokens === 8, `unpick refunds: ${JSON.stringify(s)}`);
+    await pick("head_start");
+    await page.click(".boons .back");
+    await page.waitForFunction(() => !document.querySelector(".boons"));
+    assert(/Next run: Twin Step, Head Start/.test(await page.textContent(".hub-next")), "the hub lists the picked boons");
+    await enterRun(page);
+    s = await sv();
+    assert(s.boons.length === 0, "the boons are used up when the run starts");
+    assert((await g(() => window.__game.stats().dashCharges)) === 2, "twin step: 2 dash charges");
+    assert((await g(() => window.__game.run.motes())) === 25, "head start: 25 Motes");
+    await page.click(".menu-btn");
+    await page.click("#menu .abandon");
+    await page.waitForSelector("#overlay .dialog[data-kind=end]");
+    assert(/\+\d+ Rift Tokens \(rooms/.test(await page.textContent("#overlay .dialog")), "the end dialog shows the token line");
+    await page.click("#overlay .card");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    assert(!(await page.textContent(".hub-next")), "no boons listed after the run");
+    await h.shot("hub-after");
+    console.log("boons ok");
+  },
   // Seed 7: Motes from kills and room clears, the Mote cache, the Blood altar, and each boon in play.
   economy: async (page, h) => {
     await h.waitReady();
@@ -1049,7 +1114,7 @@ try {
     waitReady: () => page.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }),
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
-  await page.goto(`http://localhost:8080/?test=1${name === "full" || name === "slowsave" ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy"].includes(name) ? "&seed=7" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1${["full", "slowsave", "boons"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy"].includes(name) ? "&seed=7" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

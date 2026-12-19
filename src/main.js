@@ -10,7 +10,7 @@ import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
-import { perkPrice, rerollCost } from "./core/meta.js";
+import { perkPrice, rerollCost, pickBoon } from "./core/meta.js";
 import { RIFT_BLADE } from "./core/combat.js";
 import { createTouchRouter } from "./core/touchRouter.js";
 import { createInput } from "./input.js";
@@ -53,7 +53,7 @@ const persist = () => { save.rev++; changed = true; store.save(save); };
 store.load().then((s) => {
   if (s.rev > save.rev) adopt(s);
   else if (changed) store.save(save); // ours is newer: make sure it reaches the db too
-}).finally(() => { loaded = true; }); // load() settles within the store's timeout
+}).finally(() => { loaded = true; ui.setBoonsReady(true); }); // load() settles within the store's timeout
 
 // Quality: shadow map size and effect caps are fixed at start; the pixel-ratio range applies at once.
 const quality = save.settings.quality ?? (matchMedia("(pointer: coarse)").matches ? "low" : "medium");
@@ -153,12 +153,12 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 80);
 const cam = createCamera(camera);
 cam.preset("third");
 const hub = createHub();
-hub.keeper.visible = false; // the Keeper is gone until the Rift Boons screen replaces it
 
 // States: "title" -> "hub" -> "run" -> "end" (the end dialog over the run) -> "hub".
 let state = "title", paused = false, run = null, shopOpen = false;
-ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onShop: openShop });
+ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onShop: openShop, onBoons: openBoons });
 ui.setMode("title");
+ui.setBoonsReady(false);
 applySettings();
 
 function adopt(s) {
@@ -196,7 +196,17 @@ function openMenu() {
   ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting }).then((v) => {
     paused = shopOpen; // a shop opened under the menu (hidden tab) stays paused
     if (v === "abandon" && state === "run") run.abandon(); // ends the run as a loss
-    else input.setPointerLock(hero.shiftLock && state === "run");
+    else input.setPointerLock(hero.shiftLock && state === "run" && !shopOpen);
+  });
+}
+function openBoons() {
+  if (state !== "hub" || !loaded || ui.menuOpen()) return;
+  ui.showBoons(() => save, (id) => {
+    const r = pickBoon(save, id);
+    if (!r.ok) return;
+    save = r.save; // pickBoon copies: keep the live object the hooks and persist() use
+    persist();
+    ui.updateHub(save);
   });
 }
 function openShop() {
@@ -233,7 +243,11 @@ function goHub() {
 }
 
 function enterRift() {
-  if (state === "hub") startRun(seedOf());
+  if (state !== "hub") return;
+  const boons = save.boons;
+  save.boons = []; // used up now, so a death, abandon or win can't reuse them
+  persist();
+  startRun(seedOf(), boons);
 }
 
 function startRun(seed, boons = []) {
@@ -249,6 +263,7 @@ function startRun(seed, boons = []) {
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", audio.play);
   run.on("end", (res) => {
+    save.tokens += res.tokens.total;
     save.runs++;
     if (res.won) { save.wins++; hero.setVictory(true); }
     persist();
@@ -286,6 +301,7 @@ canvas.addEventListener("pointerup", (e) => {
   ray.setFromCamera(ndc, camera);
   const hit = hub.pick(ray);
   if (hit === "portal") enterRift();
+  else if (hit === "keeper") openBoons();
 });
 
 if (skipToRun) startRun(seedOf());
@@ -338,7 +354,7 @@ r.three.setAnimationLoop((t) => {
       moveFx();
       shake = f;
       if (hold?.()) { hold = null; paused = true; }
-      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, perks: run.perks, perksRev: run.perksRev });
+      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, perks: run.perks, perksRev: run.perksRev, shopOk: run.shopOpenable() });
     }
     // Paused: draw once (the frame behind the menu), then stop rendering to save battery.
     if (!paused || !drawnPaused) {
@@ -444,6 +460,7 @@ function testHooks() {
       }
     },
     giveItem(id, n = 1) { run.grant(id, n); },
+    giveTokens(n) { save.tokens += n; persist(); ui.updateHub(save); },
     giveMotes(n) { run.motesEarned += n; },
     startRunWith(boons) { startRun(seedOf(), boons); ui.closeDialog(); }, // a fresh run with these boons, past the hub and the intro
     anchor: () => hero.anchor,
