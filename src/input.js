@@ -36,8 +36,9 @@ export function createInput(canvas, router) {
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
     if (capture) { e.preventDefault(); const f = capture; capture = null; return void f(k); }
+    if (e.target.closest?.("input, textarea")) return; // typing (the co-op code): every key is a letter, not a game key
     if (KEYMAP[k] || k === "tab") e.preventDefault(); // F1 help, Ctrl shortcuts, Space scrolling
-    if (!e.repeat && !e.target.closest?.("input")) press(k);
+    if (!e.repeat) press(k);
     keys.add(k);
   });
   window.addEventListener("keyup", (e) => { const k = e.key.toLowerCase(); keys.delete(k); if (held === k) held = null; });
