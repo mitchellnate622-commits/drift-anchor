@@ -10,7 +10,7 @@ import { createCamera } from "./camera.js";
 import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
-import { computeStats } from "./core/loot.js";
+import { computeStats, PERKS } from "./core/loot.js";
 import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf, ALTAR } from "./core/meta.js";
 import { RIFT_BLADE, ENEMIES, BOSSES } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
@@ -351,6 +351,7 @@ function onGuestMsg(m) {
   else if (m.t === "lobby") { net.count = m.n; refreshLobby(); }
   else if (m.t === "altar" && mirror && state === "run") ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (v === "pay") net?.link.send("host", { t: "pay" }); });
   else if (m.t === "refused") ui.toast("The altar refuses.");
+  else if (m.t === "toast" && typeof m.text === "string") ui.toast(m.text.slice(0, 80));
 }
 function guestStart(m) {
   if (state !== "hub") return;
@@ -712,6 +713,10 @@ function startRun(seed, boons = [], guests = []) {
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", (n) => { audio.play(n); queueEvent("host", "snd", n); });
   run.on("cache", (n) => queueEvent("host", "toast", `Mote cache +${n}`));
+  run.on("reward", ({ player, id }) => { // each player's own boss reward, on their own screen
+    const text = `Boss reward: ${PERKS.find((q) => q.id === id)?.name ?? id}`;
+    if (player === "host") ui.toast(text); else net?.link.send(player, { t: "toast", text });
+  });
   run.on("world", ({ def: d }) => enterWorld(d)); // across a rift
   run.on("altar", () => { for (const p of run.players) if (p.id !== "host") net?.link.send(p.id, { t: "altar" }); });
   run.on("end", (res) => {

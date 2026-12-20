@@ -58,7 +58,7 @@ test("Seer's Lens is once-only: at most one per roll, never once owned", () => {
 
 test("repeat bargains: 2 on offer -25%, 3 on offer -50%", () => {
   assert.equal(bargain(1), 1); assert.equal(bargain(2), 0.75); assert.equal(bargain(3), 0.5);
-  assert.equal(perkPrice("sharpened", 0, 2), 6);
+  assert.equal(perkPrice("whetstone", 0, 2), 6);
   assert.equal(perkPrice("reach", 2, 3), Math.round(13 * 1.3 * 0.5));
   assert.equal(copiesOf(["a", "a", "b"], "a"), 2);
   assert.equal(copiesOf(["a", null, "b"], "c"), 0);
