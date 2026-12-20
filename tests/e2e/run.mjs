@@ -499,6 +499,10 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.coop.net()?.code);
     const code = await page.evaluate(() => window.__game.coop.net().code);
     await g.click(".hub-btn.coop");
+    // Typed with real key presses: B, Q and Space are game keys on PC, but not while typing a code.
+    await g.click(".code-in");
+    await g.keyboard.type("bq q");
+    assert((await g.inputValue(".code-in")) === "bq q", `the code box takes every key: "${await g.inputValue(".code-in")}"`);
     await g.fill(".code-in", "zz9q"); // no such game
     await g.click("#overlay button:has-text(\"Join\")");
     await g.waitForFunction(() => window.__game.coop.status() === "No game with that code.", null, { timeout: 5000 });
