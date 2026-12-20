@@ -166,9 +166,11 @@ const scenarios = {
     console.log("echo", JSON.stringify({ ghost: d[0], knight: k.e, hero: k.me, offGhost: off(k.e.facing, toGhost), offHero: off(k.e.facing, toHero) }));
     assert(off(k.e.facing, toGhost) < 0.35 && off(k.e.facing, toGhost) < off(k.e.facing, toHero), "the knight goes after the ghost");
     await h.shot("echo");
-    await page.waitForFunction(() => window.__game.decoys().length === 0, null, { timeout: 4000 }); // gone after 2 s
-    await page.keyboard.down("a"); await page.keyboard.press("q"); await page.waitForTimeout(150); await page.keyboard.up("a");
-    assert((await g(() => window.__game.decoys())).length === 1, "a new ghost");
+    await page.waitForFunction(() => window.__game.decoys().length === 0, null, { timeout: 10000 }); // gone after 2 s of game time
+    await page.waitForTimeout(800); // the 2 s dash charge refills (Echo Step alone: one charge)
+    await page.keyboard.down("a"); await page.keyboard.press("q");
+    await page.waitForFunction(() => window.__game.decoys().length === 1, null, { timeout: 3000 }); // a new ghost
+    await page.keyboard.up("a");
     const dir = await g(() => { const q = window.__game; return Object.keys(q.run.rooms()[q.run.roomId()].doors)[0]; });
     await g((dd) => { window.__game.killAll(); return window.__game.run.enterDoor(dd); }, dir);
     assert((await g(() => window.__game.decoys())).length === 0, "a room change clears ghosts");
@@ -344,7 +346,8 @@ const scenarios = {
     await page.evaluate(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.state() !== "fight", null, { timeout: 5000 });
     await page.evaluate(([x, z, f]) => window.__game.spawnAt("knight", x + Math.sin(f) * 1.3, z + Math.cos(f) * 1.3), [me1.x, me1.z, me1.facing]);
-    await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
+    // Wait until the guest's copy of the knight has eased into place beside it, so the swing can't miss.
+    await g.waitForFunction((d) => { const q = window.__game, e = q.enemies()[0], me = q.hero(); return e && Math.abs(Math.hypot(e.x - me.x, e.z - me.z) - d) < 0.15; }, 1.3, { timeout: 5000 });
     await g.mouse.move(448, 120); await g.mouse.down(); await g.waitForTimeout(120); await g.mouse.up();
     await g.waitForFunction(() => window.__game.fxActive().numbers > 0, null, { timeout: 1500 });
     await page.evaluate(() => window.__game.killAll());
@@ -1525,7 +1528,7 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump"].includes(name);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard"].includes(name);
   await page.goto(`http://localhost:8080/?test=1${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
