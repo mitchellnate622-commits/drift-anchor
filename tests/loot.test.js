@@ -4,13 +4,14 @@ import { PERKS, BASE_STATS, computeStats } from '../src/core/loot.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !~ ${b}`);
 
-test('16 perks, 8 common then 8 rare-or-common in the old item/echo order', () => {
-  assert.equal(PERKS.length, 16);
+test('17 perks: 8 common, 9 rare (Seer\'s Lens last, once-only)', () => {
+  assert.equal(PERKS.length, 17);
   for (const x of PERKS) assert.ok(x.id && x.name && x.text && typeof x.apply === 'function');
-  assert.equal(new Set(PERKS.map((p) => p.id)).size, 16);
+  assert.equal(new Set(PERKS.map((p) => p.id)).size, 17);
+  assert.deepEqual(PERKS.filter((p) => p.unique).map((p) => p.id), ['seer']);
   const rarity = (r) => PERKS.filter((p) => p.rarity === r).map((p) => p.id).sort();
   assert.deepEqual(rarity('common'), ['quickstep', 'second_wind', 'sharpened', 'swift', 'thick', 'thread', 'ward', 'whetstone']);
-  assert.deepEqual(rarity('rare'), ['burning', 'chain', 'coil', 'ember', 'lens', 'reach', 'spin', 'trail']);
+  assert.deepEqual(rarity('rare'), ['burning', 'chain', 'coil', 'ember', 'lens', 'reach', 'seer', 'spin', 'trail']);
   assert.deepEqual(PERKS.slice(0, 3).map((p) => p.id), ['whetstone', 'ember', 'quickstep']);
   assert.equal(PERKS[8].id, 'sharpened');
 });
@@ -37,8 +38,17 @@ test('echo perks stack and compound', () => {
   close(s.rangeMul, 1.2); close(s.burnChance, 0.25); assert.equal(s.dashTrail, true);
   assert.equal(s.maxHp, 100);
 });
-test('boons twin_step and iron_coat apply', () => {
-  const s = computeStats({ whetstone: 2 }, ['twin_step', 'iron_coat']);
-  close(s.damageMul, 1.3); assert.equal(s.dashCharges, 2); assert.equal(s.maxHp, 140);
-  assert.equal(computeStats({}, ['head_start']).dashCharges, 1);
+test('boon twin_step applies with perks; a removed boon id does nothing', () => {
+  const s = computeStats({ whetstone: 2 }, ['twin_step']);
+  close(s.damageMul, 1.3); assert.equal(s.dashCharges, 2); assert.equal(s.maxHp, 100);
+  assert.deepEqual(computeStats({}, ['iron_coat']), BASE_STATS);
+});
+
+test("boon stats: Rift Wings gives 2 jumps, Ember Blade burns on every hit", () => {
+  assert.equal(computeStats({}, []).jumps, 1);
+  assert.equal(computeStats({}, ["rift_wings"]).jumps, 2);
+  const e = computeStats({}, ["ember_blade"]);
+  assert.equal(e.burnChance, 1); assert.equal(e.emberBlade, true);
+  assert.equal(computeStats({}, ["bulwark"]).bulwark, true);
+  assert.equal(computeStats({}, ["echo_step"]).echoStep, true);
 });

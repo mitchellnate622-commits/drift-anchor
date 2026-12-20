@@ -136,6 +136,69 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // Bulwark blocks one hit and comes back after 10 s; Echo Step's ghost draws enemies for 2 s, and a room change clears it.
+  async guard(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    await g(() => { const G = window.__game; G.startRunWith(["bulwark", "echo_step"]); G.clearAll(); G.placeHero(0, 0, 0); });
+    await page.waitForTimeout(300);
+    const hp0 = (await g(() => window.__game.hero())).hp;
+    assert(await g(() => window.__game.shield()), "the shield starts ready");
+    await g(() => window.__game.hurt(30));
+    assert((await g(() => window.__game.hero())).hp === hp0 && !(await g(() => window.__game.shield())), "the shimmer took the hit");
+    await page.waitForTimeout(1200); // past the hurt i-frames
+    await g(() => window.__game.hurt(30));
+    assert((await g(() => window.__game.hero())).hp === hp0 - 30, "the next hit lands");
+    await g(() => window.__game.holdWhen(() => false, 8)); // fast-forward the 10 s recharge
+    await page.waitForFunction(() => window.__game.shield(), null, { timeout: 15000 });
+    await g(() => window.__game.release());
+
+    await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.placeHero(0, 0, Math.PI / 2); G.camera.yaw = 0; G.spawnAt("knight", 5, 3); });
+    await g(() => { const e = window.__game.enemies()[0]; return e; });
+    await g(() => window.__game.wake()); // the test knight gets its AI back
+    await page.keyboard.down("d"); await page.keyboard.press("q"); await page.waitForTimeout(250); await page.keyboard.up("d");
+    const d = await g(() => window.__game.decoys());
+    assert(d.length === 1 && Math.hypot(d[0][0], d[0][1]) < 0.5, `a ghost at the dash start: ${JSON.stringify(d)}`);
+    await page.waitForTimeout(400);
+    const k = await g(() => { const G = window.__game, e = G.enemies()[0], me = G.hero(); return { e, me }; });
+    const toGhost = Math.atan2(d[0][0] - k.e.x, d[0][1] - k.e.z), toHero = Math.atan2(k.me.x - k.e.x, k.me.z - k.e.z);
+    const off = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    console.log("echo", JSON.stringify({ ghost: d[0], knight: k.e, hero: k.me, offGhost: off(k.e.facing, toGhost), offHero: off(k.e.facing, toHero) }));
+    assert(off(k.e.facing, toGhost) < 0.35 && off(k.e.facing, toGhost) < off(k.e.facing, toHero), "the knight goes after the ghost");
+    await h.shot("echo");
+    await page.waitForFunction(() => window.__game.decoys().length === 0, null, { timeout: 10000 }); // gone after 2 s of game time
+    await page.waitForTimeout(800); // the 2 s dash charge refills (Echo Step alone: one charge)
+    await page.keyboard.down("a"); await page.keyboard.press("q");
+    await page.waitForFunction(() => window.__game.decoys().length === 1, null, { timeout: 3000 }); // a new ghost
+    await page.keyboard.up("a");
+    const dir = await g(() => { const q = window.__game; return Object.keys(q.run.rooms()[q.run.roomId()].doors)[0]; });
+    await g((dd) => { window.__game.killAll(); return window.__game.run.enterDoor(dd); }, dir);
+    assert((await g(() => window.__game.decoys())).length === 0, "a room change clears ghosts");
+  },
+  // Seer's Lens: no bars without it; with it, one bar per living enemy (fill = health), inside the draw budget.
+  async bars(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    await g(() => { const G = window.__game; G.godMode(true); G.clearAll(); G.spawnTest("knight", 3); });
+    await page.waitForTimeout(300);
+    assert((await g(() => window.__game.barsVisible())) === 0, "no lens: no bars");
+    await g(() => window.__game.giveItem("seer"));
+    await page.waitForTimeout(300);
+    assert((await g(() => window.__game.barsVisible())) === 3, "a bar per knight");
+    await g(() => window.__game.spawnTest("archer", 30));
+    await page.waitForTimeout(400);
+    const n = await g(() => window.__game.barsVisible()), calls = (await h.info()).calls;
+    console.log("bars", JSON.stringify({ n, calls }));
+    assert(n === 33 && calls <= 150, `33 bars (${n}) within 150 calls (${calls})`);
+    await g(() => window.__game.setEnemyHp("knight", window.__game.enemies().find((e) => e.kind === "knight").hp / 2));
+    await page.waitForTimeout(200);
+    const fills = await g(() => window.__game.barFills());
+    assert(fills.some((f) => Math.abs(f - 0.5) < 0.02), `a half-health knight shows a half bar: ${fills.slice(0, 4)}`);
+    await h.shot("bars");
+    await g(() => window.__game.killAll());
+    await page.waitForTimeout(800);
+    assert((await g(() => window.__game.barsVisible())) === 0, "no enemies: no bars");
+  },
   // Jump (Space), over a low block that stops a walk, the air slash (hits a knight ahead), and a rebound jump key.
   async jump(page, h) {
     await h.waitReady();
@@ -277,6 +340,61 @@ const scenarios = {
     const [nh, ng] = [await page.evaluate(() => window.__game.enemies().length), await g.evaluate(() => window.__game.enemies().length)];
     console.log("next room", JSON.stringify({ roomId, host: nh, guest: ng }));
     assert(nh === ng, `guest shows the host's ${nh} enemies (${ng})`);
+
+    // A guest's own hit shows its damage number at once (from the guest's swing; the host's copy is skipped).
+    const me1 = await g.evaluate(() => window.__game.hero());
+    await page.evaluate(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.state() !== "fight", null, { timeout: 5000 });
+    await page.evaluate(([x, z, f]) => window.__game.spawnAt("knight", x + Math.sin(f) * 1.3, z + Math.cos(f) * 1.3), [me1.x, me1.z, me1.facing]);
+    // Wait until the guest's copy of the knight has eased into place beside it, so the swing can't miss.
+    await g.waitForFunction((d) => { const q = window.__game, e = q.enemies()[0], me = q.hero(); return e && Math.abs(Math.hypot(e.x - me.x, e.z - me.z) - d) < 0.15; }, 1.3, { timeout: 5000 });
+    await g.mouse.move(448, 120); await g.mouse.down(); await g.waitForTimeout(120); await g.mouse.up();
+    await g.waitForFunction(() => window.__game.fxActive().numbers > 0, null, { timeout: 1500 });
+    // Only the guest's own hits draw local feedback: a hit with no hero behind it (a fire strip, a burn) is the host's to show.
+    const local = await g.evaluate(() => window.__game.puppetHits());
+    assert(local.own > 0 && local.other === 0, `local feedback only for the guest's own hits: ${JSON.stringify(local)}`);
+    await page.evaluate(() => window.__game.killAll());
+
+    // Bulwark on a guest: the host absorbs the hit, and the guest's own shimmer breaks too.
+    await page.evaluate((id) => window.__game.coop.setStat(id, "bulwark", true), gid);
+    await g.evaluate(() => window.__game.setStat("bulwark", true));
+    await g.waitForTimeout(300);
+    assert(await g.evaluate(() => window.__game.shield()), "the guest's shimmer is up");
+    const hpB = await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id).hp, gid);
+    await page.evaluate((id) => window.__game.coop.hurt(id, 30), gid);
+    assert((await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id).hp, gid)) === hpB, "the host's Bulwark absorbed it");
+    await g.waitForFunction(() => !window.__game.shield(), null, { timeout: 3000 });
+
+    // The team walks to the shrine: each player gets their own altar, the world doesn't pause, a guest pays once.
+    const rooms = await page.evaluate(() => window.__game.run.rooms()), bossId = rooms.find((r) => r.type === "boss").id;
+    const walkTo = async (type) => {
+      const target = rooms.find((r) => r.type === type).id;
+      let here = await page.evaluate(() => window.__game.run.roomId());
+      for (const d of path(rooms, here, target, bossId)) {
+        if ((await page.evaluate(() => window.__game.run.state())) === "fight") {
+          await page.evaluate(() => window.__game.killAll());
+          await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
+        }
+        await page.evaluate(() => document.querySelector("#overlay .dialog[data-kind=altar] .card:last-child")?.click()); // the host leaves its own altar
+        assert(await page.evaluate((dd) => window.__game.run.enterDoor(dd), d), `door ${d} from ${here}`);
+        here = rooms[here].doors[d];
+        await page.waitForTimeout(200);
+      }
+    };
+    await walkTo("shrine");
+    await page.waitForSelector("#overlay .dialog[data-kind=altar]");
+    assert((await page.evaluate(() => window.__game.run.state())) !== "choose", "co-op: the altar doesn't pause the run");
+    await g.waitForSelector("#overlay .dialog[data-kind=altar]", { timeout: 5000 });
+    const before = await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id), gid);
+    await g.click("#overlay .dialog[data-kind=altar] .card >> nth=0");
+    await page.waitForFunction(([id, hp]) => window.__game.coop.players().find((p) => p.id === id).hp === hp - 20, [gid, before.hp], { timeout: 5000 });
+    const after = await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id), gid);
+    assert(after.motes === before.motes + 15, `the guest got 15 Motes (${before.motes} -> ${after.motes})`);
+    await g.evaluate(() => window.__game.coop.pay()); // again, by hand
+    await g.waitForFunction(() => /The altar refuses/.test(document.querySelector(".toast")?.textContent ?? ""), null, { timeout: 5000 });
+    assert((await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id).hp, gid)) === after.hp, "a second payment is refused");
+    await walkTo("treasure");
+    await g.waitForFunction(() => /Mote cache \+\d+/.test(document.querySelector(".toast")?.textContent ?? ""), null, { timeout: 5000 });
 
     // The host leaves: the guest is told and returns to the hub with the run banked as a loss.
     const runs0 = await g.evaluate(() => window.__game.save().runs);
@@ -513,14 +631,15 @@ const scenarios = {
     await page.evaluate(() => window.__releaseDb());
     await page.waitForFunction(() => window.__game.saveLoaded());
     await page.waitForFunction(() => !document.querySelector(".hub-btn.keeper").disabled);
+    await page.evaluate(() => window.__game.giveTokens(3)); // 7 + 3: enough for one 10-token boon
     await page.click(".hub-btn.keeper");
-    await page.click(".bn-card .buy[data-id=head_start]");
+    await page.click(".bn-card .buy[data-id=twin_step]");
     await page.waitForTimeout(300);
     await page.reload();
     await h.waitReady();
     await page.click("#overlay");
     await page.waitForFunction(() => window.__game.state() === "hub");
-    assert(/Next run: Head Start/.test(await page.textContent(".hub-next")) && (await page.evaluate(() => window.__game.save().tokens)) === 7 - 3, "the pick survives a reload");
+    assert(/Next run: Twin Step/.test(await page.textContent(".hub-next")) && (await page.evaluate(() => window.__game.save().tokens)) === 0, "the pick survives a reload");
   },
   // Seed 7's start room: from 0.75 m off a door's centre (inside the 2.4 m gap, outside the old 0.9 m circle),
   // pushing the stick outward walks through within 2 s. Then door swaps after warm-up link no shader programs.
@@ -991,7 +1110,7 @@ const scenarios = {
     await page.waitForTimeout(500);
     assert((await g(() => window.__game.hero.anim.t)) === t0, "hero anim.t is unchanged while the shop is open");
     const cards = await g(() => document.querySelectorAll(".rs-card").length);
-    assert(cards === 4, `4 offers shown, got ${cards}`);
+    assert(cards === 3, `3 offers shown, got ${cards}`);
     await h.shot("shop");
     const fit = await g(() => { const r = document.querySelector(".runshop").getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
     assert(fit[0] >= 0 && fit[1] >= 0 && fit[2] <= 896 && fit[3] <= 414, `the dialog fits 896x414: ${fit}`);
@@ -1003,11 +1122,32 @@ const scenarios = {
     assert((await g(() => window.__game.run.motes())) === 0, "buying at exactly the price leaves 0 Motes");
     assert((await g((i) => window.__game.run.perks()[i], id)) === 1, "the perk count is +1");
     const offers = await g(() => window.__game.run.offers());
-    assert(offers.length === 4 && offers.every(Boolean), "the slot refilled");
+    assert(offers.length === 3 && offers.every(Boolean), "the slot refilled");
     assert(await g(() => [...document.querySelectorAll(".rs-card .buy")].every((b) => b.disabled)), "Buy is disabled when short");
     await g(() => document.querySelector(".rs-card .buy").click()); // a tap on a disabled button
     assert((await g((i) => window.__game.run.perks()[i], id)) === 1 && (await g(() => window.__game.run.motes())) === 0, "a second tap does not buy");
     assert((await g(() => document.querySelector(".rs-card small").textContent)).startsWith("Owned"), "owned count shown");
+    // Three of one perk: each shows its bargain, and the shown price is what a buy charges, copy after copy.
+    await g(() => { window.__game.run.setOffers(["sharpened", "sharpened", "sharpened"]); document.querySelector(".rs-foot .back").click(); });
+    await page.click(".shop-btn");
+    await page.waitForSelector(".runshop .rs-card");
+    assert((await g(() => document.querySelector(".rs-deal")?.textContent)) === "3 on offer: -50%", "the bargain is shown on the card");
+    const paid = [];
+    for (let k = 0; k < 3; k++) {
+      const slot = await g(() => window.__game.run.offers().indexOf("sharpened"));
+      if (slot < 0) break;
+      const shown = await g((i) => +document.querySelectorAll(".rs-card .buy")[i].textContent.split("\u00b7")[1], slot);
+      await g((d) => window.__game.giveMotes(d), shown - (await g(() => window.__game.run.motes())));
+      await g(() => document.querySelector(".rs-foot .back").click()); // reopen: the cards redraw with the new Motes
+      await page.click(".shop-btn");
+      await page.waitForSelector(".runshop .rs-card");
+      assert((await g((i) => +document.querySelectorAll(".rs-card .buy")[i].textContent.split("\u00b7")[1], slot)) === shown, "same price after reopening");
+      await g((i) => document.querySelectorAll(".rs-card .buy")[i].click(), slot);
+      assert((await g(() => window.__game.run.motes())) === 0, `copy ${k + 1}: charged exactly the shown ${shown}`);
+      paid.push(shown);
+    }
+    console.log("bargain buys", JSON.stringify(paid));
+    assert(paid.length >= 2 && paid[0] < paid[1] + 1, `three copies bought at the shown prices: ${paid}`);
     // Reroll: 3 then 5, still 5 on reopening, and 3 again in the next room.
     await page.click(".back"); // the dialog does not watch hook-given Motes: reopen it (the B key) with some
     await page.waitForFunction(() => !document.querySelector(".runshop"));
@@ -1049,7 +1189,7 @@ const scenarios = {
     await toHub(page, h);
     const g = (f, ...a) => page.evaluate(f, ...a);
     await page.waitForFunction(() => window.__game.saveLoaded() && !document.querySelector(".hub-btn.keeper").disabled);
-    await g(() => window.__game.giveTokens(13));
+    await g(() => window.__game.giveTokens(25));
     await page.click(".hub-btn.keeper");
     await page.waitForSelector(".boons .bn-card");
     await h.shot("boons");
@@ -1059,25 +1199,25 @@ const scenarios = {
     assert(sizes.every((v) => v >= 44), `boon buttons >= 44px: ${sizes}`);
     const pick = (id) => page.click(`.boons .buy[data-id=${id}]`);
     const sv = () => g(() => window.__game.save());
-    await pick("twin_step"); await pick("head_start");
+    await pick("twin_step"); await pick("rift_wings");
     let s = await sv();
-    assert(s.boons.length === 2 && s.tokens === 13 - 5 - 3, `two picks: ${JSON.stringify(s)}`);
+    assert(s.boons.length === 2 && s.tokens === 25 - 10 - 10, `two picks at 10 each: ${JSON.stringify(s)}`);
     assert(await g(() => document.querySelector(".boons .bn-count").textContent) === "Picked 2/2", "Picked 2/2");
-    assert(await g(() => document.querySelector(".boons .buy[data-id=iron_coat]").disabled), "a third pick is disabled");
-    await g(() => document.querySelector(".boons .buy[data-id=iron_coat]").click()); // even forced
+    assert(await g(() => document.querySelector(".boons .buy[data-id=bulwark]").disabled), "a third pick is disabled");
+    await g(() => document.querySelector(".boons .buy[data-id=bulwark]").click()); // even forced
     assert((await sv()).boons.length === 2, "a third pick is refused");
-    await pick("head_start");
+    await pick("rift_wings");
     s = await sv();
-    assert(s.boons.join() === "twin_step" && s.tokens === 8, `unpick refunds: ${JSON.stringify(s)}`);
-    await pick("head_start");
+    assert(s.boons.join() === "twin_step" && s.tokens === 15, `unpick refunds: ${JSON.stringify(s)}`);
+    await pick("rift_wings");
     await page.click(".boons .back");
     await page.waitForFunction(() => !document.querySelector(".boons"));
-    assert(/Next run: Twin Step, Head Start/.test(await page.textContent(".hub-next")), "the hub lists the picked boons");
+    assert(/Next run: Twin Step, Rift Wings/.test(await page.textContent(".hub-next")), "the hub lists the picked boons");
     await enterRun(page);
     s = await sv();
     assert(s.boons.length === 0, "the boons are used up when the run starts");
     assert((await g(() => window.__game.stats().dashCharges)) === 2, "twin step: 2 dash charges");
-    assert((await g(() => window.__game.run.motes())) === 25, "head start: 25 Motes");
+    assert((await g(() => window.__game.stats().jumps)) === 2, "rift wings: 2 jumps");
     await page.click(".menu-btn");
     await page.click("#menu .abandon");
     await page.waitForSelector("#overlay .dialog[data-kind=end]");
@@ -1086,6 +1226,25 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.state() === "hub");
     assert(!(await page.textContent(".hub-next")), "no boons listed after the run");
     await h.shot("hub-after");
+    // In play: Rift Wings jumps again in mid-air (higher than one jump); Ember Blade sets a struck knight burning.
+    await g(() => { const G = window.__game; G.startRunWith(["rift_wings", "ember_blade"]); G.godMode(true); G.clearAll(); G.placeHero(0, 0, 0); });
+    await page.waitForTimeout(400);
+    let peak1 = 0, peak2 = 0;
+    await page.keyboard.press("Space");
+    for (let i = 0; i < 40; i++) { peak1 = Math.max(peak1, (await g(() => window.__game.hero().y))); await page.waitForTimeout(25); }
+    await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero.anim.vy < 0.2, null, { timeout: 5000 }); // near the top
+    await page.keyboard.press("Space");
+    for (let i = 0; i < 50; i++) { peak2 = Math.max(peak2, (await g(() => window.__game.hero().y))); await page.waitForTimeout(25); }
+    console.log("wings", JSON.stringify({ peak1, peak2 }));
+    assert(peak2 > peak1 + 0.5, `a second jump in the air goes higher (${peak1} -> ${peak2})`);
+    await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+    await g(() => { const G = window.__game; G.placeHero(0, 0, 0); G.spawnAt("knight", 0, 1.6); });
+    await page.mouse.move(448, 120);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();
+    await page.waitForFunction(() => window.__game.enemyBurning("knight"), null, { timeout: 3000 });
+    assert((await g(() => window.__game.stats().emberBlade)) === true, "ember blade on");
     console.log("boons ok");
   },
   // Seed 7: Motes from kills and room clears, the Mote cache, the Blood altar, and each boon in play.
@@ -1191,10 +1350,10 @@ const scenarios = {
     assert(es.find(([x]) => x === 6)?.[2] === 40, "the farthest knight was not hit");
     assert((await g(() => window.__game.hero())).skillCd > 5, "the skill is on cooldown");
 
-    // Head Start + Lucky Coin: 25 Motes, 5 offers, the first reroll of a visit free, then 5.
-    await g(() => window.__game.startRunWith(["head_start", "lucky_coin"]));
+    // Lucky Coin: 4 offers, the first reroll of a visit free, then 5 (25 Motes given to test it).
+    await g(() => { window.__game.startRunWith(["lucky_coin"]); window.__game.giveMotes(25); });
     let o = await g(() => ({ motes: window.__game.run.motes(), offers: window.__game.run.offers() }));
-    assert(o.motes === 25 && o.offers.length === 5 && new Set(o.offers).size === 5, `head start and lucky coin: ${JSON.stringify(o)}`);
+    assert(o.motes === 25 && o.offers.length === 4 && o.offers.every(Boolean), `lucky coin: ${JSON.stringify(o)}`);
     assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 25, "the first reroll is free");
     assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 20, "the second reroll costs 5");
     // A buy pays the price, grants one stack and refills only that slot.
@@ -1217,12 +1376,12 @@ const scenarios = {
     assert((await g(() => window.__game.save())).tokens === 15, "v1 save: 9 + 6 = 15 tokens");
     assert(/Rift Tokens 15/.test(await page.textContent(".hub-stats")), "the hub shows 15 tokens");
     await page.click(".hub-btn.keeper");
-    await page.click(".bn-card .buy[data-id=head_start]");
+    await page.click(".bn-card .buy[data-id=lucky_coin]");
     await page.click(".boons .back");
     await page.waitForFunction(() => !document.querySelector(".boons"));
     await enterRun(page);
     assert((await g(() => window.__game.stats().dashCharges)) === 1, "the hero has 1 dash");
-    assert((await g(() => window.__game.run.motes())) === 25, "head start: 25 Motes");
+    assert((await g(() => window.__game.run.offers())).length === 4 && (await g(() => window.__game.run.motes())) === 0, "lucky coin: 4 offers, no starting Motes");
     const rooms = await g(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
     const [dir, n] = Object.entries(rooms[0].doors).find(([, n]) => rooms[n].type === "combat");
     assert(await g((d) => window.__game.run.enterDoor(d), dir), "enter a combat room");
@@ -1231,7 +1390,7 @@ const scenarios = {
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 });
     const drops = { knight: 3, gargoyle: 2, archer: 2 };
-    const want = 25 + kinds.reduce((s, k) => s + drops[k], 0) + 4;
+    const want = kinds.reduce((s, k) => s + drops[k], 0) + 4;
     assert((await g(() => window.__game.run.motes())) === want, `Motes ${await g(() => window.__game.run.motes())} = ${want}`);
     // Buy through the real Shop button and card.
     await page.click(".shop-btn");
@@ -1256,9 +1415,9 @@ const scenarios = {
     await page.click("#overlay .card");
     await page.waitForFunction(() => window.__game.state() === "hub");
     await page.waitForTimeout(300);
-    assert((await g(() => window.__game.save())).tokens === 15 - 3 + earned, `hub tokens ${(await g(() => window.__game.save())).tokens} = ${15 - 3 + earned}`);
-    assert(new RegExp(`Rift Tokens ${15 - 3 + earned}\\b`).test(await page.textContent(".hub-stats")), "the hub shows the total");
-    console.log("economy-run", JSON.stringify({ rooms: t.rooms, tokens: 15 - 3 + earned }));
+    assert((await g(() => window.__game.save())).tokens === 15 - 10 + earned, `hub tokens ${(await g(() => window.__game.save())).tokens} = ${15 - 10 + earned}`);
+    assert(new RegExp(`Rift Tokens ${15 - 10 + earned}\\b`).test(await page.textContent(".hub-stats")), "the hub shows the total");
+    console.log("economy-run", JSON.stringify({ rooms: t.rooms, tokens: 15 - 10 + earned }));
   },
   // High on a phone (no saved quality): real shadows from the hero (drawn after the style pass, cast by its
   // world-scene proxy) and from a knight's bent limbs; then Low from the pause menu, at once and in the next room.
@@ -1382,7 +1541,7 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump"].includes(name);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard"].includes(name);
   await page.goto(`http://localhost:8080/?test=1${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));

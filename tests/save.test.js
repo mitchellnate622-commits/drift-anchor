@@ -31,7 +31,7 @@ test("migrate repairs garbage", () => {
   assert.equal(migrate({ version: 2, tokens: "7" }).tokens, 7);
   assert.equal(migrate({ version: 2, tokens: -5 }).tokens, 0);
   assert.equal(migrate({ version: 2, tokens: 2.7 }).tokens, 2);
-  assert.deepEqual(migrate({ version: 2, boons: ["iron_coat", "bogus", "iron_coat", "head_start", "twin_step"] }).boons, ["iron_coat", "head_start"]);
+  assert.deepEqual(migrate({ version: 2, boons: ["bulwark", "bogus", "bulwark", "rift_wings", "twin_step"] }).boons, ["bulwark", "rift_wings"]);
   const st = migrate({ settings: { quality: "ultra", sens: 99, sound: "y", perf: 1, view: "side" } }).settings;
   assert.deepEqual(st, { quality: null, sens: 3, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: DEFAULT_KEYS });
 });
@@ -290,4 +290,12 @@ test("migrate keeps shift lock and targeting, defaults them otherwise", () => {
   const bad = migrate({ settings: { shiftLock: "yes", targeting: "aimbot" } }).settings;
   assert.equal(bad.shiftLock, false);
   assert.equal(bad.targeting, "auto");
+});
+
+test("removed boons are refunded once on load; kept boons stay picked", () => {
+  const a = migrate({ version: 2, tokens: 1, boons: ["head_start", "twin_step"] });
+  assert.equal(a.tokens, 4); assert.deepEqual(a.boons, ["twin_step"]);
+  const b = migrate(JSON.parse(JSON.stringify(a)));
+  assert.equal(b.tokens, 4, "no second refund"); assert.deepEqual(b.boons, ["twin_step"]);
+  assert.equal(migrate({ version: 2, tokens: 0, boons: ["iron_coat", "head_start"] }).tokens, 7);
 });

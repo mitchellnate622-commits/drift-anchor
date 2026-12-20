@@ -6,29 +6,42 @@ export const ALTAR = { hp: 20, motes: 15 };
 export const RARITY_PRICE = { common: 8, rare: 13 };
 export const MAX_BOONS = 2;
 
+// Every boon changes how a run plays or looks; each costs 10 Rift Tokens.
 export const BOONS = [
-  { id: "second_anchor", name: "Second Anchor", cost: 6, text: "Once, a killing blow leaves you at 50% health." },
-  { id: "twin_step", name: "Twin Step", cost: 5, text: "Start with 2 dash charges." },
-  { id: "thunder_rite", name: "Thunder Rite", cost: 6, text: "Your skill strikes the 3 nearest enemies for 30." },
-  { id: "head_start", name: "Head Start", cost: 3, text: "Start the run with 25 Motes." },
-  { id: "iron_coat", name: "Iron Coat", cost: 4, text: "+40 max health." },
-  { id: "lucky_coin", name: "Lucky Coin", cost: 4, text: "5 offers, and the first reroll each visit is free." },
+  { id: "second_anchor", name: "Second Anchor", cost: 10, text: "Once, a killing blow leaves you at half health." },
+  { id: "twin_step", name: "Twin Step", cost: 10, text: "Start with 2 dash charges." },
+  { id: "thunder_rite", name: "Thunder Rite", cost: 10, text: "Your skill strikes the 3 nearest enemies for 30." },
+  { id: "lucky_coin", name: "Lucky Coin", cost: 10, text: "4 shop offers instead of 3, and the first reroll each visit is free." },
+  { id: "rift_wings", name: "Rift Wings", cost: 10, text: "Jump again in mid-air, with a second air slash." },
+  { id: "ember_blade", name: "Ember Blade", cost: 10, text: "Your blade burns: every hit sets the enemy alight." },
+  { id: "echo_step", name: "Echo Step", cost: 10, text: "Each dash leaves a ghost that enemies chase for 2 s." },
+  { id: "bulwark", name: "Bulwark", cost: 10, text: "A shimmer blocks one hit, and returns 10 s after it breaks." },
 ];
 
 export const cacheMotes = (depth) => 10 + 3 * depth;
 
-export function perkPrice(id, bought) {
+export const OFFERS = { base: 3, lucky: 4 };
+// Repeats are bargains: the more copies of a perk on offer, the less each costs.
+export const bargain = (copies) => (copies >= 3 ? 0.5 : copies === 2 ? 0.75 : 1);
+export const copiesOf = (offers, id) => offers.reduce((n, x) => n + (x === id ? 1 : 0), 0);
+
+export function perkPrice(id, bought, copies = 1) {
   const p = PERKS.find((x) => x.id === id);
-  return Math.round(RARITY_PRICE[p.rarity] * (1 + 0.15 * bought));
+  return Math.round(RARITY_PRICE[p.rarity] * (1 + 0.15 * bought) * bargain(copies));
 }
 
 export const rerollCost = (used, freeFirst = false) => (freeFirst && used === 0 ? 0 : 3 + 2 * used);
 
-// keep: ids to leave in their slot, null/missing slots are refilled with distinct ids not already present.
-export function rollOffers(rng, n, keep = []) {
+// keep: ids to leave in their slot; null/missing slots are refilled at random, repeats allowed (they're bargains).
+// A unique perk (Seer's Lens) is never offered once owned, nor twice in one roll.
+export function rollOffers(rng, n, keep = [], owned = {}) {
   const out = Array.from({ length: n }, (_, i) => keep[i] ?? null);
-  const fill = rng.shuffle(PERKS.map((p) => p.id).filter((id) => !out.includes(id)));
-  return out.map((id) => id ?? fill.pop());
+  for (let i = 0; i < n; i++) {
+    if (out[i]) continue;
+    const pool = PERKS.filter((p) => !(p.unique && (owned[p.id] > 0 || out.includes(p.id))));
+    out[i] = pool[Math.floor(rng.next() * pool.length)].id;
+  }
+  return out;
 }
 
 export function runTokens({ rooms, boss, won }) {

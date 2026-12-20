@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, RARITY_PRICE, MAX_BOONS, BOONS, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens, pickBoon } from "../src/core/meta.js";
+import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, RARITY_PRICE, MAX_BOONS, BOONS, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens, pickBoon, bargain, copiesOf, OFFERS } from "../src/core/meta.js";
 import { PERKS } from "../src/core/loot.js";
 import { defaultSave } from "../src/core/save.js";
 import { createRng } from "../src/core/rng.js";
@@ -11,7 +11,6 @@ test("constants", () => {
   assert.deepEqual(ALTAR, { hp: 20, motes: 15 });
   assert.deepEqual(RARITY_PRICE, { common: 8, rare: 13 });
   assert.equal(MAX_BOONS, 2);
-  assert.deepEqual(BOONS.map((b) => [b.id, b.cost]), [["second_anchor", 6], ["twin_step", 5], ["thunder_rite", 6], ["head_start", 3], ["iron_coat", 4], ["lucky_coin", 4]]);
   for (const b of BOONS) assert.ok(b.name && b.text);
 });
 
@@ -29,18 +28,40 @@ test("rerollCost", () => {
   assert.deepEqual([0, 1].map((u) => rerollCost(u, true)), [0, 5]);
 });
 
-test("rollOffers: distinct, length n, keeps slots, deterministic", () => {
-  for (let s = 0; s < 30; s++) {
-    const r = rollOffers(createRng(s), 4);
-    assert.equal(r.length, 4); assert.equal(new Set(r).size, 4);
+test("rollOffers: length n, keeps slots, deterministic; repeats allowed", () => {
+  let repeats = 0;
+  for (let s = 0; s < 300; s++) {
+    const r = rollOffers(createRng(s), 3);
+    assert.equal(r.length, 3);
     assert.ok(r.every((id) => PERKS.some((p) => p.id === id)));
-    const k = rollOffers(createRng(s), 4, [null, "ember", null, "ward"]);
-    assert.equal(k[1], "ember"); assert.equal(k[3], "ward");
-    assert.equal(new Set(k).size, 4); assert.ok(k.every(Boolean));
+    if (new Set(r).size < 3) repeats++;
+    const k = rollOffers(createRng(s), 3, [null, "ember", null]);
+    assert.equal(k[1], "ember"); assert.ok(k.every(Boolean));
   }
-  assert.deepEqual(rollOffers(createRng(7), 5), rollOffers(createRng(7), 5));
-  assert.deepEqual(rollOffers(createRng(1), 4, ["ember"]).slice(0, 1), ["ember"]);
-  assert.equal(rollOffers(createRng(1), 5, ["ember", null, null, null]).length, 5);
+  assert.ok(repeats > 0, "some rolls repeat a perk");
+  assert.deepEqual(rollOffers(createRng(7), 4), rollOffers(createRng(7), 4));
+  assert.equal(OFFERS.base, 3); assert.equal(OFFERS.lucky, 4);
+});
+
+test("Seer's Lens is once-only: at most one per roll, never once owned", () => {
+  let seen = 0;
+  for (let s = 0; s < 300; s++) {
+    const r = rollOffers(createRng(s), 4);
+    const n = r.filter((id) => id === "seer").length;
+    assert.ok(n <= 1, `seed ${s}: ${n} lenses`);
+    seen += n;
+    assert.ok(!rollOffers(createRng(s), 4, [], { seer: 1 }).includes("seer"));
+    assert.ok(!rollOffers(createRng(s), 3, ["seer", null, null]).slice(1).includes("seer"), "kept one, none added");
+  }
+  assert.ok(seen > 0, "it is offered");
+});
+
+test("repeat bargains: 2 on offer -25%, 3 on offer -50%", () => {
+  assert.equal(bargain(1), 1); assert.equal(bargain(2), 0.75); assert.equal(bargain(3), 0.5);
+  assert.equal(perkPrice("sharpened", 0, 2), 6);
+  assert.equal(perkPrice("reach", 2, 3), Math.round(13 * 1.3 * 0.5));
+  assert.equal(copiesOf(["a", "a", "b"], "a"), 2);
+  assert.equal(copiesOf(["a", null, "b"], "c"), 0);
 });
 
 test("runTokens", () => {
@@ -50,18 +71,24 @@ test("runTokens", () => {
 });
 
 test("pickBoon rules", () => {
-  const s = { ...defaultSave(), tokens: 12 };
+  const s = { ...defaultSave(), tokens: 25 };
   const a = pickBoon(s, "second_anchor");
-  assert.equal(a.ok, true); assert.equal(a.save.tokens, 6); assert.deepEqual(a.save.boons, ["second_anchor"]);
-  assert.equal(s.tokens, 12); assert.deepEqual(s.boons, []);
-  const b = pickBoon(a.save, "head_start");
-  assert.equal(b.ok, true); assert.equal(b.save.tokens, 3);
-  const c = pickBoon(b.save, "iron_coat");
+  assert.equal(a.ok, true); assert.equal(a.save.tokens, 15); assert.deepEqual(a.save.boons, ["second_anchor"]);
+  assert.equal(s.tokens, 25); assert.deepEqual(s.boons, []);
+  const b = pickBoon(a.save, "rift_wings");
+  assert.equal(b.ok, true); assert.equal(b.save.tokens, 5);
+  const c = pickBoon(b.save, "bulwark");
   assert.equal(c.ok, false); assert.equal(c.save, b.save);
   const u = pickBoon(b.save, "second_anchor");
-  assert.equal(u.ok, true); assert.equal(u.save.tokens, 9); assert.deepEqual(u.save.boons, ["head_start"]);
-  assert.equal(b.save.tokens, 3);
-  const poor = { ...defaultSave(), tokens: 2 };
-  assert.equal(pickBoon(poor, "head_start").ok, false);
+  assert.equal(u.ok, true); assert.equal(u.save.tokens, 15); assert.deepEqual(u.save.boons, ["rift_wings"]);
+  assert.equal(b.save.tokens, 5);
+  const poor = { ...defaultSave(), tokens: 9 };
+  assert.equal(pickBoon(poor, "echo_step").ok, false);
+  assert.equal(pickBoon(s, "head_start").ok, false, "a removed boon can't be picked");
   assert.equal(pickBoon(s, "nope").ok, false);
+});
+
+test("eight boons, each 10 tokens, each changing how a run plays", () => {
+  assert.deepEqual(BOONS.map((b) => b.id), ["second_anchor", "twin_step", "thunder_rite", "lucky_coin", "rift_wings", "ember_blade", "echo_step", "bulwark"]);
+  assert.ok(BOONS.every((b) => b.cost === 10 && b.name && b.text));
 });

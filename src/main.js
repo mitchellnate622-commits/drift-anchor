@@ -10,7 +10,7 @@ import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
-import { perkPrice, rerollCost, pickBoon, runTokens } from "./core/meta.js";
+import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf, ALTAR } from "./core/meta.js";
 import { RIFT_BLADE, ENEMIES, BOSS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS } from "./core/coop.js";
@@ -22,6 +22,7 @@ import { createHero } from "./game/hero.js";
 import { createEnemies } from "./game/enemies.js";
 import { ACTIONS } from "./core/enemyPose.js";
 import { createProjectiles } from "./game/projectiles.js";
+import { createDecoys } from "./game/decoys.js";
 import { createFx, CAPS } from "./game/fx.js";
 import { createRun } from "./game/run.js";
 import { createHub } from "./game/hub.js";
@@ -111,12 +112,14 @@ const caps = CAPS[quality === "high" ? "medium" : quality];
 const fx = createFx(world, caps, hero.obj.userData.ghost);
 const enemies = createEnemies(world, quality);
 const projectiles = createProjectiles(world, caps.projectiles);
+const decoys = createDecoys(heroScene); // Echo Step ghosts (hero style, drawn in the hero scene)
 hero.onSound = audio.play;
 enemies.onSound = (n) => { audio.play(n); queueEvent("host", "snd", n); };
 hero.onHitLanded = (dmg, isSkill, killed) => { feel.freeze(isSkill || killed ? 90 : 40); if (isSkill) feel.shake(1); };
 hero.onHeroHit = (dmg) => { if (dmg >= 15) feel.shake(1); };
 enemies.onSlamLanded = () => feel.shake(1.5);
 hero.onAnchor = () => { ui.toast("Second Anchor!"); feel.shake(1.5); };
+hero.onBulwark = () => { fx.hitSpark(hero.x, hero.z, 30); audio.play("hit"); feel.shake(0.6); }; // the shimmer breaks
 
 // Move effects that follow the hero's actions: blade trail, dash afterimages and dust, the Spin burst.
 // None in first person, where the eye is inside the body (the hand has no blade tip to trail).
@@ -159,7 +162,9 @@ function queueEvent(owner, k, ...a) { if (net?.role === "host" && run?.coop && e
 const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "arc", "ring", "fireStrip", "slash", "afterimage"];
 function relayFx(owner) {
   const w = Object.create(fx);
-  for (const k of RELAY) w[k] = (...a) => { const v = fx[k](...a); queueEvent(owner, k, ...a.map((x) => (typeof x === "number" ? r2(x) : typeof x === "object" ? { x: r2(x.x), z: r2(x.z) } : x))); return v; };
+  // A hit a guest's hero lands (enemies.by) is that guest's: they already drew it from their own swing.
+  const who = () => (owner === "host" && enemies.by ? run?.players.find((p) => p.hero === enemies.by)?.id ?? owner : owner);
+  for (const k of RELAY) w[k] = (...a) => { const v = fx[k](...a); queueEvent(who(), k, ...a.map((x) => (typeof x === "number" ? r2(x) : typeof x === "object" ? { x: r2(x.x), z: r2(x.z) } : x))); return v; };
   return w;
 }
 // Teammates: one merged mesh each (and its shadow caster), plus a ring under any downed hero.
@@ -199,7 +204,7 @@ function showRing(id, x, z, dead, revP) {
 }
 // Moves teammate meshes (a guest eases them toward the last snapshot) and lays the downed flat.
 function updateRemotes(dt) {
-  const k = 1 - Math.exp(-15 * dt);
+  const k = 1 - Math.exp(-25 * dt);
   for (const [id, m] of remotes) {
     if (!mirror) {
       const p = run.player(id);
@@ -298,16 +303,17 @@ function onHostMsg(id, m) {
     p.hero.target = m.tg == null ? null : enemies.list().find((e) => e.nid === m.tg && e.alive) ?? null;
   } else if (m.t === "buy") run.buy(Math.trunc(Number(m.slot)) || 0, p);
   else if (m.t === "reroll") run.reroll(p);
+  else if (m.t === "pay") { if (!run.altarPay(p)) net.link.send(id, { t: "refused" }); }
 }
 function sendSnapshots(dt) {
   snapT -= dt;
   if (snapT > 0) return;
-  snapT = 1 / 15;
+  snapT = 1 / 30;
   const shared = {
     t: "s", r: run.roomId, cl: run.roomsCleared, dr: run.room().doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
-    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y)]),
-    e: enemies.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0]),
-    pr: projectiles.pack([]), ev: events.splice(0),
+    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0]),
+    e: enemies.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp))]),
+    pr: projectiles.pack([]), ev: events.splice(0), dc: decoys.list().map((d) => [r2(d.x), r2(d.z), r2(d.f), r2(d.t)]),
   };
   for (const p of run.players) {
     if (p.id === "host") continue;
@@ -335,6 +341,8 @@ function onGuestMsg(m) {
   else if (m.t === "start") guestStart(m);
   else if (m.t === "end") guestEnd(m);
   else if (m.t === "lobby") { net.count = m.n; refreshLobby(); }
+  else if (m.t === "altar" && mirror && state === "run") ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (v === "pay") net?.link.send("host", { t: "pay" }); });
+  else if (m.t === "refused") ui.toast("The altar refuses.");
 }
 function guestStart(m) {
   if (state !== "hub") return;
@@ -381,32 +389,34 @@ function applySnapshot(s) {
   if (!M || state !== "run") return;
   if (s.r !== M.roomId) mirrorEnter(s.r, s);
   for (const d of M.room.doors) { const open = s.dr.includes(d.dir); if (open !== d.isOpen) (open ? d.open() : d.close()); }
-  for (const [id, x, z, f, hp, dead, revP, y] of s.h) {
+  for (const [id, x, z, f, hp, dead, revP, y, shield] of s.h) {
     if (id !== net.you) { const m = remotes.get(id); if (m) Object.assign(m, { tx: x, tz: z, tf: f, ty: y, dead: !!dead, revP }); continue; }
     if (hp < hero.hp && !hero.dead) { audio.play("hurt"); if (hero.hp - hp >= 15) feel.shake(1); }
     if (dead && !hero.dead) { hero.dead = true; hero.anim.deathP = 0; }
     else if (!dead && hero.dead) hero.revive(hp);
     hero.hp = hp;
+    hero.syncShield(!!shield);
     M.myRev = revP;
     const err = Math.hypot(x - hero.x, z - hero.z); // the host's word wins; small drift eases back
     if (err > 1.5) hero.place(x, z, hero.facing);
     else if (err > 0.3) { hero.x += (x - hero.x) * 0.3; hero.z += (z - hero.z) * 0.3; }
   }
   const tag = ++M.tag;
-  for (const [id, k, x, y, z, f, w, a, p, fl, alive] of s.e) {
+  for (const [id, k, x, y, z, f, w, a, p, fl, alive, hpF] of s.e) {
     let e = M.map.get(id);
     if (!e) {
       e = enemies.spawn(KINDS[k], x, z);
       Object.assign(e, { nid: id, y, facing: f, pose: new Float32Array(4) });
       M.map.set(id, e);
     }
-    e.tx = x; e.ty = y; e.tz = z; e.tf = f; e.alive = !!alive; e.tag = tag;
+    e.tx = x; e.ty = y; e.tz = z; e.tf = f; e.alive = !!alive; e.tag = tag; e.hp = hpF * e.maxHp; // health for the Lens
     e.pose[0] = w; e.pose[1] = a; e.pose[2] = p; e.pose[3] = fl;
   }
   const list = enemies.list();
   for (let i = list.length - 1; i >= 0; i--) if (list[i].tag !== tag) { M.map.delete(list[i].nid); list[i] = list[list.length - 1]; list.pop(); }
   projectiles.show(s.pr);
-  for (const [owner, k, ...a] of s.ev) if (owner !== net.you) { if (k === "snd") audio.play(a[0]); else if (RELAY.includes(k)) fx[k](...a); }
+  decoys.show(s.dc ?? []);
+  for (const [owner, k, ...a] of s.ev) if (owner !== net.you) { if (k === "snd") audio.play(a[0]); else if (k === "toast") ui.toast(a[0]); else if (RELAY.includes(k)) fx[k](...a); }
   if (s.me.pv !== M.econ.pv) hero.setStats(computeStats(s.me.pk, M.boons));
   M.econ = s.me;
   M.cleared = s.cl;
@@ -423,15 +433,19 @@ function guestFrame(s, dt) {
   }
   lockCamera(dt);
   const f = feel.update(dt);
+  enemies.showBars = hero.stats.healthBars;
+  enemies.by = hero; // the guest's own hits draw their feedback at once
   hero.update(dt * f.simScale, inp, cam, M.room, enemies, fx);
-  const k = 1 - Math.exp(-15 * dt);
+  enemies.by = null;
+  const k = 1 - Math.exp(-25 * dt); // eased toward the host's 30 Hz snapshots
   for (const e of enemies.list()) {
     e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.z += (e.tz - e.z) * k;
     e.facing += Math.atan2(Math.sin(e.tf - e.facing), Math.cos(e.tf - e.facing)) * k;
   }
   updateRemotes(dt);
   showRing(net.you, hero.x, hero.z, hero.dead, M.myRev);
-  enemies.update(dt, M.heroes, M.room, projectiles, fx);
+  decoys.update(dt);
+  enemies.update(dt, M.heroes, M.room, projectiles, fx, decoys);
   projectiles.step(dt, ENEMIES.archer.arrowSpeed);
   fx.update(dt, enemies, dt);
   moveFx();
@@ -568,7 +582,7 @@ function openShop() {
   paused = true;
   input.setPointerLock(false);
   ui.showRunShop({
-    motes: () => run.motesEarned, offers: () => run.offers, price: (id) => perkPrice(id, run.perksBought),
+    motes: () => run.motesEarned, offers: () => run.offers, price: (id) => perkPrice(id, run.perksBought, copiesOf(run.offers, id)),
     rerollCost: () => rerollCost(run.rerollsThisVisit, run.boons.includes("lucky_coin")), owned: (id) => run.perks[id] ?? 0,
     onBuy: (slot) => run.buy(slot), onReroll: () => run.reroll(),
   }).then(() => {
@@ -586,9 +600,9 @@ function openGuestShop() {
   input.setPointerLock(false);
   const E = () => mirror.econ, lucky = mirror.boons.includes("lucky_coin");
   ui.showRunShop({
-    motes: () => E().m, offers: () => E().o, price: (id) => perkPrice(id, E().pb), rerollCost: () => rerollCost(E().rr, lucky), owned: (id) => E().pk[id] ?? 0,
+    motes: () => E().m, offers: () => E().o, price: (id) => perkPrice(id, E().pb, copiesOf(E().o, id)), rerollCost: () => rerollCost(E().rr, lucky), owned: (id) => E().pk[id] ?? 0,
     onBuy: (slot) => {
-      const e = E(), id = e.o[slot], price = id && perkPrice(id, e.pb);
+      const e = E(), id = e.o[slot], price = id && perkPrice(id, e.pb, copiesOf(e.o, id));
       if (!id || e.m < price) return false;
       net.link.send("host", { t: "buy", slot });
       e.m -= price; e.pb++; e.pk = { ...e.pk, [id]: (e.pk[id] ?? 0) + 1 }; e.o = e.o.map((x, i) => (i === slot ? null : x));
@@ -621,7 +635,7 @@ function goHub() {
     mirror.room?.group.removeFromParent();
     mirror.room?.dispose();
     mirror = null;
-    enemies.clear(); projectiles.clear(); fx.clear();
+    enemies.clear(); projectiles.clear(); fx.clear(); decoys.clear();
   }
   enemies.puppet = false;
   for (const id of [...remotes.keys()]) dropRemote(id);
@@ -654,10 +668,12 @@ function startRun(seed, boons = [], guests = []) {
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
   cam.yaw = hero.facing + Math.PI;
   const coop = guests.length > 0;
-  const me = createRun({ seed, def, scene: world, renderer: r, hero, enemies, projectiles, fx: coop ? relayFx("host") : fx, quality, boons, guests, fxFor: coop ? relayFx : undefined });
+  const me = createRun({ seed, def, scene: world, renderer: r, hero, enemies, projectiles, fx: coop ? relayFx("host") : fx, quality, boons, guests, fxFor: coop ? relayFx : undefined, decoys });
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", (n) => { audio.play(n); queueEvent("host", "snd", n); });
+  run.on("cache", (n) => queueEvent("host", "toast", `Mote cache +${n}`));
+  run.on("altar", () => { for (const p of run.players) if (p.id !== "host") net?.link.send(p.id, { t: "altar" }); });
   run.on("end", (res) => {
     if (me.coop) { sendSnapshots(1); net?.link.broadcast({ t: "end", won: res.won, tokens: res.tokens }); }
     save.tokens += res.tokens.total;
@@ -750,6 +766,7 @@ r.three.setAnimationLoop((t) => {
       }
       lockCamera(dt);
       const f = feel.update(dt); // real dt: the freeze counts down in wall time
+      enemies.showBars = hero.stats.healthBars; // Seer's Lens
       run.update(dt * f.simScale, paused ? IDLE : s, cam, dt);
       if (run.coop) {
         for (const p of run.players) if (p.id !== "host") p.input?.pressed.clear(); // a guest's presses act once
@@ -866,6 +883,19 @@ function testHooks() {
       return e ? (e.act ? Object.keys(ACTIONS)[e.act] : "move") : null;
     },
     setEnemyHp(kind, hp) { const e = enemies.list().find((q) => q.kind === kind && q.alive); if (e) e.hp = hp; },
+    shield: () => hero.bulwarkReady,
+    setStat(k, v) { hero.stats = { ...hero.stats, [k]: v }; },
+    // Guest: damage numbers drawn by a puppet hit with no hero behind it (other) and with this hero's (own).
+    puppetHits() {
+      const e = enemies.list().find((q) => q.alive), n = () => fx.numbersActive;
+      if (!e) return null;
+      let a = n(); enemies.damage(e, 1); const other = n() - a;
+      enemies.by = hero; a = n(); enemies.damage(e, 1); const own = n() - a; enemies.by = null;
+      return { other, own };
+    },
+    decoys: () => decoys.list().map((d) => [d.x, d.z, d.t]),
+    wake() { for (const e of enemies.list()) e.idle = false; },
+    enemyBurning: (kind) => enemies.list().some((q) => q.kind === kind && q.burnT > 0),
     enemyProgress: (kind) => enemies.list().find((q) => q.kind === kind)?.actP ?? 0,
     // Live enemies with AI at the room's spawn points.
     spawn(kind, n = 1) {
@@ -942,11 +972,14 @@ function testHooks() {
       bossKilled: () => run.bossKilled,
       perks: () => ({ ...run.perks }),
       offers: () => [...run.offers],
+      setOffers: (o) => { run.offers = [...o]; }, // test-only: a chosen roll
       buy: (slot) => run.buy(slot),
       reroll: () => run.reroll(),
     },
     projectilesActive: () => projectiles.active,
     fxActive: () => ({ effects: fx.active, numbers: fx.numbersActive }),
+    barsVisible: () => enemies.barCount(),
+    barFills: () => enemies.barFills(),
     fxCount: () => fx.active, // pooled effects (capped by CAPS); the trail and 3 ghosts are fixed meshes outside it
     fxCap: () => caps.effects,
     moveFx: () => ({ trail: fx.trail.visible, ghosts: fx.ghostsVisible, ghostSpread: fx.ghostSpread() }),
@@ -959,6 +992,8 @@ function testHooks() {
       players: () => (run ? run.players.map((p) => ({ id: p.id, x: p.hero.x, z: p.hero.z, hp: p.hero.hp, dead: p.hero.dead, motes: p.motesEarned, perks: { ...p.perks } })) : null),
       mirror: () => mirror && { room: mirror.roomId, motes: mirror.econ.m, remotes: remotes.size, hp: hero.hp, dead: hero.dead },
       hurt: (id, n) => run.player(id)?.hero.hit(n),
+      pay: () => net?.link.send("host", { t: "pay" }), // a guest's altar payment, sent again by hand
+      setStat: (id, k, v) => { const h = run.player(id)?.hero; if (h) h.stats = { ...h.stats, [k]: v }; },
     },
   };
 }

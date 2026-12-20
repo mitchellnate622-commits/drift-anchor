@@ -1,7 +1,8 @@
 import { generateFloor } from "../core/floorgen.js";
 import { createRng } from "../core/rng.js";
 import { computeStats } from "../core/loot.js";
-import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens } from "../core/meta.js";
+import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, OFFERS, cacheMotes, perkPrice, copiesOf, rerollCost, rollOffers, runTokens } from "../core/meta.js";
+import { PERKS } from "../core/loot.js";
 import { BOSS } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
 import { coopScale, reviveStep, REVIVE } from "../core/coop.js";
@@ -19,14 +20,15 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // boons (run.players; the run's own motesEarned, perks, offers... are the host's). setInput(id, input, cam) feeds a
 // guest's hero; fxFor(id) gives the effects system that player's hero draws into. A downed hero is revived by a
 // teammate standing close; the run is lost when all are down.
-export function createRun({ seed, def, scene, renderer, hero, enemies, projectiles, fx, quality, boons = [], guests = [], fxFor = () => fx }) {
+export function createRun({ seed, def, scene, renderer, hero, enemies, projectiles, fx, quality, boons = [], guests = [], fxFor = () => fx, decoys = null }) {
   const rng = createRng(seed);
   const { rooms, startId } = generateFloor(rng);
   const player = (id, h, b, k) => {
     const lucky = b.includes("lucky_coin");
     const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
-    return { id, hero: h, boons: b, lucky, nOffers: lucky ? 5 : 4, shopRng, motesEarned: b.includes("head_start") ? 25 : 0,
-      perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, lucky ? 5 : 4, []), rerollsThisVisit: 0,
+    const nOffers = lucky ? OFFERS.lucky : OFFERS.base;
+    return { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: 0,
+      perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, nOffers, []), rerollsThisVisit: 0,
       input: null, cam: null, fx: fxFor(id), revT: 0 };
   };
   const me = player("host", hero, boons, 0);
@@ -54,15 +56,15 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     // Buys the offer in a slot: false (nothing changes) when the slot is empty or the Motes are short.
     buy(slot, p = me) {
       const id = p.offers[slot];
-      if (!id) return false;
-      const price = perkPrice(id, p.perksBought);
+      if (!id || (PERKS.find((q) => q.id === id).unique && p.perks[id] > 0)) return false;
+      const price = perkPrice(id, p.perksBought, copiesOf(p.offers, id)); // repeats on offer are bargains
       if (p.motesEarned < price) return false;
       p.motesEarned -= price;
       p.perksBought++;
       self.grant(id, 1, p);
       if (id === "second_wind") p.hero.heal(20);
       if (p === me) emit("sound", "pickup");
-      p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)));
+      p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)), p.perks);
       return true;
     },
     reroll(p = me) {
@@ -70,7 +72,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
       if (p.motesEarned < cost) return false;
       p.motesEarned -= cost;
       p.rerollsThisVisit++;
-      p.offers = rollOffers(p.shopRng, p.nOffers, []);
+      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks);
       return true;
     },
     setInput(id, input, cam) { const p = self.player(id); if (p) { p.input = input; p.cam = cam; } },
@@ -82,6 +84,15 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
       players.splice(i, 1);
     },
     reviveProgress: (p) => p.revT / REVIVE.time,
+    // A player pays the Blood altar of the room the team is in: once each, and only with more than 20 health.
+    altarPay(p) {
+      if (cur.type !== "shrine" || p.altarUsed === cur.id || p.hero.dead || p.hero.hp <= ALTAR.hp) return false;
+      p.altarUsed = cur.id;
+      p.hero.hp -= ALTAR.hp;
+      p.motesEarned += ALTAR.motes;
+      if (p === me) emit("sound", "pickup");
+      return true;
+    },
     shopOpenable: () => self.state === "fight" || self.state === "clear" || self.state === "boss",
     enterDoor(dir) {
       const d = room.doors.find((q) => q.dir === dir);
@@ -100,7 +111,8 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
         p.hero.update(dt, p.input, p.cam, room, enemies, p.fx);
       }
       enemies.by = null;
-      enemies.update(dt, coop ? heroes : hero, room, projectiles, fx);
+      decoys?.update(dt);
+      enemies.update(dt, coop ? heroes : hero, room, projectiles, fx, decoys);
       projectiles.update(dt, coop ? heroes : hero, enemies, room);
       fx.update(realDt, enemies, dt); // strip damage on sim time: none lands in a freeze-frame
       if (self.state === "victory") return;
@@ -130,6 +142,8 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
       stale?.dispose();
       room.dispose();
       enemies.onKill = enemies.onBossDead = null;
+      decoys?.clear();
+      for (const p of players) p.hero.onEcho = null;
     },
   };
 
@@ -158,8 +172,14 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     fx.moteBurst(hero.x, hero.z, n);
     emit("sound", "pickup");
     ui.toast(`Mote cache +${n}`);
+    emit("cache", n);
   }
   function altar() {
+    if (coop) { // co-op: everyone gets their own offer (guests through "altar"), and the world keeps going
+      emit("altar");
+      ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (!disposed && v === "pay") self.altarPay(me); });
+      return;
+    }
     self.state = "choose";
     ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => {
       if (disposed || self.state !== "choose") return; // closed by dispose, or by an abandon that ended the run
@@ -188,7 +208,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
   }
 
   function enter(id, fromDir) {
-    enemies.clear(); projectiles.clear(); fx.clear();
+    enemies.clear(); projectiles.clear(); fx.clear(); decoys?.clear();
     // Never two rooms in the scene, but the last one lives on one more change: its materials keep the shared
     // shader programs referenced, so three.js does not delete and relink them on every door.
     room?.group.removeFromParent();
@@ -229,6 +249,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
   }
 
   for (const p of players) {
+    p.hero.onEcho = (x, z, f) => decoys?.spawn(x, z, f); // Echo Step: any player's dash leaves a ghost
     restat(p);
     p.hero.anchor = p.boons.includes("second_anchor") ? 1 : 0;
     p.hero.skillKind = p.boons.includes("thunder_rite") ? "thunder" : "spin";
