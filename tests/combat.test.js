@@ -47,3 +47,11 @@ test("jumping clears an attack once the feet are above its height", async () => 
   assert.equal(clears({}, DODGE.slam), false, "a target with no height (an Echo ghost) is on the floor");
   assert.ok(DODGE.slam < DODGE.swoop && DODGE.swoop < DODGE.sweep && DODGE.sweep < DODGE.arrow, "low attacks are easier to hop");
 });
+
+test("ground attacks (slams, eruptions, shockwaves) measure height above the ground under the feet, not the floor", async () => {
+  const { clearsGround, DODGE } = await import("../src/core/combat.js");
+  assert.equal(clearsGround({ y: 1, floorY: 1 }, DODGE.slam), false, "standing on a boulder is standing");
+  assert.equal(clearsGround({ y: 1.5, floorY: 1 }, DODGE.slam), true, "jumping off it clears");
+  assert.equal(clearsGround({ y: 0.6 }, DODGE.slam), true, "no floorY: the room floor");
+  assert.equal(clearsGround({}, DODGE.slam), false, "an Echo ghost is on the floor");
+});

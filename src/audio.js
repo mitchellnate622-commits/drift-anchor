@@ -9,6 +9,7 @@ const SOUNDS = {
   door: ["noise", 300, 90, 0.35, 0.45],
   pickup: ["sine", 660, 1500, 0.28, 0.25],
   boss: ["sawtooth", 70, 38, 1.1, 0.22],
+  rumble: ["noise", 160, 40, 0.6, 0.6], // the Hollow Deep: something bursting up through the rock
 };
 const GAP = 0.04; // the same sound at most once per 40 ms, so a storm of hits stays one click
 

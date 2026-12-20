@@ -264,6 +264,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   // Gravity and landing (on the floor or on top of a low block).
   function fall(dt, room) {
     const y0 = self.y, floor = groundAt(self.x, self.z, y0, room.solids);
+    self.floorY = floor; // the ground under the feet: ground attacks measure a jump from here (combat.js clearsGround)
     if (y0 <= floor + 1e-4 && vy <= 0) { self.y = floor; vy = 0; onGround = true; return; }
     onGround = false;
     self.y += vy * dt - 0.5 * JUMP.g * dt * dt; // exact under constant gravity: the same peak at any frame rate

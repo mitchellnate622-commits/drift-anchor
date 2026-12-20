@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
-import { ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears } from "../core/combat.js";
+import { ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround } from "../core/combat.js";
 import { collide } from "../core/collide.js";
 import { enemyPose, ACTIONS } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
@@ -389,8 +389,8 @@ export function createEnemies(scene, quality = "low") {
         if (e.t <= 0) {
           e.state = "erupt"; e.t = 0.3; e.x = e.cx; e.z = e.cz; e.immune = false;
           fx?.hitSpark(e.cx, e.cz, W.erupt.dmg * 2); fx?.dust(e.cx, e.cz);
-          self.onSlamLanded?.();
-          each((h) => { if (Math.hypot(h.x - e.cx, h.z - e.cz) <= W.erupt.radius && !clears(h, DODGE.slam)) h.hit(W.erupt.dmg); });
+          self.onSound?.("rumble"); self.onSlamLanded?.();
+          each((h) => { if (Math.hypot(h.x - e.cx, h.z - e.cz) <= W.erupt.radius && !clearsGround(h, DODGE.slam)) h.hit(W.erupt.dmg); });
         }
       } else if (e.state === "erupt") {
         e.y += (1.6 - e.y) * Math.min(1, dt * 14);
@@ -415,12 +415,12 @@ export function createEnemies(scene, quality = "low") {
         const u = 1 - Math.max(0, e.t) / W.dive.time;
         e.x = e.sx + (e.tx - e.sx) * u; e.z = e.sz + (e.tz - e.sz) * u;
         e.y = 1.6 * (1 - u) + Math.sin(Math.PI * u) * W.dive.height - 3.5 * u * u;
-        if (e.t <= 0) { e.state = "shock"; e.ringR = 0; e.ringHit = []; fx?.hitSpark(e.x, e.z, 40); self.onSlamLanded?.(); }
+        if (e.t <= 0) { e.state = "shock"; e.ringR = 0; e.ringHit = []; fx?.hitSpark(e.x, e.z, 40); self.onSound?.("rumble"); self.onSlamLanded?.(); }
       } else if (e.state === "shock") {
         e.y = -3.5;
         e.ringR += W.dive.speed * dt;
         each((h) => {
-          if (!e.ringHit.includes(h) && Math.abs(Math.hypot(h.x - e.x, h.z - e.z) - e.ringR) < 0.5 && !clears(h, DODGE.slam)) { e.ringHit.push(h); h.hit(W.dive.dmg); }
+          if (!e.ringHit.includes(h) && Math.abs(Math.hypot(h.x - e.x, h.z - e.z) - e.ringR) < 0.5 && !clearsGround(h, DODGE.slam)) { e.ringHit.push(h); h.hit(W.dive.dmg); }
         });
         if (e.ringR >= W.dive.ring) { e.state = "move"; e.chaseT = W.chase; }
       }
@@ -443,7 +443,8 @@ export function createEnemies(scene, quality = "low") {
         if (e.t <= 0) {
           e.state = "erupt"; e.t = 0.2; e.x = e.cx; e.z = e.cz; e.immune = false;
           fx?.hitSpark(e.cx, e.cz, B.dmg * 2); fx?.dust(e.cx, e.cz);
-          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= B.radius && !clears(hero, DODGE.slam)) hero.hit(B.dmg);
+          self.onSound?.("rumble"); self.onSlamLanded?.(); // heard and felt
+          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= B.radius && !clearsGround(hero, DODGE.slam)) hero.hit(B.dmg);
         }
       } else if (e.state === "erupt") {
         e.y += -e.y * Math.min(1, dt * 20);
@@ -496,7 +497,7 @@ export function createEnemies(scene, quality = "low") {
         if (e.t <= 0) {
           fx?.hitSpark(e.cx, e.cz, BOSS.slam.dmg * 2); // a slam reads bigger than its damage
           self.onSlamLanded?.();
-          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= BOSS.slam.radius && !clears(hero, DODGE.slam)) hero.hit(BOSS.slam.dmg);
+          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= BOSS.slam.radius && !clearsGround(hero, DODGE.slam)) hero.hit(BOSS.slam.dmg);
           e.state = "recover"; e.t = 0.6; e.slamCd = BOSS.slam.cd; e.next = "sweep";
         }
       } else if (e.state === "sweep") {

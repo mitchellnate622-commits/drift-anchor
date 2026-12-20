@@ -431,6 +431,7 @@ function applySnapshot(s) {
       M.map.set(id, e);
     }
     e.tx = x; e.ty = y; e.tz = z; e.tf = f; e.alive = !!alive; e.tag = tag; e.hp = hpF * e.maxHp; // health for the Lens
+    e.immune = y < -0.5; // underground on the host: not a target here either (a copy runs no AI to clear it)
     e.pose[0] = w; e.pose[1] = a; e.pose[2] = p; e.pose[3] = fl;
   }
   const list = enemies.list();
@@ -868,7 +869,10 @@ function drawRun(rm, dt, t) {
   r.render(world, heroScene, camera, def.style, t / 1000);
 }
 
+const soundLog = []; // test-only: the names of sounds played (testHooks wraps audio.play)
 function testHooks() {
+  const play = audio.play;
+  audio.play = (n) => { if (soundLog.push(n) > 200) soundLog.shift(); play(n); };
   const tris = (o) => {
     let n = 0;
     o.traverse((m) => {
@@ -941,6 +945,8 @@ function testHooks() {
     },
     setEnemyHp(kind, hp) { const e = enemies.list().find((q) => q.kind === kind && q.alive); if (e) e.hp = hp; },
     shield: () => hero.bulwarkReady,
+    enemyImmune: (kind) => enemies.list().find((q) => q.kind === kind)?.immune ?? null,
+    sounds: () => soundLog.slice(),
     setStat(k, v) { hero.stats = { ...hero.stats, [k]: v }; },
     // Guest: damage numbers drawn by a puppet hit with no hero behind it (other) and with this hero's (own).
     puppetHits() {

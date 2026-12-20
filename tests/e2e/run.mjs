@@ -206,6 +206,7 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.enemyState("burrower") === "recover", null, { timeout: 4000 });
     const hp1 = (await g(() => window.__game.hero())).hp;
     assert(hp1 < hp0, `the eruption hits a standing hero (${hp0} -> ${hp1})`);
+    assert((await g(() => window.__game.sounds())).includes("rumble"), "the eruption rumbles (the cave's own sound)");
     // Up: now it can be hit.
     const bu = await one("burrower");
     await g(([x, z]) => window.__game.placeHero(x, z - 1.2, 0), [bu.x, bu.z]);
@@ -567,6 +568,15 @@ const scenarios = {
     await g.mouse.move(448, 120); await g.mouse.down(); await g.waitForTimeout(120); await g.mouse.up();
     await g.waitForFunction(() => window.__game.fxActive().numbers > 0, null, { timeout: 1500 });
     // Only the guest's own hits draw local feedback: a hit with no hero behind it (a fire strip, a burn) is the host's to show.
+    // A burrower above ground is a target on a guest too (its immunity follows the host's, from the snapshot).
+    await page.evaluate(() => window.__game.spawnAt("burrower", 3, 0));
+    await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "burrower"), null, { timeout: 5000 });
+    await g.waitForTimeout(300);
+    assert((await g.evaluate(() => window.__game.enemyImmune("burrower"))) === false, "a surfaced burrower is targetable on a guest");
+    await page.evaluate(() => window.__game.killAll());
+    await g.waitForFunction(() => !window.__game.enemies().some((e) => e.kind === "burrower"), null, { timeout: 5000 });
+    await page.evaluate(([x, z, f]) => window.__game.spawnAt("knight", x + Math.sin(f) * 1.3, z + Math.cos(f) * 1.3), [me1.x, me1.z, me1.facing]);
+    await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
     const local = await g.evaluate(() => window.__game.puppetHits());
     assert(local.own > 0 && local.other === 0, `local feedback only for the guest's own hits: ${JSON.stringify(local)}`);
     await page.evaluate(() => window.__game.killAll());
