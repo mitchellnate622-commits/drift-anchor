@@ -1,14 +1,15 @@
 import * as THREE from "three";
 import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
-import { ENEMIES, BOSS, DODGE, inSwing, clears } from "../core/combat.js";
+import { ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears } from "../core/combat.js";
 import { collide } from "../core/collide.js";
 import { enemyPose, ACTIONS } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
+import { createWormBody } from "./worm.js";
 
-const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shardling: 0.4, bat: 0.28, hollow_regent: 1.0 };
+const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shardling: 0.4, bat: 0.28, hollow_regent: 1.0, deep_maw: 1.2 };
 const DIE = 0.35, FLASH = 0.1, SQUASH = 0.12;
-const KINDS = [...Object.keys(ENEMIES), BOSS.id];
+const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)]; // main.js indexes snapshots by this same order
 
 // One kind's crowd: an InstancedMesh and its outline, sharing the geometry (with the per-instance aPose) and the
 // instance matrices. Slots are refilled in list order every frame; only the changed slot range is uploaded.
@@ -113,7 +114,8 @@ export function createEnemies(scene, quality = "low") {
   scene.add(blobs.mesh);
   const killInfo = { kind: "", x: 0, z: 0 };
   const crowds = {};
-  for (const k of KINDS) crowds[k] = createCrowd(scene, k, k === BOSS.id ? 1 : quality === "low" ? 32 : 40);
+  for (const k of KINDS) crowds[k] = createCrowd(scene, k, isBoss(k) ? 1 : quality === "low" ? 32 : 40);
+  const worm = createWormBody(scene); // the Deep Maw's body and shockwave (its head is a crowd enemy)
   const bars = createBars(scene, 48), barY = {}; // barY: a kind's height above its feet (model top + a gap)
   for (const k of KINDS) { const g = enemyTemplate(k).geometry; g.computeBoundingBox(); barY[k] = g.boundingBox.max.y * enemyTemplate(k).scale + 0.3; }
   let simT = 0; // pose clock: advances only with update()
@@ -141,6 +143,7 @@ export function createEnemies(scene, quality = "low") {
     // Medium/High: the crowds cast real shadows and the blobs hide. Low: blobs only (the static map would freeze actors).
     realShadows(on) {
       for (const k of KINDS) crowds[k].body.castShadow = on;
+      worm.body.castShadow = on;
       blobs.mesh.visible = !on;
     },
     onKill: null,
@@ -161,11 +164,11 @@ export function createEnemies(scene, quality = "low") {
     aliveCount() { let n = 0; for (const e of list) if (e.alive) n++; return n; },
     spawn(kind, x, z) {
       const tpl = enemyTemplate(kind);
-      const def = kind === BOSS.id ? { hp: BOSS.hp } : ENEMIES[kind], hp = Math.round(def.hp * self.hpMul);
+      const def = BOSSES[kind] ?? ENEMIES[kind], hp = Math.round(def.hp * self.hpMul);
       const e = {
         kind, x, z, y: 0, facing: Math.PI, hp, maxHp: hp, alive: true, by: null, pose: null,
         radius: RADIUS[kind], flying: kind === "gargoyle" || kind === "bat", blobR: tpl.blobR, s0: tpl.scale,
-        immune: kind === "burrower", // underground: no damage, not targeted, not in the way (until it erupts)
+        immune: kind === "burrower" || kind === "deep_maw", // underground: no damage, not targeted, not in the way (until it surfaces)
         state: "move", t: 0, cd: 0.5 + Math.random() * 1.5, flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0,
         burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, aimX: 0, aimZ: 0,
         dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0,
@@ -189,9 +192,10 @@ export function createEnemies(scene, quality = "low") {
       fx?.hitSpark(e.x, e.z, n);
       self.onSound?.("hit");
       if (burn) { e.burnT = 3; fx?.burn(e); }
-      if (e.kind === BOSS.id && !e.summoned && e.hp > 0 && e.hp <= e.maxHp * BOSS.summonAt) {
+      const B = BOSSES[e.kind];
+      if (B && !e.summoned && e.hp > 0 && e.hp <= e.maxHp * B.summonAt) {
         e.summoned = true; e.staggerT = 0.6;
-        for (let i = 0; i < BOSS.summon; i++) self.spawn("knight", e.x + (i ? 1.8 : -1.8), e.z + 0.5);
+        for (let i = 0; i < B.summon; i++) self.spawnSlot(B.summonKind, Math.max(-7, Math.min(7, e.x + (i ? 1.8 : -1.8))), Math.max(-4.5, Math.min(4.5, e.z + 0.5)));
       }
       if (e.hp > 0) return;
       e.hp = 0;
@@ -200,7 +204,7 @@ export function createEnemies(scene, quality = "low") {
       self.onSound?.("kill");
       killInfo.kind = e.kind; killInfo.x = e.x; killInfo.z = e.z; killInfo.by = e.by;
       self.onKill?.(killInfo);
-      if (e.kind === BOSS.id) self.onBossDead?.();
+      if (isBoss(e.kind)) self.onBossDead?.();
     },
     update(dt, hero, room, projectiles, fxSys, decoys = null) {
       fx = fxSys;
@@ -229,7 +233,7 @@ export function createEnemies(scene, quality = "low") {
         if (!e.alive) {
           e.dieT -= dt;
           if (e.dieT <= 0) { // the crumble is over: burst into the Motes it dropped
-            fx?.moteBurst(e.x, e.z, MOTE_DROPS[e.kind === BOSS.id ? "boss" : e.kind] ?? 0);
+            fx?.moteBurst(e.x, e.z, MOTE_DROPS[isBoss(e.kind) ? "boss" : e.kind] ?? 0);
             list[i] = list[list.length - 1]; list.pop(); continue;
           }
           e.y = Math.max(0, e.y - dt * 4); // a gargoyle drops to the floor as it crumbles
@@ -239,6 +243,7 @@ export function createEnemies(scene, quality = "low") {
       }
       for (const k of KINDS) crowds[k].begin();
       bars.begin();
+      let maw = null;
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
         if (e.pose) for (let k = 0; k < 4; k++) out[k] = e.pose[k]; // puppet: the host's pose
@@ -254,8 +259,10 @@ export function createEnemies(scene, quality = "low") {
         compose(e);
         crowds[e.kind].add(m16, p4);
         blobs.add(e.x, e.z, e.blobR);
-        if (self.showBars && e.alive) bars.add(e.x, e.y + barY[e.kind], e.z, Math.max(0, e.hp / e.maxHp));
+        if (self.showBars && e.alive && !e.immune && e.y > -0.5) bars.add(e.x, e.y + barY[e.kind], e.z, Math.max(0, e.hp / e.maxHp));
+        if (e.kind === "deep_maw") maw = e;
       }
+      worm.update(maw, dt);
       for (const k of KINDS) crowds[k].end();
       bars.end();
       blobs.end();
@@ -264,6 +271,7 @@ export function createEnemies(scene, quality = "low") {
       list.length = 0;
       for (const k of KINDS) { crowds[k].begin(); crowds[k].end(); }
       bars.begin(); bars.end();
+      worm.reset();
     },
     // Shows one instance of each kind (out of sight below the floor) so a warm-up frame compiles and draws
     // every crowd's programs; warm(false) hides them again.
@@ -359,6 +367,63 @@ export function createEnemies(scene, quality = "low") {
     bat(e, dt, hero) {
       e.orbit += dt * (1.2 + Math.sin(e.orbit * 3.7) * 0.8); // erratic
       AI.gargoyle(e, dt, hero, null, ENEMIES.bat, 1.35, 0.35, 2.5);
+    },
+    // The Deep Maw (see BOSSES.deep_maw). Burrowed it chases its target (a dust trail shows where), then warns with a
+    // ring and erupts under the mark; up, it can be hit and spits a shard spread; then it dives in an arc and its
+    // landing sends a shockwave ring along the floor. Eruption and ring hit every hero they reach (jump to clear).
+    deep_maw(e, dt, hero, projectiles) {
+      const W = BOSSES.deep_maw;
+      e.t -= dt;
+      const each = (fn) => { for (let i = 0; i < heroes.length; i++) if (!heroes[i].dead) fn(heroes[i]); };
+      if (e.state === "move") {
+        e.immune = true;
+        e.y += (-3.5 - e.y) * Math.min(1, dt * 6);
+        step(e, hero.x - e.x, hero.z - e.z, W.speed, dt);
+        if ((e.dust = (e.dust ?? 0) - dt) <= 0) { e.dust = 0.18; fx?.dust(e.x, e.z); }
+        if ((e.chaseT = (e.chaseT ?? W.chase) - dt) <= 0) {
+          e.state = "warn"; e.t = W.erupt.warn; e.cx = Math.max(-7.5, Math.min(7.5, hero.x)); e.cz = Math.max(-4.5, Math.min(4.5, hero.z));
+          fx?.ring(e.cx, e.cz, W.erupt.radius, W.erupt.warn);
+        }
+      } else if (e.state === "warn") {
+        step(e, e.cx - e.x, e.cz - e.z, W.speed * 2, dt);
+        if (e.t <= 0) {
+          e.state = "erupt"; e.t = 0.3; e.x = e.cx; e.z = e.cz; e.immune = false;
+          fx?.hitSpark(e.cx, e.cz, W.erupt.dmg * 2); fx?.dust(e.cx, e.cz);
+          self.onSlamLanded?.();
+          each((h) => { if (Math.hypot(h.x - e.cx, h.z - e.cz) <= W.erupt.radius && !clears(h, DODGE.slam)) h.hit(W.erupt.dmg); });
+        }
+      } else if (e.state === "erupt") {
+        e.y += (1.6 - e.y) * Math.min(1, dt * 14);
+        if (e.t <= 0) { e.state = "up"; e.t = W.up; e.spat = false; }
+      } else if (e.state === "up") {
+        turn(e, hero.x, hero.z);
+        e.y = 1.6 + Math.sin(simT * 3) * 0.1;
+        if (!e.spat && e.t < W.up / 2) {
+          e.spat = true;
+          const a0 = Math.atan2(hero.x - e.x, hero.z - e.z);
+          for (let k = 0; k < W.spit.n; k++) {
+            const a = a0 + ((k / (W.spit.n - 1) - 0.5) * W.spit.spread * Math.PI) / 180;
+            projectiles.fire({ x: e.x + Math.sin(a) * 1.2, z: e.z + Math.cos(a) * 1.2, dx: Math.sin(a), dz: Math.cos(a), speed: W.spit.speed, dmg: W.spit.dmg, from: "enemy", kind: "shard" });
+          }
+        }
+        if (e.t <= 0) {
+          e.state = "dive"; e.t = W.dive.time; e.immune = true; e.sx = e.x; e.sz = e.z;
+          e.tx = Math.max(-7.5, Math.min(7.5, hero.x)); e.tz = Math.max(-4.5, Math.min(4.5, hero.z));
+          e.facing = Math.atan2(e.tx - e.sx, e.tz - e.sz);
+        }
+      } else if (e.state === "dive") {
+        const u = 1 - Math.max(0, e.t) / W.dive.time;
+        e.x = e.sx + (e.tx - e.sx) * u; e.z = e.sz + (e.tz - e.sz) * u;
+        e.y = 1.6 * (1 - u) + Math.sin(Math.PI * u) * W.dive.height - 3.5 * u * u;
+        if (e.t <= 0) { e.state = "shock"; e.ringR = 0; e.ringHit = []; fx?.hitSpark(e.x, e.z, 40); self.onSlamLanded?.(); }
+      } else if (e.state === "shock") {
+        e.y = -3.5;
+        e.ringR += W.dive.speed * dt;
+        each((h) => {
+          if (!e.ringHit.includes(h) && Math.abs(Math.hypot(h.x - e.x, h.z - e.z) - e.ringR) < 0.5 && !clears(h, DODGE.slam)) { e.ringHit.push(h); h.hit(W.dive.dmg); }
+        });
+        if (e.ringR >= W.dive.ring) { e.state = "move"; e.chaseT = W.chase; }
+      }
     },
     // Tunnels toward its target (only a dust trail shows), warns with a ring under it, erupts, stays up a moment.
     burrower(e, dt, hero) {

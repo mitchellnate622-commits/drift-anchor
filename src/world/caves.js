@@ -37,7 +37,7 @@ export const CAVES = {
   sun: { color: "#9fb4ff", dir: [0.3, 1, 0.2], intensity: 1.8 }, // a pale shaft through the cracks: it still casts the shadows
   fog: [10, 38],
   enemies: ["burrower", "shardling", "bat"],
-  boss: "hollow_regent", // shortcut: until the Deep Maw (plan Task 6)
+  boss: "deep_maw",
   intro: [
     "Under the world, the light comes from the stone itself.",
     "Something vast moves through the rock. You can feel it before you hear it.",

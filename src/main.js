@@ -12,7 +12,7 @@ import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
 import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf, ALTAR } from "./core/meta.js";
-import { RIFT_BLADE, ENEMIES, BOSS } from "./core/combat.js";
+import { RIFT_BLADE, ENEMIES, BOSSES } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS } from "./core/coop.js";
 import { createLink } from "./net/link.js";
@@ -159,7 +159,7 @@ function moveFx() {
 // host's), draws the rest from snapshots, and sends its stick and buttons 20 times a second.
 const netKind = test && params.get("net") === "bc" ? "bc" : "peer"; // bc: two pages in one browser (e2e)
 const TINTS = ["#ffffff", "#ffd27a", "#ff9ab0", "#a8ff9a"]; // by join order; the host keeps the Wanderer's colours
-const KINDS = [...Object.keys(ENEMIES), BOSS.id], KIDX = Object.fromEntries(KINDS.map((k, i) => [k, i]));
+const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)], KIDX = Object.fromEntries(KINDS.map((k, i) => [k, i]));
 const KEYS = new Set(["attack", "dash", "skill", "jump"]);
 const IDLE = { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() };
 let net = null, mirror = null, lobby = null, lobbyStatus = "", snapT = 0, nid = 0;

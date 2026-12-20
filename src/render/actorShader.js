@@ -4,7 +4,7 @@ import { STYLES } from "./styles.js";
 import { ENEMY_PIVOTS, GLOW_PART } from "../world/models.js";
 
 const DEFINE = { knight: "ACTOR_KNIGHT", gargoyle: "ACTOR_GARGOYLE", archer: "ACTOR_ARCHER", hollow_regent: "ACTOR_REGENT",
-  burrower: "ACTOR_BURROWER", shardling: "ACTOR_SHARDLING", bat: "ACTOR_GARGOYLE" }; // a bat flaps like a gargoyle
+  burrower: "ACTOR_BURROWER", shardling: "ACTOR_SHARDLING", bat: "ACTOR_GARGOYLE", deep_maw: "ACTOR_MAW" }; // a bat flaps like a gargoyle
 
 // Bends an enemy's limbs in the vertex shader. aPart is the vertex's part id (+16 on glowing pieces), aPose the
 // instance's enemyPose out: (walk phase, action id from core/enemyPose ACTIONS, action progress 0..1, flash).
@@ -79,6 +79,12 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   if (id == 1) r.x = 1.9 * e + sw * 0.2;
   bo.y = abs(sw) * 0.04;
   b.z = sw * 0.06;
+#elif defined(ACTOR_MAW)
+  // The head rears back over the warning and lunges on the eruption; its body is drawn apart (game/worm.js).
+  if (act == 1) b.x = -0.4 * smoothstep(0.0, 1.0, t);
+  else if (act == 2) b.x = mix(-0.4, 0.3, t);
+  else if (act == 3) b.x = 0.1 * sin(t * 12.0);
+  tilt = 0.2; sink = 0.8;
 #elif defined(ACTOR_REGENT)
   // 1, 2 legs; 3, 4 arms and 5 the greatsword, all three turning about the shoulder line.
   float arms = 0.0;

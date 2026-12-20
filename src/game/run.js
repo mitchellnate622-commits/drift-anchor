@@ -3,7 +3,7 @@ import { createRng } from "../core/rng.js";
 import { computeStats } from "../core/loot.js";
 import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, OFFERS, cacheMotes, perkPrice, copiesOf, rerollCost, rollOffers } from "../core/meta.js";
 import { PERKS } from "../core/loot.js";
-import { BOSS } from "../core/combat.js";
+import { BOSSES, isBoss } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
 import { coopScale, reviveStep, REVIVE } from "../core/coop.js";
 import { worldScale, runTokensChain } from "../core/chain.js";
@@ -179,7 +179,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     const kind = k.kind; // k is reused by enemies.js: read it now
     const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
     self.kills++;
-    p.motesEarned += MOTE_DROPS[kind === BOSS.id ? "boss" : kind] ?? 0;
+    p.motesEarned += MOTE_DROPS[isBoss(kind) ? "boss" : kind] ?? 0;
     p.hero.onKill();
     emit("kill");
   };
@@ -290,7 +290,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     } else if (cur.type === "boss") {
       const [ox, oz] = OUT[fromDir ?? "s"];
       enemies.spawn(def.boss, -ox * 2.5, -oz * 2.5); // centre, on the far side from the entry door
-      ui.toast(BOSS.name);
+      ui.toast(BOSSES[def.boss].name);
       emit("sound", "boss");
       self.state = "boss";
     } else if (first && cur.type === "treasure") moteCache(cacheMotes(depth.get(id)));

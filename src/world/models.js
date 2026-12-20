@@ -396,6 +396,19 @@ const BUILDERS = {
       k.add(wing, place(Box(0.42, 0.02, 0.24), 0.27 * x, 0.22, -0.02, 0, 0, 0.25 * x), x < 0 ? 1 : 2);
     }
   },
+  // The Deep Maw's head (its body is game/worm.js): a round toothed jaw facing +z, crystal eyes and spines.
+  deep_maw(k) {
+    const hide = mat("#6a4a5e"), gum = mat("#8a2f3e"), tooth = mat("#f2ead8"), throat = mat("#1a0508"), glow = mat("#7fe6ff", true);
+    k.add(hide, place(Sphere(0.82, 14, 10), 0, 0.82, 0, 0, 0, 0, 1, 0.95, 1.05));
+    k.add(gum, place(Torus(0.6, 0.2, 8, 18), 0, 0.82, 0.72));
+    k.add(throat, place(new THREE.CircleGeometry(0.5, 16), 0, 0.82, 0.74));
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      k.add(tooth, place(Cone(0.07, 0.3, 4), Math.cos(a) * 0.52, 0.82 + Math.sin(a) * 0.52, 0.8, Math.PI / 2 - Math.sin(a) * 0.5, 0, -a + Math.PI / 2));
+    }
+    for (const x of [-1, 1]) k.add(glow, place(new THREE.OctahedronGeometry(0.12, 0), 0.34 * x, 1.42, 0.5));
+    for (const [x, z, r] of [[0, -0.2, 0], [-0.3, -0.4, -0.3], [0.3, -0.4, 0.3], [0, -0.6, 0]]) k.add(glow, place(Cone(0.09, 0.42, 5), x, 1.55, z, -0.4, 0, r));
+  },
   // A giant animated suit of armor with nothing inside but embers. Authored at 1x, scaled up.
   hollow_regent(k) {
     const steel = mat("#686f92"), gold = mat("#d0a548"), cape = mat("#5a2742"), dark = mat("#141218"), ember = mat("#ff8a3d", true);
@@ -433,8 +446,8 @@ const BUILDERS = {
     k.add(gold, place(Ico(0.05), 0, 1.38, 0.42), 5);
   },
 };
-const SCALE = { hollow_regent: 1.65, bat: 1.4 };
-const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75 };
+const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5 };
+const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75, deep_maw: 0.9 };
 
 // Joint pivots per kind, in the model's own (unscaled) space, indexed by part id; [0] is the root the whole
 // body leans and sinks about. Knight [5] is the sword hand (the wrist turns the blade inside the arm's swing).
@@ -446,6 +459,7 @@ export const ENEMY_PIVOTS = {
   burrower: [[0, 0, 0], [-0.13, 0.3, 0.62], [0.13, 0.3, 0.62]],
   shardling: [[0, 0, 0], [0.34, 0.8, 0.02]],
   bat: [[0, 0.2, 0], [-0.06, 0.22, 0], [0.06, 0.22, 0]],
+  deep_maw: [[0, 0.82, 0]],
 };
 export const GLOW_PART = 16; // added to a glowing piece's part id
 

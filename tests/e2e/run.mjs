@@ -136,6 +136,55 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // The Deep Maw: safe while burrowed; erupts under the hero after a ring (hits a standing hero); hittable while up;
+  // dives and sends a shockwave ring along the floor; calls bats at half health; its death opens the rift.
+  async maw(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    const maw = () => g(() => window.__game.enemies().find((e) => e.kind === "deep_maw"));
+    const st = (s, t = 12000) => page.waitForFunction((x) => window.__game.enemyState("deep_maw") === x, s, { timeout: t });
+    await g(() => { const G = window.__game; G.clearAll(); G.placeHero(0, 0, 0); G.godMode(false); G.spawn("deep_maw", 1); });
+    const m0 = await maw();
+    assert(m0 && m0.hp === m0.maxHp && m0.maxHp >= 600, `the Maw spawns (${JSON.stringify(m0)})`);
+    // Burrowed: a swing over it does nothing.
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.5, 0), [m0.x, m0.z]);
+    await page.mouse.move(448, 120); await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
+    assert((await maw()).hp === m0.maxHp, "untouchable while burrowed");
+    await g(() => window.__game.placeHero(0, 0, 0));
+    const hp0 = (await g(() => window.__game.hero())).hp;
+    await st("windup");
+    await h.shot("maw-warn");
+    await st("recover", 4000);
+    const hp1 = (await g(() => window.__game.hero())).hp;
+    assert(hp1 < hp0, `the eruption hits a standing hero (${hp0} -> ${hp1})`);
+    await page.waitForTimeout(300);
+    await h.shot("maw-up");
+    const up = await maw();
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [up.x, up.z]);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
+    assert((await maw()).hp < up.hp, "hittable while up");
+    await page.waitForTimeout(1200); // hurt i-frames over
+    const hpD = (await g(() => window.__game.hero())).hp;
+    await st("swoop", 8000);
+    await h.shot("maw-dive");
+    await st("sweep", 5000);
+    await page.waitForTimeout(250);
+    await h.shot("maw-ring");
+    await st("move", 6000);
+    assert((await g(() => window.__game.hero())).hp < hpD, "the dive's shockwave hits a standing hero");
+    console.log("calls", (await h.info()).calls);
+    assert((await h.info()).calls <= 150, "within the draw budget");
+    // Half health: bats.
+    await g(() => { const G = window.__game; G.godMode(true); const m = G.enemies().find((e) => e.kind === "deep_maw"); G.setEnemyHp("deep_maw", Math.floor(m.maxHp / 2) + 2); });
+    await st("recover", 15000);
+    const u2 = await maw();
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [u2.x, u2.z]);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();
+    await page.waitForFunction(() => window.__game.enemies().filter((e) => e.kind === "bat").length >= 3, null, { timeout: 4000 });
+    // Its death: the rift (the Hollow Deep is the first world here).
+    await g(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
+  },
   // The Hollow Deep's enemies: a Burrower is safe underground, warns with a ring, erupts (a jump clears it) and can
   // be hit only while up; a Shardling throws 3 shards; one bat slot is 3 bats; a full crowd stays in budget.
   async "caves-enemies"(page, h) {
@@ -1728,9 +1777,9 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies"].includes(name);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw"].includes(name);
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
-  const world = { "caves-look": "caves", "caves-enemies": "caves" }[name] ?? "medieval";
+  const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);
   await page.goto(`http://localhost:8080/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
