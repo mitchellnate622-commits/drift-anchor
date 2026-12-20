@@ -272,6 +272,13 @@ const scenarios = {
     const hp1 = (await me()).hp, hit = (await hpOf()).filter((v) => v < 40).length;
     assert(hit === 3 && hp1 === hp0 + 3, `Leech heals 1 per enemy hit (${hit} hit: ${hp0} -> ${hp1})`);
     await h.shot("perks-leech");
+    // No healing off a hit that does nothing: a Burrower underground is immune.
+    await fresh({ healOnHit: 3 });
+    await g(() => { const G = window.__game; G.hurt(30); G.spawnAt("burrower", 0, 1.2); });
+    await page.waitForTimeout(200);
+    const b0 = (await me()).hp;
+    await swing(); await swing();
+    assert((await me()).hp === b0, `no Leech off an immune enemy (${b0} -> ${(await me()).hp})`);
 
     // Iron Skin: the first hit in a room does nothing, the second lands; a new room brings it back.
     await fresh({ ironSkin: true });

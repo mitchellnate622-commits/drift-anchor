@@ -261,7 +261,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       const burst = (dmg, r) => {
         const list = enemies.list();
         for (let j = list.length - 1; j >= 0; j--) { const e = list[j]; if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= r + e.radius) enemies.damage(e, dmg); }
-        fx.zap(self.x, self.z, r);
+        fx.shared("zap", self.x, self.z, r); // drawn for every player: guests don't predict these bursts
       };
       if (spite) { burst(spite, 3); spite = 0; }
       if (meteor) { if (s.meteorDmg) { burst(s.meteorDmg, 2.5); fx.dust(self.x, self.z); } meteor = false; }
@@ -368,6 +368,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
 
   // One hit with item procs: burn from hitDamage, and an arc of 6 to up to arcTargets foes within 5 m.
   function strike(e, base, enemies, fx) {
+    if (e.immune || e.y < -0.5) return 0; // underground: enemies.damage would ignore it, so no procs and no Leech
     const r = hitDamage(base, self.stats, rng, { targetFrac: e.hp / e.maxHp, heroFrac: self.hp / self.stats.maxHp });
     enemies.damage(e, r.dmg, r.burn);
     leech += self.stats.healOnHit; // Leech Thread: per enemy hit, healed once per frame

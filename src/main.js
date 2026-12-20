@@ -167,12 +167,14 @@ const events = [];
 const r2 = (v) => Math.round(v * 100) / 100;
 function queueEvent(owner, k, ...a) { if (net?.role === "host" && run?.coop && events.length < 300) events.push([owner, k, ...a]); }
 // Effects calls made through this go to guests too (owner's own copy is skipped: they predicted it).
-const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "arc", "ring", "fireStrip", "slash", "afterimage"];
+const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "healNumber", "arc", "ring", "fireStrip", "slash", "afterimage"];
 function relayFx(owner) {
   const w = Object.create(fx);
   // A hit a guest's hero lands (enemies.by) is that guest's: they already drew it from their own swing.
   const who = () => (owner === "host" && enemies.by ? run?.players.find((p) => p.hero === enemies.by)?.id ?? owner : owner);
-  for (const k of RELAY) w[k] = (...a) => { const v = fx[k](...a); queueEvent(who(), k, ...a.map((x) => (typeof x === "number" ? r2(x) : typeof x === "object" ? { x: r2(x.x), z: r2(x.z) } : x))); return v; };
+  const pack = (a) => a.map((x) => (typeof x === "number" ? r2(x) : typeof x === "object" ? { x: r2(x.x), z: r2(x.z) } : x));
+  for (const k of RELAY) w[k] = (...a) => { const v = fx[k](...a); queueEvent(who(), k, ...pack(a)); return v; };
+  w.shared = (k, ...a) => { const v = fx[k](...a); queueEvent("host", k, ...pack(a)); return v; }; // no one predicted it: every guest draws it
   return w;
 }
 // Teammates: one merged mesh each (and its shadow caster), plus a ring under any downed hero.
@@ -757,7 +759,10 @@ function warm() {
   fx.slash(0, 0, 0, 1, 360, "#5ff4ff", 0.01); // the skill's full ring; the swing arc is built with the fx
   fx.warm(); // the blade trail and a dash afterimage
   projectiles.fire({ x: 0, z: 0, dx: 1, dz: 0, speed: 0, dmg: 0, from: "enemy" });
+  const wings = hero.obj.userData.wings.group;
+  wings.visible = true; // three compiles visible objects only: warm the Rift Wings shader now, not mid-jump
   r.compileAll([world, heroScene], camera);
+  wings.visible = false;
   r.render(world, heroScene, camera, def.style, 0);
   enemies.warm(false);
   fx.clear();

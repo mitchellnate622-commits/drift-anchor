@@ -99,6 +99,12 @@ export function createFx(scene, caps, ghost = null) {
   const live = [], nums = [];
   const pool = createPool(caps.effects, () => ({ kind: 0, t: 0, dur: 0, x: 0, z: 0, x1: 0, z1: 0, r: 0, e: null, seed: 0 }));
   const numPool = createPool(caps.numbers, () => ({ x: 0, z: 0, n: 0, t: 0, heal: false }));
+  const num = (x, z, n, heal) => {
+    const d = numPool.acquire();
+    if (!d) return;
+    d.x = x + (Math.random() - 0.5) * 0.6; d.z = z + (Math.random() - 0.5) * 0.6; d.n = Math.min(999, Math.max(0, Math.round(n))); d.t = 0; d.heal = heal;
+    nums.push(d);
+  };
 
   const pGeom = new THREE.BufferGeometry(), P = attrs(pGeom, caps.effects * PTS_PER, [["position", 3], ["color", 3], ["size", 1], ["shape", 1]]);
   const points = new THREE.Points(pGeom, glowMat());
@@ -307,17 +313,9 @@ export function createFx(scene, caps, ghost = null) {
       rings.count = 0;
       flush(pGeom, 0); flush(lGeom, 0); flush(dGeom, 0);
     },
-    damageNumber(x, z, n) {
-      const d = numPool.acquire();
-      if (!d) return;
-      d.x = x + (Math.random() - 0.5) * 0.6; d.z = z + (Math.random() - 0.5) * 0.6; d.n = Math.min(999, Math.max(0, Math.round(n))); d.t = 0; d.heal = false;
-      nums.push(d);
-    },
-    healNumber(x, z, n) { // a green "+N" over the hero (Leech Thread)
-      this.damageNumber(x, z, n);
-      const d = nums[nums.length - 1];
-      if (d && d.t === 0) d.heal = true;
-    },
+    damageNumber(x, z, n) { num(x, z, n, false); },
+    healNumber(x, z, n) { num(x, z, n, true); }, // a green "+N" over the hero (Leech Thread)
+    shared(k, ...a) { return this[k](...a); }, // co-op: the relay sends these to every player, the owner too
     burn(enemy) {
       if (enemy.burnFx && enemy.burnFx.e === enemy) { enemy.burnFx.t = 0; return; } // refresh, don't stack
       const f = add(BURN, 3, enemy.x, enemy.z);
