@@ -8,7 +8,7 @@ The player picked the Caves boss: a **giant burrowing worm**. Earlier they asked
 
 ## Rules for the chain (the player's)
 
-- Beating a world's boss opens a **rift** to the next world in the same run. The order of worlds is **random each run**.
+- Beating a world's boss opens a **rift** to the next world in the same run. **Every run starts in the Medieval keep** (the player's later rule); the worlds after it come in a **random order each run**.
 - Entering the next world:
   - every hero is **fully healed** (downed teammates get up too);
   - **perks are kept**;
