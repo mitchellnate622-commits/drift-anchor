@@ -691,8 +691,9 @@ function startRun(seed, boons = [], guests = []) {
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
   cam.yaw = hero.facing + Math.PI;
   const coop = guests.length > 0;
-  // Test-only: ?world= leads the order, ?worlds=n stops the run after n worlds (single-floor scenarios).
-  const order = worldOrder(createRng(seed + 3), WORLD_IDS, test ? params.get("world") : null).slice(0, (test && Number(params.get("worlds"))) || WORLD_IDS.length);
+  // Every run opens in the Medieval keep; the worlds after it are shuffled (the player's rule).
+  // Test-only: ?world= leads the order instead, ?worlds=n stops the run after n worlds (single-floor scenarios).
+  const order = worldOrder(createRng(seed + 3), WORLD_IDS, (test && params.get("world")) || "medieval").slice(0, (test && Number(params.get("worlds"))) || WORLD_IDS.length);
   applyWorld(WORLDS[order[0]]);
   const me = createRun({ seed, worlds: order.map((id) => WORLDS[id]), scene: world, renderer: r, hero, enemies, projectiles, fx: coop ? relayFx("host") : fx, quality, boons, guests, fxFor: coop ? relayFx : undefined, decoys });
   run = me;
