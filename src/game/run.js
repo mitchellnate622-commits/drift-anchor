@@ -1,7 +1,7 @@
 import { generateFloor } from "../core/floorgen.js";
 import { createRng } from "../core/rng.js";
 import { computeStats } from "../core/loot.js";
-import { ROOM_CLEAR_MOTES, ALTAR, OFFERS, cacheMotes, moteDrop, perkPrice, copiesOf, rerollCost, rollOffers } from "../core/meta.js";
+import { ROOM_CLEAR_MOTES, ALTAR, OFFERS, LUCKY_FREE, cacheMotes, moteDrop, perkPrice, copiesOf, rerollCost, rollOffers } from "../core/meta.js";
 import { PERKS } from "../core/loot.js";
 import { BOSSES, isBoss } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
@@ -42,7 +42,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
   const player = (id, h, b, k) => {
     const lucky = b.includes("lucky_coin");
     const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
-    const nOffers = lucky ? OFFERS.lucky : OFFERS.base;
+    const nOffers = OFFERS;
     return { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: 0,
       perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, nOffers, []), rerollsThisVisit: 0,
       input: null, cam: null, fx: fxFor(id), revT: 0 };
@@ -81,13 +81,15 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
       if (!id || (PERKS.find((q) => q.id === id).unique && p.perks[id] > 0)) return false;
       const price = perkPrice(id, p.perksBought, copiesOf(p.offers, id)); // repeats on offer are bargains
       if (p.motesEarned < price) return false;
-      p.motesEarned -= price;
+      const free = p.lucky && p.shopRng.next() < LUCKY_FREE; // Lucky Coin's coin flip
+      if (free) emit("lucky", { player: p.id });
+      else p.motesEarned -= price;
       p.perksBought++;
       self.grant(id, 1, p);
       if (id === "second_wind") p.hero.heal(20);
       if (p === me) emit("sound", "pickup");
       p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)), p.perks);
-      return true;
+      return free ? "free" : true;
     },
     reroll(p = me) {
       const cost = rerollCost(p.rerollsThisVisit, p.lucky);

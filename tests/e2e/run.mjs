@@ -297,14 +297,14 @@ const scenarios = {
     await page.waitForTimeout(200);
     assert((await hpOf())[0] === 25, `Spite hits nearby enemies (${await hpOf()})`);
 
-    // Meteor Fall: landing from a jump deals 20 to a knight 1.5 m away.
+    // Meteor Fall: landing from a jump deals 20 to a knight 1.5 m away, and nothing to a gargoyle in the air.
     await fresh({ meteorDmg: 20 });
-    await g(() => window.__game.spawnAt("knight", 1.5, 0));
+    await g(() => { window.__game.spawnAt("knight", 1.5, 0); window.__game.spawnAt("gargoyle", -1.5, 0); });
     await page.keyboard.press("Space");
     await page.waitForFunction(() => window.__game.hero().y > 0.6, null, { timeout: 5000 });
     await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
     await page.waitForTimeout(150);
-    assert((await hpOf())[0] === 20, `Meteor Fall hits on landing (${await hpOf()})`);
+    assert((await hpOf()).join() === "20,25", `Meteor Fall hits the knight on landing, not the flier (${await hpOf()})`);
 
     // Reaper: a kill bursts 10 into a knight 1.9 m behind it, out of the swing's reach.
     await fresh({ reaperDmg: 10 });
@@ -1788,10 +1788,10 @@ const scenarios = {
     assert(es.find(([x]) => x === 6)?.[2] === 40, "the farthest knight was not hit");
     assert((await g(() => window.__game.hero())).skillCd > 5, "the skill is on cooldown");
 
-    // Lucky Coin: 4 offers, the first reroll of a visit free, then 5 (25 Motes given to test it).
+    // Lucky Coin: 3 offers, the first reroll of a visit free, then 5 (25 Motes given to test it).
     await g(() => { window.__game.startRunWith(["lucky_coin"]); window.__game.giveMotes(25); });
     let o = await g(() => ({ motes: window.__game.run.motes(), offers: window.__game.run.offers() }));
-    assert(o.motes === 25 && o.offers.length === 4 && o.offers.every(Boolean), `lucky coin: ${JSON.stringify(o)}`);
+    assert(o.motes === 25 && o.offers.length === 3 && o.offers.every(Boolean), `lucky coin: ${JSON.stringify(o)}`);
     assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 25, "the first reroll is free");
     assert(await g(() => window.__game.run.reroll()) && await g(() => window.__game.run.motes()) === 20, "the second reroll costs 5");
     // A buy pays the price, grants one stack and refills only that slot.
@@ -1802,6 +1802,13 @@ const scenarios = {
     assert(perks[o[0]] === 1 && o2[0] !== o[0] && o2.slice(1).join() === o.slice(1).join(), `bought ${o[0]}: ${JSON.stringify({ o, o2, perks })}`);
     const left = await g(() => { const r = window.__game.run; for (let i = 0; i < 50 && r.buy(1); i++); return r.motes(); });
     assert(left >= 0 && !(await g(() => window.__game.run.buy(1))), `buying stops when the Motes run out, never below 0 (${left} left)`);
+    // Lucky Coin's coin flip: about 1 in 3 buys cost nothing.
+    const flips = await g(() => {
+      const G = window.__game, r = G.run; G.giveMotes(5000); let free = 0, paid = 0;
+      for (let i = 0; i < 30; i++) { const m = r.motes(); if (!r.buy(i % 3)) continue; if (r.motes() === m) free++; else paid++; }
+      return { free, paid };
+    });
+    assert(flips.free >= 4 && flips.paid >= 10, `about a third of the buys are free: ${JSON.stringify(flips)}`);
   },
   // Whole economy: a v1 save converts to tokens, a boon and a shop buy in one run, a win pays out exactly.
   "economy-run": async (page, h) => {
@@ -1819,7 +1826,7 @@ const scenarios = {
     await page.waitForFunction(() => !document.querySelector(".boons"));
     await enterRun(page);
     assert((await g(() => window.__game.stats().dashCharges)) === 1, "the hero has 1 dash");
-    assert((await g(() => window.__game.run.offers())).length === 4 && (await g(() => window.__game.run.motes())) === 0, "lucky coin: 4 offers, no starting Motes");
+    assert((await g(() => window.__game.run.offers())).length === 3 && (await g(() => window.__game.run.motes())) === 0, "lucky coin: 3 offers, no starting Motes");
     const rooms = await g(() => { window.__game.godMode(true); return window.__game.run.rooms(); });
     const [dir, n] = Object.entries(rooms[0].doors).find(([, n]) => rooms[n].type === "combat");
     assert(await g((d) => window.__game.run.enterDoor(d), dir), "enter a combat room");

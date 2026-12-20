@@ -258,13 +258,13 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
 
       // Leech Thread's heal, then Spite's and Meteor Fall's bursts (3 m and 2.5 m around the hero).
       if (leech) { self.heal(leech); fx.healNumber(self.x, self.z, leech); leech = 0; }
-      const burst = (dmg, r) => {
+      const burst = (dmg, r, ground = false) => { // ground: a shockwave along the floor, flying enemies are above it
         const list = enemies.list();
-        for (let j = list.length - 1; j >= 0; j--) { const e = list[j]; if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= r + e.radius) enemies.damage(e, dmg); }
+        for (let j = list.length - 1; j >= 0; j--) { const e = list[j]; if (e.alive && !(ground && e.flying) && Math.hypot(e.x - self.x, e.z - self.z) <= r + e.radius) enemies.damage(e, dmg); }
         fx.shared("zap", self.x, self.z, r); // drawn for every player: guests don't predict these bursts
       };
       if (spite) { burst(spite, 3); spite = 0; }
-      if (meteor) { if (s.meteorDmg) { burst(s.meteorDmg, 2.5); fx.dust(self.x, self.z); } meteor = false; }
+      if (meteor) { if (s.meteorDmg) { burst(s.meteorDmg, 2.5, true); fx.dust(self.x, self.z); } meteor = false; }
 
       obj.position.set(self.x, self.y, self.z);
       obj.rotation.y = self.facing;

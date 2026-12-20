@@ -63,6 +63,8 @@ button{-webkit-tap-highlight-color:transparent}
 .rs-cards{display:flex;gap:8px;justify-content:center}
 .rs-card{flex:1 1 0;min-width:0;max-width:168px;box-sizing:border-box;padding:10px 8px;border:2px solid #d0a548;border-radius:10px;background:linear-gradient(#2c2236,#1b1423);display:flex;flex-direction:column;align-items:center;gap:5px;text-align:center}
 .rs-card.rare{border-color:#5ff4ff;box-shadow:0 0 10px rgba(95,244,255,.3)}
+.rs-card.lucky{animation:lucky .9s ease-out}
+@keyframes lucky{0%{box-shadow:0 0 28px 6px rgba(255,214,90,.95);border-color:#ffd65a}100%{box-shadow:none}}
 .rs-card strong{font-size:15px}
 .rs-text{font-size:12px;line-height:1.25;opacity:.9;flex:1}
 .rs-card small{font-size:12px;opacity:.7}

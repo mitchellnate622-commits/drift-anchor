@@ -8,6 +8,7 @@ const SOUNDS = {
   kill: ["triangle", 440, 1100, 0.18, 0.22],
   door: ["noise", 300, 90, 0.35, 0.45],
   pickup: ["sine", 660, 1500, 0.28, 0.25],
+  coin: ["triangle", 1760, 2640, 0.22, 0.22], // Lucky Coin: a free perk
   boss: ["sawtooth", 70, 38, 1.1, 0.22],
   rumble: ["noise", 160, 40, 0.6, 0.6], // the Hollow Deep: something bursting up through the rock
 };

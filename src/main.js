@@ -722,6 +722,11 @@ function startRun(seed, boons = [], guests = []) {
     if (player !== "host") return void net?.link.send(player, { t: "reward", choices });
     ui.showReward(choices).then((id) => { if (id && run === me) run.pickReward(run.player("host"), id); });
   });
+  run.on("lucky", ({ player }) => { // Lucky Coin's free perk
+    const text = "Lucky Coin: that one was free!";
+    if (player !== "host") return void net?.link.send(player, { t: "toast", text });
+    audio.play("coin"); ui.toast(text);
+  });
   run.on("world", ({ def: d }) => enterWorld(d)); // across a rift
   run.on("altar", () => { for (const p of run.players) if (p.id !== "host") net?.link.send(p.id, { t: "altar" }); });
   run.on("end", (res) => {

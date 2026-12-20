@@ -218,7 +218,11 @@ export function showRunShop(model) {
       if (!perk) return;
       const n = model.offers().filter((x) => x === id).length, price = model.price(id), c = el("div", `rs-card ${perk.rarity}`);
       const owned = model.owned(id), gone = perk.unique && owned > 0; // a once-only perk just bought
-      const buy = button("buy", gone ? "Owned" : `Buy \u00b7 ${price}`, () => { model.onBuy(slot); render(); });
+      const buy = button("buy", gone ? "Owned" : `Buy \u00b7 ${price}`, () => {
+        const r = model.onBuy(slot);
+        render();
+        if (r === "free") box.querySelectorAll(".rs-card")[slot]?.classList.add("lucky"); // Lucky Coin: a gold flash
+      });
       buy.disabled = gone || m < price;
       c.append(el("strong", "", perk.name), el("span", "rs-text", perk.text), el("small", "", `Owned ${owned}`));
       if (n > 1) c.append(el("small", "rs-deal", `${n} on offer: -${n >= 3 ? 50 : 25}%`));

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, RARITY_PRICE, MAX_BOONS, BOONS, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens, pickBoon, bargain, copiesOf, OFFERS } from "../src/core/meta.js";
+import { LUCKY_FREE, MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, RARITY_PRICE, MAX_BOONS, BOONS, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens, pickBoon, bargain, copiesOf, OFFERS } from "../src/core/meta.js";
 import { PERKS } from "../src/core/loot.js";
 import { defaultSave } from "../src/core/save.js";
 import { createRng } from "../src/core/rng.js";
@@ -40,7 +40,7 @@ test("rollOffers: length n, keeps slots, deterministic; repeats allowed", () => 
   }
   assert.ok(repeats > 0, "some rolls repeat a perk");
   assert.deepEqual(rollOffers(createRng(7), 4), rollOffers(createRng(7), 4));
-  assert.equal(OFFERS.base, 3); assert.equal(OFFERS.lucky, 4);
+  assert.equal(OFFERS, 3); // Lucky Coin no longer adds a 4th offer
 });
 
 test("Seer's Lens is once-only: at most one per roll, never once owned", () => {
@@ -99,3 +99,5 @@ test("Mote Magnet: +25% Motes from kills a stack, rounded; the boss drops none",
   assert.equal(moteDrop("knight", { moteMul: 0.5 }), 5);
   assert.equal(moteDrop("boss", { moteMul: 1 }), 0);
 });
+
+test("Lucky Coin: 1 in 3 perks bought come free", () => { assert.equal(LUCKY_FREE, 1 / 3); });

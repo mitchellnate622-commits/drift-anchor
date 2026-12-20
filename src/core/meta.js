@@ -11,7 +11,7 @@ export const BOONS = [
   { id: "second_anchor", name: "Second Anchor", cost: 10, text: "Once, a killing blow leaves you at half health." },
   { id: "twin_step", name: "Twin Step", cost: 10, text: "Start with 2 dash charges." },
   { id: "thunder_rite", name: "Thunder Rite", cost: 10, text: "Your skill strikes the 3 nearest enemies for 30." },
-  { id: "lucky_coin", name: "Lucky Coin", cost: 10, text: "4 shop offers instead of 3, and the first reroll each visit is free." },
+  { id: "lucky_coin", name: "Lucky Coin", cost: 10, text: "Each perk you buy has a 1 in 3 chance to be free. Your first reroll each visit is free." },
   { id: "rift_wings", name: "Rift Wings", cost: 10, text: "Jump again in mid-air, with a second air slash." },
   { id: "ember_blade", name: "Ember Blade", cost: 10, text: "Your blade burns: every hit sets the enemy alight." },
   { id: "echo_step", name: "Echo Step", cost: 10, text: "Each dash leaves a ghost that enemies chase for 2 s." },
@@ -25,7 +25,8 @@ export const BOONS = [
 export const cacheMotes = (depth) => 10 + 3 * depth;
 export const moteDrop = (kind, stats) => Math.round((MOTE_DROPS[kind] ?? 0) * (1 + (stats.moteMul ?? 0))); // Mote Magnet
 
-export const OFFERS = { base: 3, lucky: 4 };
+export const OFFERS = 3; // perks on offer in the shop
+export const LUCKY_FREE = 1 / 3; // Lucky Coin: the chance a perk bought comes free
 // Repeats are bargains: the more copies of a perk on offer, the less each costs.
 export const bargain = (copies) => (copies >= 3 ? 0.5 : copies === 2 ? 0.75 : 1);
 export const copiesOf = (offers, id) => offers.reduce((n, x) => n + (x === id ? 1 : 0), 0);
