@@ -102,3 +102,18 @@ The player picked the Caves boss: a **giant burrowing worm**. Earlier they asked
 - Exact enemy and boss numbers (health, damage, timings) within "readable and on the existing difficulty scale".
 - How the rift looks (it may reuse the hub portal's look).
 - Test fixtures and hooks.
+
+## Calls made after the builder check (Ferris's, for the player to check)
+
+- **What carries over at a crossing:**
+  - Perks and the shop's price climb (perks bought so far) carry over, as the perks themselves do.
+  - The shop rolls fresh offers for the new world.
+  - Rerolls reset, as they do on every room entry.
+  - Room flags (cleared rooms, the altar, caches) belong to each floor, so the new floor starts fresh.
+- **The rift appears at once and never closes.** The boss room stays open with no timer, so the player can spend Motes in the shop before crossing and losing them.
+- **Co-op crossing:** every hero crosses: the living are healed, and the downed get up at full health. A player who left the game stays gone.
+- **The end screen's "Motes left"** shows the wallet of the world the run ended in, as today.
+- **Test-only order:**
+  - `?world=caves` makes the Hollow Deep the first world and keeps the chain (Medieval follows).
+  - `?world=medieval` forces Medieval first.
+  - So one e2e scenario can cross a rift and reach the win.
