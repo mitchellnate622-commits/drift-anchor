@@ -398,13 +398,16 @@ export function createEnemies(scene, quality = "low") {
       } else if (e.state === "up") {
         turn(e, hero.x, hero.z);
         e.y = 1.6 + Math.sin(simT * 3) * 0.1;
-        if (!e.spat && e.t < W.up / 2) {
+        // It rears back (the tell), then spits once, and only at a target 3 m+ away: in its face you get free hits.
+        if (!e.spat && W.up - e.t >= W.spit.tell) {
           e.spat = true;
-          const a0 = Math.atan2(hero.x - e.x, hero.z - e.z);
-          for (let k = 0; k < W.spit.n; k++) {
-            const a = a0 + ((k / (W.spit.n - 1) - 0.5) * W.spit.spread * Math.PI) / 180;
-            projectiles.fire({ x: e.x + Math.sin(a) * 1.2, z: e.z + Math.cos(a) * 1.2, dx: Math.sin(a), dz: Math.cos(a), speed: W.spit.speed, dmg: W.spit.dmg, from: "enemy", kind: "shard",
-              slope: aimSlope(SHOT_Y, hero, Math.hypot(hero.x - e.x, hero.z - e.z), W.spit.speed) }); // at the hero, mid-air too
+          if (Math.hypot(hero.x - e.x, hero.z - e.z) >= W.spit.min) {
+            const a0 = Math.atan2(hero.x - e.x, hero.z - e.z);
+            for (let k = 0; k < W.spit.n; k++) {
+              const a = a0 + ((k / (W.spit.n - 1) - 0.5) * W.spit.spread * Math.PI) / 180;
+              projectiles.fire({ x: e.x + Math.sin(a) * 1.2, z: e.z + Math.cos(a) * 1.2, dx: Math.sin(a), dz: Math.cos(a), speed: W.spit.speed, dmg: W.spit.dmg, from: "enemy", kind: "shard",
+                slope: aimSlope(SHOT_Y, hero, Math.hypot(hero.x - e.x, hero.z - e.z)) }); // where the hero is (no lead): a sidestep or a jump beats it
+            }
           }
         }
         if (e.t <= 0) {
@@ -423,7 +426,10 @@ export function createEnemies(scene, quality = "low") {
         each((h) => {
           if (!e.ringHit.includes(h) && Math.abs(Math.hypot(h.x - e.x, h.z - e.z) - e.ringR) < 0.5 && !clearsGround(h, DODGE.slam)) { e.ringHit.push(h); h.hit(W.dive.dmg); }
         });
-        if (e.ringR >= W.dive.ring) { e.state = "move"; e.chaseT = W.chase; }
+        if (e.ringR >= W.dive.ring) { e.state = "stuck"; e.t = W.stuck; e.immune = false; e.y = -0.3; } // its head wedged in the floor: punish it
+      } else if (e.state === "stuck") {
+        e.y = -0.3; // half out of the floor (above the -0.5 "underground" line damage uses)
+        if (e.t <= 0) { e.state = "move"; e.chaseT = W.chase; }
       }
     },
     // Tunnels toward its target (only a dust trail shows), warns with a ring under it, erupts, stays up a moment.

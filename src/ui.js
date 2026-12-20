@@ -293,6 +293,10 @@ export function showLobby(model) {
   return { done, refresh };
 }
 
+// A boss's reward: 3 free perks; resolves with the picked id (null if it was closed by something else).
+export const showReward = (ids) => dialog("reward", "Boss reward", ["The boss falls. Take one perk, free."],
+  ids.map((id) => { const p = PERKS.find((q) => q.id === id); return { label: p.name, text: p.text, value: id }; }));
+
 export function showIntro(lines, title = "") {
   const p = dialog("intro", title, lines, [], { autoMs: 3500 });
   const me = cur;

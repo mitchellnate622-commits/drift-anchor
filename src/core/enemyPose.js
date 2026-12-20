@@ -40,7 +40,9 @@ export function enemyPose(e, t, out) {
     const W = BOSSES.deep_maw;
     if (s === "warn") { a = A.windup; p = 1 - e.t / W.erupt.warn; }
     else if (s === "erupt") { a = A.strike; p = 1 - e.t / 0.3; }
+    else if (s === "up" && W.up - e.t < W.spit.tell) { a = A.draw; p = (W.up - e.t) / W.spit.tell; } // rearing back to spit
     else if (s === "up") { a = A.recover; p = 1 - e.t / W.up; }
+    else if (s === "stuck") { a = A.recover; p = 1 - e.t / W.stuck; }
     else if (s === "dive") { a = A.swoop; p = 1 - e.t / W.dive.time; }
     else if (s === "shock") { a = A.sweep; p = e.ringR / W.dive.ring; }
   } else if (e.kind === BOSS.id) {

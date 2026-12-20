@@ -110,7 +110,7 @@ async function walkFloor(page, h, shots = true, freePerks = true) {
   console.log("floor", JSON.stringify({ rooms: rooms.length, ...end }));
   assert(altarShot, "the Blood altar was shown");
   assert(end.state === "victory", `state ${end.state} is victory`);
-  assert(end.motes > 0 && (!freePerks || Object.values(end.perks).reduce((a, b) => a + b, 0) === 1), `Motes earned, and the only free perk is the boss's reward: ${JSON.stringify(end.perks)}`);
+  assert(end.motes > 0 && (!freePerks || Object.values(end.perks).reduce((a, b) => a + b, 0) === 0), `Motes earned, and no free perks (the last boss ends the run, no reward screen): ${JSON.stringify(end.perks)}`);
   return end;
 }
 
@@ -198,7 +198,7 @@ const scenarios = {
     const st = (s, t = 12000) => page.waitForFunction((x) => window.__game.enemyState("deep_maw") === x, s, { timeout: t });
     await g(() => { const G = window.__game; G.clearAll(); G.placeHero(0, 0, 0); G.godMode(false); G.spawn("deep_maw", 1); });
     const m0 = await maw();
-    assert(m0 && m0.hp === m0.maxHp && m0.maxHp >= 600, `the Maw spawns (${JSON.stringify(m0)})`);
+    assert(m0 && m0.hp === m0.maxHp && m0.maxHp >= 450, `the Maw spawns (${JSON.stringify(m0)})`);
     // Burrowed: a swing over it does nothing.
     await g(([x, z]) => window.__game.placeHero(x, z - 1.5, 0), [m0.x, m0.z]);
     await page.mouse.move(448, 120); await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
@@ -207,11 +207,16 @@ const scenarios = {
     const hp0 = (await g(() => window.__game.hero())).hp;
     await st("windup");
     await h.shot("maw-warn");
-    await st("recover", 4000);
+    await st("draw", 4000); // up, rearing back to spit
     const hp1 = (await g(() => window.__game.hero())).hp;
     assert(hp1 < hp0, `the eruption hits a standing hero (${hp0} -> ${hp1})`);
+    // At range it rears back, then spits a fair 3 shards, not 5, while it stays up 4 s.
+    await g(([x, z]) => window.__game.placeHero(x, z - 5, 0), [(await maw()).x, (await maw()).z]);
     await page.waitForTimeout(300);
     await h.shot("maw-up");
+    await page.waitForFunction(() => window.__game.projectilesActive() > 0, null, { timeout: 5000 });
+    const shards = await g(() => window.__game.projectilesActive());
+    assert(shards === 3, `the Maw spits 3 shards (${shards})`);
     const up = await maw();
     await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [up.x, up.z]);
     await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
@@ -223,8 +228,14 @@ const scenarios = {
     await st("sweep", 5000);
     await page.waitForTimeout(250);
     await h.shot("maw-ring");
-    await st("move", 6000);
     assert((await g(() => window.__game.hero())).hp < hpD, "the dive's shockwave hits a standing hero");
+    // Then it's stuck, head in the floor: a window to punish it.
+    await st("recover", 6000);
+    const stuck = await maw();
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [stuck.x, stuck.z]);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
+    assert((await maw()).hp < stuck.hp, "hittable while stuck after the dive");
+    await st("move", 6000);
     console.log("calls", (await h.info()).calls);
     assert((await h.info()).calls <= 150, "within the draw budget");
     // Half health: bats.
@@ -234,6 +245,9 @@ const scenarios = {
     await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [u2.x, u2.z]);
     await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();
     await page.waitForFunction(() => window.__game.enemies().filter((e) => e.kind === "bat").length >= 3, null, { timeout: 4000 });
+    // In its face it doesn't spit at all: going in to hit it is safe from shards.
+    await page.waitForTimeout(1200);
+    assert((await g(() => window.__game.projectilesActive())) === 0, "no spit at point blank");
     // Its death: the rift (the Hollow Deep is the first world here).
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
@@ -316,10 +330,15 @@ const scenarios = {
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
     assert((await g(() => window.__game.run.state())) !== "victory", "not the last world: no win yet");
-    // The boss's reward: one free perk, announced.
-    const count = (pk) => Object.values(pk).reduce((a, b) => a + b, 0), rewarded = await g(() => window.__game.run.perks());
-    assert(count(rewarded) === count(before.perks) + 1, `one free perk for the boss: ${JSON.stringify({ before: before.perks, rewarded })}`);
-    assert(/Boss reward: /.test(await g(() => document.querySelector(".toast")?.textContent ?? "")), "the reward is announced");
+    // The boss's reward: a screen with 3 free perks pops up at once; the pick is granted.
+    const count = (pk) => Object.values(pk).reduce((a, b) => a + b, 0);
+    await page.waitForSelector("#overlay .dialog[data-kind=reward] .card", { timeout: 5000 });
+    const cards = await g(() => [...document.querySelectorAll("#overlay .dialog[data-kind=reward] .card strong")].map((c) => c.textContent));
+    assert(cards.length === 3 && new Set(cards).size === 3, `3 different perks to choose from: ${cards}`);
+    await h.shot("boss-reward");
+    await page.click("#overlay .dialog[data-kind=reward] .card >> nth=1");
+    const rewarded = await g(() => window.__game.run.perks());
+    assert(count(rewarded) === count(before.perks) + 1, `the picked perk is granted: ${JSON.stringify({ before: before.perks, rewarded })}`);
     before.perks = rewarded; // the crossing keeps what the boss gave
     assert((await g(() => window.__game.run.motes())) > 0, "Motes to lose");
     await g(() => { const G = window.__game; G.godMode(false); G.hurt(30); G.godMode(true); });
@@ -699,7 +718,12 @@ const scenarios = {
     await page.evaluate(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
     await g.waitForFunction(() => window.__game.coop.mirror().rift, null, { timeout: 5000 });
-    await g.waitForFunction(() => /Boss reward: /.test(document.querySelector(".toast")?.textContent ?? ""), null, { timeout: 5000 }); // the guest's own free perk
+    // The guest gets its own reward screen; its pick is granted on the host.
+    await g.waitForSelector("#overlay .dialog[data-kind=reward] .card", { timeout: 5000 });
+    const gp0 = await page.evaluate((id) => Object.values(window.__game.coop.players().find((p) => p.id === id).perks).reduce((a, b) => a + b, 0), gid);
+    await g.click("#overlay .dialog[data-kind=reward] .card >> nth=0");
+    await page.waitForFunction(([id, n]) => Object.values(window.__game.coop.players().find((p) => p.id === id).perks).reduce((a, b) => a + b, 0) === n + 1, [gid, gp0], { timeout: 5000 });
+    await page.evaluate(() => document.querySelector("#overlay .dialog[data-kind=reward] .card")?.click()); // the host picks too
     await page.evaluate((id) => window.__game.coop.hurt(id, 9999), gid);
     await g.waitForFunction(() => window.__game.coop.mirror().dead, null, { timeout: 5000 });
     assert((await g.evaluate(() => window.__game.coop.mirror().motes)) > 0, "the guest has Motes to lose");

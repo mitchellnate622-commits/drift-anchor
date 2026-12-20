@@ -34,12 +34,13 @@ export const ENEMIES = {
   bat: { hp: 8, dmg: 6, speed: 6, swoopCd: 2.2 },
 };
 // Each world's boss. At summonAt of its health a boss calls `summon` slots of summonKind (a bat slot is 3 bats).
-// The Deep Maw: burrows (chase s), erupts under a hero after a ring (warn s), stays up (up s, the only time it can
-// be hit) and spits a shard spread, then dives in an arc and sends a shockwave ring along the floor (jump it).
+// The Deep Maw: burrows (chase s), erupts under a hero after a ring (warn s), stays up (up s) and spits a few slow
+// shards, then dives in an arc and sends a shockwave ring along the floor (jump it), and is stuck head-down in the
+// floor for `stuck` s. It can be hit while up and while stuck (about half of each cycle).
 export const BOSSES = {
   hollow_regent: { id: "hollow_regent", name: "The Hollow Regent", hp: 600, slam: { dmg: 20, radius: 3.5, cd: 4 }, sweep: { dmg: 15, range: 5, cd: 6 }, summonAt: 0.5, summon: 2, summonKind: "knight" },
-  deep_maw: { id: "deep_maw", name: "The Deep Maw", hp: 600, chase: 2.6, speed: 5, erupt: { dmg: 22, radius: 1.6, warn: 1.0 }, up: 2.4,
-    spit: { n: 5, spread: 40, dmg: 8, speed: 10 }, dive: { time: 1.3, height: 4, dmg: 18, ring: 6, speed: 7 }, summonAt: 0.5, summon: 2, summonKind: "bat" },
+  deep_maw: { id: "deep_maw", name: "The Deep Maw", hp: 450, chase: 2.2, speed: 5, erupt: { dmg: 22, radius: 1.6, warn: 1.2 }, up: 4,
+    spit: { n: 3, spread: 30, dmg: 7, speed: 6, tell: 0.8, min: 3 }, dive: { time: 1.3, height: 4, dmg: 18, ring: 6, speed: 7 }, stuck: 2.5, summonAt: 0.5, summon: 2, summonKind: "bat" },
 };
 export const BOSS = BOSSES.hollow_regent; // the keep's (older callers)
 export const isBoss = (kind) => kind in BOSSES;

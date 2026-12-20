@@ -309,7 +309,8 @@ function onHostMsg(id, m) {
     p.cam.yaw = Number(m.y) || 0;
     p.cam.firstPerson = !!m.fp;
     p.hero.target = m.tg == null ? null : enemies.list().find((e) => e.nid === m.tg && e.alive) ?? null;
-  } else if (m.t === "buy") run.buy(Math.trunc(Number(m.slot)) || 0, p);
+  } else if (m.t === "pick") run.pickReward(p, String(m.id)); // only one of the choices it was sent counts
+  else if (m.t === "buy") run.buy(Math.trunc(Number(m.slot)) || 0, p);
   else if (m.t === "reroll") run.reroll(p);
   else if (m.t === "pay") { if (!run.altarPay(p)) net.link.send(id, { t: "refused" }); }
 }
@@ -352,6 +353,8 @@ function onGuestMsg(m) {
   else if (m.t === "altar" && mirror && state === "run") ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (v === "pay") net?.link.send("host", { t: "pay" }); });
   else if (m.t === "refused") ui.toast("The altar refuses.");
   else if (m.t === "toast" && typeof m.text === "string") ui.toast(m.text.slice(0, 80));
+  else if (m.t === "reward" && mirror && Array.isArray(m.choices))
+    ui.showReward(m.choices.filter((id) => PERKS.some((q) => q.id === id))).then((id) => { if (id) net?.link.send("host", { t: "pick", id }); });
 }
 function guestStart(m) {
   if (state !== "hub") return;
@@ -713,9 +716,9 @@ function startRun(seed, boons = [], guests = []) {
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", (n) => { audio.play(n); queueEvent("host", "snd", n); });
   run.on("cache", (n) => queueEvent("host", "toast", `Mote cache +${n}`));
-  run.on("reward", ({ player, id }) => { // each player's own boss reward, on their own screen
-    const text = `Boss reward: ${PERKS.find((q) => q.id === id)?.name ?? id}`;
-    if (player === "host") ui.toast(text); else net?.link.send(player, { t: "toast", text });
+  run.on("reward", ({ player, choices }) => { // each player's own boss reward screen, at once
+    if (player !== "host") return void net?.link.send(player, { t: "reward", choices });
+    ui.showReward(choices).then((id) => { if (id && run === me) run.pickReward(run.player("host"), id); });
   });
   run.on("world", ({ def: d }) => enterWorld(d)); // across a rift
   run.on("altar", () => { for (const p of run.players) if (p.id !== "host") net?.link.send(p.id, { t: "altar" }); });

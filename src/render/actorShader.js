@@ -84,6 +84,7 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   if (act == 1) b.x = -0.4 * smoothstep(0.0, 1.0, t);
   else if (act == 2) b.x = mix(-0.4, 0.3, t);
   else if (act == 3) b.x = 0.1 * sin(t * 12.0);
+  else if (act == 5) b.x = -0.7 * smoothstep(0.0, 1.0, t) + 0.06 * sin(t * 50.0); // rears back, shaking, before it spits
   tilt = 0.2; sink = 0.8;
 #elif defined(ACTOR_REGENT)
   // 1, 2 legs; 3, 4 arms and 5 the greatsword, all three turning about the shoulder line.

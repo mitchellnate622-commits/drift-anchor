@@ -106,6 +106,15 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
       players.splice(i, 1);
     },
     reviveProgress: (p) => p.revT / REVIVE.time,
+    // A player takes one of their boss reward choices (once; anything else is refused).
+    pickReward(p, id) {
+      if (!p?.reward?.includes(id)) return false;
+      p.reward = null;
+      self.grant(id, 1, p);
+      if (id === "second_wind") p.hero.heal(20);
+      emit("sound", "pickup");
+      return true;
+    },
     // A player pays the Blood altar of the room the team is in: once each, and only with more than 20 health.
     altarPay(p) {
       if (cur.type !== "shrine" || p.altarUsed === cur.id || p.hero.dead || p.hero.hp <= ALTAR.hp) return false;
@@ -187,13 +196,13 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     for (const e of [...enemies.list()]) enemies.kill(e); // the boss's summons fall with it, underground or not
     self.bossKilled = true;
     self.bossesKilled++;
-    for (const p of players) { // the boss's reward: a free perk for everyone (never a second once-only one)
-      const id = rollOffers(p.shopRng, 1, [], p.perks)[0];
-      self.grant(id, 1, p);
-      if (id === "second_wind") p.hero.heal(20);
-      emit("reward", { player: p.id, id });
+    if (w === worlds.length - 1) return end(true); // the run is won: no reward screen over the victory
+    for (const p of players) { // the boss's reward: 3 different free perks to pick from (never a second once-only one)
+      const c = [];
+      for (let t = 0; c.length < 3 && t < 60; t++) { const id = rollOffers(p.shopRng, 1, [], p.perks)[0]; if (!c.includes(id)) c.push(id); }
+      p.reward = c;
+      emit("reward", { player: p.id, choices: c });
     }
-    if (w === worlds.length - 1) return end(true);
     riftOpen = true; riftArmed = false; // the room stays open: spend Motes before crossing
     self.state = "clear";
     room.group.add(rift);
@@ -207,6 +216,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     loadFloor();
     scaleHp();
     for (const p of players) {
+      if (p.reward) self.pickReward(p, p.reward[0]); // crossed without choosing: the first one
       if (p.hero.dead) p.hero.revive(p.hero.stats.maxHp);
       p.hero.hp = p.hero.stats.maxHp;
       p.motesEarned = 0;
