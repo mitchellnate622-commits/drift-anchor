@@ -46,6 +46,10 @@ export const BOSS = BOSSES.hollow_regent; // the keep's (older callers)
 export const isBoss = (kind) => kind in BOSSES;
 
 // ctx: the target's and the hero's health fractions, for Executioner and Last Stand (both in the damageMul bracket).
+// The blade's height band: a flier hovering more than 0.5 m above the hero's feet is over a ground swing (it comes
+// down when it swoops); an air slash reaches 1 m above the feet. Ground enemies are always in reach.
+export const reachY = (e, heroY, air) => !e.flying || e.y - heroY <= (air ? 1 : 0.5);
+
 export function hitDamage(base, stats, rng, ctx = {}) {
   const mul = stats.damageMul + (ctx.targetFrac < 0.3 ? stats.execMul ?? 0 : 0) + (ctx.heroFrac < 0.3 ? stats.lastStandMul ?? 0 : 0);
   const burn = rng.next() < stats.burnChance; // both rolls always consumed

@@ -106,3 +106,14 @@ test("hitDamage: Executioner below 30% target health, Last Stand below 30% own h
   // Without Keen Edge no third roll is consumed (seeded runs keep their sequence).
   let n = 0; hitDamage(10, computeStats({}), { next: () => (n++, 0.5) }); assert.equal(n, 2);
 });
+
+test("the blade reaches a flier only when it's low, or from a jump", async () => {
+  const { reachY } = await import("../src/core/combat.js");
+  const knight = { y: 0 }, hover = { flying: true, y: 0.9 }, swoop = { flying: true, y: 0.15 }, bat = { flying: true, y: 1.35 };
+  assert.ok(reachY(knight, 0, false) && reachY(knight, 1.2, true), "ground enemies, as before");
+  assert.ok(!reachY(hover, 0, false) && !reachY(bat, 0, false), "a hovering gargoyle or bat is above a ground slash");
+  assert.ok(reachY(swoop, 0, false), "a swooping flier comes down to the blade");
+  assert.ok(reachY(hover, 0.5, true) && reachY(bat, 0.8, true), "an air slash reaches up to 1 m above the feet");
+  assert.ok(!reachY(bat, 0.2, true), "a jump just off the floor is still too low for a bat");
+  assert.ok(reachY(hover, 1.0, false), "standing on a 1 m block, a hovering gargoyle is at blade height");
+});

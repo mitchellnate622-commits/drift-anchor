@@ -320,6 +320,17 @@ const scenarios = {
     await page.waitForTimeout(200);
     assert((await me()).hp === o0 - 10, `Overcharge costs 10 health (${o0} -> ${(await me()).hp})`);
 
+    // Fliers: a hovering gargoyle is above a ground slash; a jump's air slash reaches it.
+    await fresh({});
+    await g(() => window.__game.spawnAt("gargoyle", 0, 1.3));
+    await swing();
+    assert((await hpOf())[0] === 25, `a ground slash passes under a hovering gargoyle (${await hpOf()})`);
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero().y > 0.7, null, { timeout: 5000 });
+    await swing();
+    assert((await hpOf())[0] < 25, `an air slash hits it (${await hpOf()})`);
+    await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+
     // Rift Wings: no wings on the first jump; they unfold on the mid-air jump and are gone after landing.
     await fresh({ jumps: 2 });
     await page.keyboard.press("Space");

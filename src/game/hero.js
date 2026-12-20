@@ -1,6 +1,6 @@
 import { makeHero, applyHeroPose, poseWings } from "../world/models.js";
 import { createPose, heroPose, copyPose, crossfade, strideStep } from "../core/heroPose.js";
-import { HERO, RIFT_BLADE, JUMP, hitDamage, takeDamage, inSwing } from "../core/combat.js";
+import { HERO, RIFT_BLADE, JUMP, hitDamage, takeDamage, inSwing, reachY } from "../core/combat.js";
 import { pickTarget } from "../core/aim.js";
 import { collide, moveCollide, groundAt } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
@@ -216,7 +216,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
           killed = false;
           for (let j = list.length - 1; j >= 0; j--) {
             const e = list[j];
-            if (e.alive && inSwing(self, e, reach + e.radius, arc)) landed = Math.max(landed, strike(e, base, enemies, fx));
+            if (e.alive && reachY(e, self.y, airSwing) && inSwing(self, e, reach + e.radius, arc)) landed = Math.max(landed, strike(e, base, enemies, fx));
           }
           if (landed) self.onHitLanded?.(landed, false, killed);
         }
@@ -250,7 +250,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
           fx.slash(self.x, self.z, self.facing, K.radius, 360, bladeColor(), 0.35);
           for (let j = list.length - 1; j >= 0; j--) {
             const e = list[j];
-            if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) landed = Math.max(landed, strike(e, K.dmg, enemies, fx));
+            if (e.alive && reachY(e, self.y, false) && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) landed = Math.max(landed, strike(e, K.dmg, enemies, fx));
           }
         }
         if (landed) self.onHitLanded?.(landed, true, killed);
