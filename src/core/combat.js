@@ -2,14 +2,26 @@ export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 2 };
 // Jump: up at v m/s under gravity g (about 1.6 m high, 0.75 s in the air: clears the 1.1 m blocks with room). Attack in the air: one air slash per
 // jump, a flat sweep that lunges forward (lunge m/s for lungeT s) and lifts the hero (vy at least lift); it hits
 // fliers too (hits are judged flat).
-// How high the feet must be to jump over an attack (m): the boss's ground slam, a gargoyle's low swoop, the boss's
-// sweep, a knight's blade and an arrow (flying at 1.2 m). A single jump peaks at 1.6 m, above all of them.
-export const DODGE = { slam: 0.4, swoop: 0.6, sweep: 0.9, blade: 1.1, arrow: 1.2 };
+// How high the feet must be to jump over a melee or ground attack (m): the boss's ground slam, its sweep and a
+// knight's blade. A single jump peaks at 1.6 m, above all of them. Shots and swoops aim at the hero, mid-air too.
+export const DODGE = { slam: 0.4, sweep: 0.9, blade: 1.1 };
+export const HERO_H = 1.8, SHOT_Y = 1.2; // the hero's body height; the height enemies loose shots from
+// A shot at height y meets the target's body (feet to head).
+export const inBody = (target, y) => y >= (target.y ?? 0) && y <= (target.y ?? 0) + HERO_H;
 export const clears = (target, h) => (target.y ?? 0) > h;
 // Ground attacks (slam, eruption, shockwave) travel along whatever the target stands on: height above floorY (the
 // ground under its feet, kept by the hero), so standing on a boulder is no escape; a jump still is.
 export const clearsGround = (target, h) => (target.y ?? 0) - (target.floorY ?? 0) > h;
 export const JUMP = { v: 8.8, g: 24, air: { dmg: 20, range: 2.6, arc: 160, swing: 0.42, lunge: 6, lungeT: 0.22, lift: 3 } };
+// The rise per metre that carries a shot from fromY to the target's chest dist metres away. With the shot's speed it
+// leads a target in the air: where its feet will be on arrival (rising or falling, under JUMP gravity), never below
+// the ground under it.
+export function aimSlope(fromY, target, dist, speed = 0) {
+  if (dist <= 0.01) return 0;
+  const t = speed > 0 ? dist / speed : 0, y0 = target.y ?? 0, vy = target.vy ?? 0;
+  const feet = vy || y0 > (target.floorY ?? 0) ? Math.max(target.floorY ?? 0, y0 + vy * t - 0.5 * JUMP.g * t * t) : y0;
+  return (feet + 1.0 - fromY) / dist;
+}
 export const RIFT_BLADE = { combo: [10, 10, 18], swing: 0.45, comboWindow: 0.65, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
 export const ENEMIES = {
   knight: { hp: 40, dmg: 12, speed: 2.6, range: 1.6, windup: 0.5 },

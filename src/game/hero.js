@@ -75,6 +75,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       obj.rotation.y = facing;
     },
     get airborne() { return !onGround; }, // standing on a block is not airborne
+    get vy() { return vy; }, // vertical speed: archers lead a jump
     // A fresh hero for a new run: full hp and dash charges, no swing, cooldowns or i-frames.
     reset({ x = 0, z = 0, facing = Math.PI } = {}) {
       self.hp = self.stats.maxHp;

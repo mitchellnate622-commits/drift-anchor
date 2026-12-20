@@ -579,7 +579,7 @@ function openMenu() {
     capture: (action, done) => input.captureKey((code) => { setSetting("keys", rebind(save.settings.keys, action, code)); done(); }),
     reset: () => setSetting("keys", { ...DEFAULT_KEYS }),
   } : null;
-  ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting, keys }).then((v) => {
+  ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting, keys, fullscreen: { on: fsOn, toggle: toggleFullscreen } }).then((v) => {
     input.cancelCapture();
     paused = shopOpen; // a shop opened under the menu (hidden tab) stays paused
     if (v === "abandon" && state === "run") { if (mirror) guestQuit(); else run.abandon(); } // ends the run as a loss
@@ -642,6 +642,18 @@ function openGuestShop() {
     if (!ui.menuOpen()) paused = false;
     input.setPointerLock(hero.shiftLock && state === "run" && !ui.menuOpen());
   });
+}
+// Fullscreen where the browser allows it (PC, Android, iPad). iPhone Safari has none for pages: there a home-screen
+// app (manifest + apple tags in index.html) opens without browser bars, so the button explains how.
+const fsOn = () => !!(document.fullscreenElement || document.webkitFullscreenElement) || matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches || navigator.standalone === true;
+const fsCan = () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+function toggleFullscreen() {
+  if (!fsCan()) return void ui.toast("On iPhone: tap Share, then Add to Home Screen, and play from there for fullscreen.");
+  const el = document.documentElement;
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen ?? document.webkitExitFullscreen).call(document)?.catch?.(() => {});
+    else (el.requestFullscreen ?? el.webkitRequestFullscreen).call(el)?.catch?.(() => {});
+  } catch { /* refused: the page stays as it is */ }
 }
 const pause = () => { if (state === "run") openMenu(); };
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ui.menuOpen()) pause(); }); // PC: Esc opens the menu
@@ -851,7 +863,7 @@ r.three.setAnimationLoop((t) => {
     if (skipToRun) document.getElementById("overlay").hidden = true;
     else ui.showTitle().then(() => {
       audio.unlock();
-      try { document.documentElement.requestFullscreen?.()?.catch(() => {}); } catch (e) { /* iPhone Safari has none */ }
+      if (fsCan() && !fsOn()) toggleFullscreen(); // the first tap is a gesture the browser accepts
       goHub();
     });
     if (test) window.__game = testHooks();
@@ -959,6 +971,7 @@ function testHooks() {
     },
     decoys: () => decoys.list().map((d) => [d.x, d.z, d.t]),
     wake() { for (const e of enemies.list()) e.idle = false; },
+    prime(kind) { for (const e of enemies.list()) if (e.kind === kind) e.cd = 0; }, // its next attack now
     enemyBurning: (kind) => enemies.list().some((q) => q.kind === kind && q.burnT > 0),
     enemyProgress: (kind) => enemies.list().find((q) => q.kind === kind)?.actP ?? 0,
     // Live enemies with AI at the room's spawn points.

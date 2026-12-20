@@ -40,12 +40,12 @@ test("inSwing", () => {
 
 test("jumping clears an attack once the feet are above its height", async () => {
   const { clears, DODGE } = await import("../src/core/combat.js");
-  assert.deepEqual(Object.keys(DODGE).sort(), ["arrow", "blade", "slam", "sweep", "swoop"]);
+  assert.deepEqual(Object.keys(DODGE).sort(), ["blade", "slam", "sweep"]);
   for (const h of Object.values(DODGE)) assert.ok(h > 0 && h < 1.6, "a single jump (1.6 m) clears every attack at its peak");
-  assert.equal(clears({ y: 0 }, DODGE.arrow), false);
-  assert.equal(clears({ y: DODGE.arrow + 0.01 }, DODGE.arrow), true);
+  assert.equal(clears({ y: 0 }, DODGE.blade), false);
+  assert.equal(clears({ y: DODGE.blade + 0.01 }, DODGE.blade), true);
   assert.equal(clears({}, DODGE.slam), false, "a target with no height (an Echo ghost) is on the floor");
-  assert.ok(DODGE.slam < DODGE.swoop && DODGE.swoop < DODGE.sweep && DODGE.sweep < DODGE.arrow, "low attacks are easier to hop");
+  assert.ok(DODGE.slam < DODGE.sweep && DODGE.sweep < DODGE.blade, "low attacks are easier to hop");
 });
 
 test("ground attacks (slams, eruptions, shockwaves) measure height above the ground under the feet, not the floor", async () => {
@@ -54,4 +54,25 @@ test("ground attacks (slams, eruptions, shockwaves) measure height above the gro
   assert.equal(clearsGround({ y: 1.5, floorY: 1 }, DODGE.slam), true, "jumping off it clears");
   assert.equal(clearsGround({ y: 0.6 }, DODGE.slam), true, "no floorY: the room floor");
   assert.equal(clearsGround({}, DODGE.slam), false, "an Echo ghost is on the floor");
+});
+
+test("shots aim at the hero's chest, wherever it is, and hit where they meet the body", async () => {
+  const { aimSlope, inBody, HERO_H, SHOT_Y, DODGE } = await import("../src/core/combat.js");
+  assert.equal(SHOT_Y, 1.2);
+  assert.ok(Math.abs(aimSlope(SHOT_Y, { y: 0 }, 4) - (1.0 - 1.2) / 4) < 1e-9, "a grounded hero: a slight downward line");
+  assert.ok(aimSlope(SHOT_Y, { y: 1.5 }, 3) > 0, "a hero in the air: aimed up");
+  assert.equal(aimSlope(SHOT_Y, { y: 0 }, 0), 0, "point blank: level");
+  assert.equal(inBody({ y: 1.5 }, 1.2), false, "an arrow below a jumping hero's feet passes under");
+  assert.equal(inBody({ y: 1.5 }, 2.4), true, "one at its chest hits");
+  assert.equal(inBody({ y: 0 }, HERO_H + 0.1), false, "over its head");
+  assert.deepEqual(Object.keys(DODGE).sort(), ["blade", "slam", "sweep"], "only melee and ground attacks are jumped now");
+});
+
+test("a shot leads a hero in the air: it aims where the hero will be when it arrives", async () => {
+  const { aimSlope, JUMP } = await import("../src/core/combat.js");
+  const d = 3, speed = 12, t = d / speed;
+  const rising = { y: 1.6, vy: 8.8 }, want = 1.6 + 8.8 * t - 0.5 * JUMP.g * t * t + 1.0;
+  assert.ok(Math.abs(aimSlope(1.2, rising, d, speed) - (want - 1.2) / d) < 1e-9, "aims at the predicted chest");
+  assert.ok(Math.abs(aimSlope(1.2, { y: 0, vy: 0 }, d, speed) - (1.0 - 1.2) / d) < 1e-9, "a standing hero: no lead");
+  assert.ok(Math.abs(aimSlope(1.2, { y: 0.2, vy: -9, floorY: 0 }, d, speed) - (1.0 - 1.2) / d) < 1e-9, "never below the ground under it");
 });
