@@ -24,6 +24,7 @@ The player picked the Caves boss: a **giant burrowing worm**. Earlier they asked
   - If it's not the last world: the boss room shows a rift. Walking into it (any hero in co-op) moves the team to the next world, which starts with that world's intro lines.
   - If it's the last world: the run is won, as today.
 - **Rift Tokens:** rooms cleared across all worlds, **+5 per boss**, **+3 for a win** (today's rates, counted over the run).
+- **Later worlds are harder (the player's answer):** for each world after the first, every fight room gets **+1 enemy** and enemy and boss health rises **+25%**. So the 2nd world has +1 enemy and 1.25× health, the 3rd +2 and 1.5×. This stacks with co-op scaling.
 - The minimap shows the current world's floor.
 - **Co-op:** the host decides when the team crosses. Guests switch world from the snapshot (world index + room), rebuild rooms from the per-world seed, and see the intro.
 
