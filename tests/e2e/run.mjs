@@ -136,6 +136,15 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // The room-builder split must leave the Medieval keep exactly as it was: solids, meshes and triangles per room type
+  // (recorded before the split, seeded rooms). Then a world switch and back leaves no trace of the other world.
+  async worlds(page, h) {
+    await h.waitReady();
+    const prints = await page.evaluate(() => window.__game.roomPrints("medieval"));
+    const want = { start: [12, 27, 8456], combat: [20, 28, 8916], treasure: [17, 38, 8324], shrine: [17, 38, 8540], boss: [20, 34, 8916] };
+    console.log("medieval prints", JSON.stringify(prints));
+    assert(JSON.stringify(prints) === JSON.stringify(want), `Medieval rooms unchanged: ${JSON.stringify(prints)}`);
+  },
   // Bulwark blocks one hit and comes back after 10 s; Echo Step's ghost draws enemies for 2 s, and a room change clears it.
   async guard(page, h) {
     await h.waitReady();

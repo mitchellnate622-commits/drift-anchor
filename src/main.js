@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { createRenderer } from "./render/renderer.js";
 import { createLightRig } from "./render/lights.js";
 import { STYLES } from "./render/styles.js";
-import { MEDIEVAL } from "./world/medieval.js";
+import { WORLDS } from "./world/worlds.js";
 import { buildRoom, CEILING_Y } from "./world/room.js";
 import { enemyTemplate, poseHero, heroShadowProxy, makeRemoteHero } from "./world/models.js";
 import { createCamera } from "./camera.js";
@@ -71,14 +71,21 @@ const audio = createAudio();
 for (const ev of ["touchend", "click"]) window.addEventListener(ev, audio.unlock, true); // resume after iOS interruptions
 
 const r = createRenderer(canvas, quality);
-const def = MEDIEVAL;
-const style = STYLES[def.style];
+let def = WORLDS.medieval; // the world the run is in (applyWorld switches it)
 
 const world = new THREE.Scene();
 world.background = new THREE.Color(def.palette.sky);
-world.fog = new THREE.Fog(style.fog, 24, 60);
+world.fog = new THREE.Fog(STYLES[def.style].fog, ...def.fog);
 const heroScene = new THREE.Scene();
 const rig = createLightRig(def, r.shadowSize);
+// Puts the scene in a world: its sky, fog, light and (through def.style at render) its screen style.
+function applyWorld(d) {
+  def = d;
+  world.background.set(d.palette.sky);
+  world.fog.color.set(STYLES[d.style].fog);
+  [world.fog.near, world.fog.far] = d.fog;
+  rig.apply(d);
+}
 world.add(...rig.world);
 // Lock-on marker: a red ring under the locked target.
 const marker = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.8, 32).rotateX(-Math.PI / 2),
@@ -852,6 +859,19 @@ function testHooks() {
     fadedWalls: () => cam.faded.size,
     camPos: () => camera.position.toArray(),
     placeHero(x, z, facing) { hero.place(x, z, facing); },
+    // Room fingerprints (solids, meshes, triangles) for each room type of a world: the room-builder regression guard.
+    world: () => def.id,
+    roomPrints(worldId) {
+      const types = ["start", "combat", "treasure", "shrine", "boss"], out = {};
+      types.forEach((type, i) => {
+        const rm = buildRoom({ id: 200 + i, gx: 0, gy: 0, type, doors: { n: 0, e: 0 } }, worldId ? WORLDS[worldId] : def, createRng(31 + i));
+        let meshes = 0, tris = 0;
+        rm.group.traverse((m) => { if (m.isMesh) { meshes++; tris += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3; } });
+        out[type] = [rm.solids.length, meshes, Math.round(tris)];
+        rm.dispose();
+      });
+      return out;
+    },
     // Builds, draws once and disposes n rooms; returns GPU geometry counts after the first and the last.
     cycleRooms(n) {
       const types = ["start", "combat", "treasure", "shrine", "boss"];
