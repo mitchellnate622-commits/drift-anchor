@@ -21,3 +21,9 @@ export function twoBone(s, t, l1, l2, pole, out) {
   out[3] = s[0] + dx * r; out[4] = s[1] + dy * r; out[5] = s[2] + dz * r;
   return out;
 }
+
+// How firmly the second hand holds the grip at distance d from its shoulder: 1 within reach, easing to 0 over
+// 30 cm past full stretch (the pose's own arm takes over, e.g. the Spin slash's spread arms) and below 25 cm, where
+// a folded arm would flip its elbow from frame to frame.
+const ease = (k) => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
+export const gripWeight = (d, l1, l2) => ease((d - 0.15) / 0.1) * ease((l1 + l2 + 0.3 - d) / 0.3);

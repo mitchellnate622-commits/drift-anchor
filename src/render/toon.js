@@ -71,9 +71,9 @@ export function withHeroDepth(m, key, patch = (f) => f) {
   return m;
 }
 
-// The Wanderer's look: the mobs' toon bands, faceted, with a faint cyan rim so he still reads in a crowd.
+// The Wanderer's look: the mobs' toon bands (his facets come from low-sided shapes), with a faint cyan rim so he still reads in a crowd.
 export function heroMaterial(color) {
-  return withHeroDepth(new THREE.MeshToonMaterial({ color, gradientMap: gradientRamp(), flatShading: true }), "hero-toon-v1", (f) => f
+  return withHeroDepth(new THREE.MeshToonMaterial({ color, gradientMap: gradientRamp() }), "hero-toon-v1", (f) => f
     .replace("#include <opaque_fragment>", `
         outgoingLight += vec3(0.35, 0.85, 1.0) * 0.4 * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
         #include <opaque_fragment>`));

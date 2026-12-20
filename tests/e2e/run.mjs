@@ -1153,6 +1153,13 @@ const scenarios = {
 
     const calls = (await h.info()).calls, tris = await page.evaluate(() => window.__game.heroTris());
     const ghost = await page.evaluate(async () => (await import("/src/world/models.js")).makeHero().userData.ghost.index.count / 3);
+    // Building him logs nothing (three warns, not errors, about material options it ignores).
+    const warns = await page.evaluate(async () => {
+      const w = [], warn = console.warn; console.warn = (...a) => w.push(a.join(" "));
+      try { (await import("/src/world/models.js")).makeHero(); } finally { console.warn = warn; }
+      return w;
+    });
+    assert(warns.length === 0, `makeHero warns: ${warns[0]}`);
     console.log("hero", JSON.stringify({ calls, tris, ghost }));
     assert(calls <= 150, `calls ${calls} <= 150`);
     assert(tris > 0 && tris <= 2000, `hero triangles ${tris} <= 2000`);

@@ -3,7 +3,7 @@ import { fpHand, FP_REST } from "../core/fpHand.js";
 import { heroMaterial, heroOutline, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
 import { JOINTS, createPose, heroPose } from "../core/heroPose.js";
-import { twoBone } from "../core/reach.js";
+import { gripWeight, twoBone } from "../core/reach.js";
 
 // Every model faces +z (Object3D.lookAt points +z at the target) and stands on y = 0.
 const { Box, Cyl, Cone, Ico, Sphere, Torus } = {
@@ -209,13 +209,13 @@ export function makeHero() {
   const fpCoat = heroMaterial(COAT), fpDark = heroMaterial(DARK), fpMetal = heroMaterial(METAL), fpLeather = heroMaterial(LEATHER);
   const AX = new THREE.Vector3(0, Math.cos(0.8), -Math.sin(0.8)); // the blade's axis, tilted forward away from the eye
   const left = new THREE.Vector3(0, -0.08, -0.08).addScaledVector(AX, -0.16); // the left fist, down the grip
-  const sleeve = new THREE.Vector3(-0.3, -0.22, 0.25).normalize();
+  const sleeve = new THREE.Vector3(-0.5, -0.5, 0).normalize(); // down and out to the left (the slam's wind-up still sweeps it past the centre)
   for (const [m, g] of [
     [fpCoat, place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, Math.PI / 2)],
     [fpDark, place(Box(0.09, 0.1, 0.11), 0, 0, -0.08)],
     [fpLeather, place(Cyl(0.022, 0.022, 0.24, 6), 0, -0.08, -0.08, -0.8).translate(...AX.clone().multiplyScalar(-0.1).toArray())],
     [fpDark, place(Ico(0.055), left.x, left.y, left.z, 0, 0, 0, 1, 1.2, 1.1)],
-    [fpCoat, Cyl(0.05, 0.06, 0.34, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sleeve)).translate(...left.clone().addScaledVector(sleeve, 0.2).toArray())],
+    [fpCoat, Cyl(0.05, 0.06, 0.28, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sleeve)).translate(...left.clone().addScaledVector(sleeve, 0.17).toArray())],
     [fpMetal, place(Box(0.2, 0.03, 0.05), 0, 0.06, -0.09, -0.8)],
     [blade, place(Box(0.035, 0.7, 0.012), 0, 0.3, -0.34, -0.8)],
   ]) hand.add(new THREE.Mesh(g, m));
@@ -324,17 +324,23 @@ export function applyHeroPose(hero, pose) {
 }
 
 // Both hands on the sword: the left arm reaches (core/reach twoBone, in the spine's frame) so its fist lands on the
-// grip, whatever the pose did with it. The elbow bends out, down and back.
+// grip. Out of reach (the Spin slash's spread arms) or folded against the shoulder it eases back to the pose's own
+// arm (gripWeight). The elbow bends POLE-ward.
 const SHOULDER = [ARM_X, ARM_Y, 0], POLE = [0.6, -0.6, -0.5], DOWN = new THREE.Vector3(0, -1, 0);
-const target = [0, 0, 0], reach = [0, 0, 0, 0, 0, 0], gv = new THREE.Vector3(), dv = new THREE.Vector3(), iq = new THREE.Quaternion();
+const target = [0, 0, 0], reach = [0, 0, 0, 0, 0, 0], gv = new THREE.Vector3(), dv = new THREE.Vector3();
+const iq = new THREE.Quaternion(), armQ = new THREE.Quaternion(), foreQ = new THREE.Quaternion();
 function gripLeft(hero) {
   const { joints: j, grip } = hero.userData;
   j.spine.updateMatrixWorld(true);
   j.spine.worldToLocal(grip.getWorldPosition(gv)).toArray(target);
+  const w = gripWeight(gv.distanceTo(j.lArm.position), UPPER, FORE);
+  if (w === 0) return; // the pose's own arm
   twoBone(SHOULDER, target, UPPER, FORE, POLE, reach);
-  j.lArm.quaternion.setFromUnitVectors(DOWN, dv.set(reach[0] - ARM_X, reach[1] - ARM_Y, reach[2]).normalize());
-  dv.set(reach[3] - reach[0], reach[4] - reach[1], reach[5] - reach[2]).normalize().applyQuaternion(iq.copy(j.lArm.quaternion).invert());
-  j.lFore.quaternion.setFromUnitVectors(DOWN, dv);
+  armQ.setFromUnitVectors(DOWN, dv.set(reach[0] - ARM_X, reach[1] - ARM_Y, reach[2]).normalize());
+  dv.set(reach[3] - reach[0], reach[4] - reach[1], reach[5] - reach[2]).normalize().applyQuaternion(iq.copy(armQ).invert());
+  foreQ.setFromUnitVectors(DOWN, dv);
+  j.lArm.quaternion.slerp(armQ, w);
+  j.lFore.quaternion.slerp(foreQ, w);
   j.lArm.updateMatrixWorld(true);
 }
 

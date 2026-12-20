@@ -38,3 +38,15 @@ test("a pole along the arm still bends the elbow somewhere sensible", () => {
   const T = [S[0] + 0.3, S[1] - 0.3, S[2] - 0.25], o = twoBone(S, T, L1, L2, POLE, new Array(6));
   assert.ok(o.every(Number.isFinite) && dist(hand(o), T) < 1e-6);
 });
+
+test("the left hand lets go where the grip is out of reach or against the shoulder", async () => {
+  const { gripWeight } = await import("../src/core/reach.js");
+  const full = L1 + L2;
+  assert.equal(gripWeight(0.4, L1, L2), 1, "a comfortable reach holds on");
+  assert.equal(gripWeight(full - 0.01, L1, L2), 1, "nearly straight still holds on");
+  assert.equal(gripWeight(full + 0.35, L1, L2), 0, "well out of reach: let go");
+  assert.equal(gripWeight(0.1, L1, L2), 0, "folded against the shoulder: let go (the elbow would flip)");
+  const mid = gripWeight(full + 0.15, L1, L2);
+  assert.ok(mid > 0 && mid < 1, `a smooth hand-off in between (${mid})`);
+  for (let d = 0; d < 1; d += 0.01) assert.ok(Math.abs(gripWeight(d + 0.01, L1, L2) - gripWeight(d, L1, L2)) < 0.2, `no jump at ${d}`);
+});
