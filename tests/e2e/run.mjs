@@ -350,7 +350,20 @@ const scenarios = {
     await g.waitForFunction((d) => { const q = window.__game, e = q.enemies()[0], me = q.hero(); return e && Math.abs(Math.hypot(e.x - me.x, e.z - me.z) - d) < 0.15; }, 1.3, { timeout: 5000 });
     await g.mouse.move(448, 120); await g.mouse.down(); await g.waitForTimeout(120); await g.mouse.up();
     await g.waitForFunction(() => window.__game.fxActive().numbers > 0, null, { timeout: 1500 });
+    // Only the guest's own hits draw local feedback: a hit with no hero behind it (a fire strip, a burn) is the host's to show.
+    const local = await g.evaluate(() => window.__game.puppetHits());
+    assert(local.own > 0 && local.other === 0, `local feedback only for the guest's own hits: ${JSON.stringify(local)}`);
     await page.evaluate(() => window.__game.killAll());
+
+    // Bulwark on a guest: the host absorbs the hit, and the guest's own shimmer breaks too.
+    await page.evaluate((id) => window.__game.coop.setStat(id, "bulwark", true), gid);
+    await g.evaluate(() => window.__game.setStat("bulwark", true));
+    await g.waitForTimeout(300);
+    assert(await g.evaluate(() => window.__game.shield()), "the guest's shimmer is up");
+    const hpB = await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id).hp, gid);
+    await page.evaluate((id) => window.__game.coop.hurt(id, 30), gid);
+    assert((await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id).hp, gid)) === hpB, "the host's Bulwark absorbed it");
+    await g.waitForFunction(() => !window.__game.shield(), null, { timeout: 3000 });
 
     // The team walks to the shrine: each player gets their own altar, the world doesn't pause, a guest pays once.
     const rooms = await page.evaluate(() => window.__game.run.rooms()), bossId = rooms.find((r) => r.type === "boss").id;

@@ -311,7 +311,7 @@ function sendSnapshots(dt) {
   snapT = 1 / 30;
   const shared = {
     t: "s", r: run.roomId, cl: run.roomsCleared, dr: run.room().doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
-    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y)]),
+    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0]),
     e: enemies.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp))]),
     pr: projectiles.pack([]), ev: events.splice(0), dc: decoys.list().map((d) => [r2(d.x), r2(d.z), r2(d.f), r2(d.t)]),
   };
@@ -389,12 +389,13 @@ function applySnapshot(s) {
   if (!M || state !== "run") return;
   if (s.r !== M.roomId) mirrorEnter(s.r, s);
   for (const d of M.room.doors) { const open = s.dr.includes(d.dir); if (open !== d.isOpen) (open ? d.open() : d.close()); }
-  for (const [id, x, z, f, hp, dead, revP, y] of s.h) {
+  for (const [id, x, z, f, hp, dead, revP, y, shield] of s.h) {
     if (id !== net.you) { const m = remotes.get(id); if (m) Object.assign(m, { tx: x, tz: z, tf: f, ty: y, dead: !!dead, revP }); continue; }
     if (hp < hero.hp && !hero.dead) { audio.play("hurt"); if (hero.hp - hp >= 15) feel.shake(1); }
     if (dead && !hero.dead) { hero.dead = true; hero.anim.deathP = 0; }
     else if (!dead && hero.dead) hero.revive(hp);
     hero.hp = hp;
+    hero.syncShield(!!shield);
     M.myRev = revP;
     const err = Math.hypot(x - hero.x, z - hero.z); // the host's word wins; small drift eases back
     if (err > 1.5) hero.place(x, z, hero.facing);
@@ -433,7 +434,9 @@ function guestFrame(s, dt) {
   lockCamera(dt);
   const f = feel.update(dt);
   enemies.showBars = hero.stats.healthBars;
+  enemies.by = hero; // the guest's own hits draw their feedback at once
   hero.update(dt * f.simScale, inp, cam, M.room, enemies, fx);
+  enemies.by = null;
   const k = 1 - Math.exp(-25 * dt); // eased toward the host's 30 Hz snapshots
   for (const e of enemies.list()) {
     e.x += (e.tx - e.x) * k; e.y += (e.ty - e.y) * k; e.z += (e.tz - e.z) * k;
@@ -881,6 +884,15 @@ function testHooks() {
     },
     setEnemyHp(kind, hp) { const e = enemies.list().find((q) => q.kind === kind && q.alive); if (e) e.hp = hp; },
     shield: () => hero.bulwarkReady,
+    setStat(k, v) { hero.stats = { ...hero.stats, [k]: v }; },
+    // Guest: damage numbers drawn by a puppet hit with no hero behind it (other) and with this hero's (own).
+    puppetHits() {
+      const e = enemies.list().find((q) => q.alive), n = () => fx.numbersActive;
+      if (!e) return null;
+      let a = n(); enemies.damage(e, 1); const other = n() - a;
+      enemies.by = hero; a = n(); enemies.damage(e, 1); const own = n() - a; enemies.by = null;
+      return { other, own };
+    },
     decoys: () => decoys.list().map((d) => [d.x, d.z, d.t]),
     wake() { for (const e of enemies.list()) e.idle = false; },
     enemyBurning: (kind) => enemies.list().some((q) => q.kind === kind && q.burnT > 0),
@@ -981,6 +993,7 @@ function testHooks() {
       mirror: () => mirror && { room: mirror.roomId, motes: mirror.econ.m, remotes: remotes.size, hp: hero.hp, dead: hero.dead },
       hurt: (id, n) => run.player(id)?.hero.hit(n),
       pay: () => net?.link.send("host", { t: "pay" }), // a guest's altar payment, sent again by hand
+      setStat: (id, k, v) => { const h = run.player(id)?.hero; if (h) h.stats = { ...h.stats, [k]: v }; },
     },
   };
 }

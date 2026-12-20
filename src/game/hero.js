@@ -95,6 +95,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     onKill() { self.heal(self.stats.healOnKill); },
     // Enemies call this. I-frames (dash) and god mode ignore it.
     get bulwarkReady() { return self.stats.bulwark && shieldCd <= 0; },
+    // Co-op guest: the host decides the shield; a break shows here (spark, sound) when the host says it's down.
+    syncShield(ready) {
+      if (!self.stats.bulwark) return;
+      if (ready) shieldCd = 0;
+      else if (shieldCd <= 0) { shieldCd = 10; self.onBulwark?.(); }
+    },
     hit(dmg) {
       if (self.dead) return;
       if (self.bulwarkReady && !(iT > 0 || self.god)) { // Bulwark takes any one hit, before Second Anchor
