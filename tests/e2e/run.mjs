@@ -259,6 +259,22 @@ const scenarios = {
     console.log("air slash", JSON.stringify({ hp0, hp1 }));
     assert(hp0 - hp1 >= 20, `the air slash hits (${hp0} -> ${hp1})`);
 
+    // An arrow hits a hero on the floor, and flies under one whose feet are above it mid-jump (fired from +z: the block is at -z).
+    await g(() => { const G = window.__game; G.killAll(); G.godMode(false); G.placeHero(0, 0, 0); });
+    await page.waitForTimeout(800);
+    const hpA = (await hero()).hp;
+    await g(() => window.__game.fireArrow(0, 3, 0, -1));
+    await page.waitForFunction(() => window.__game.projectilesActive() === 0, null, { timeout: 5000 });
+    const hpB = (await hero()).hp;
+    assert(hpB < hpA, `a grounded hero is hit (${hpA} -> ${hpB})`);
+    await page.waitForTimeout(1200); // past the hurt i-frames
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero().y > 1.3, null, { timeout: 5000 });
+    await g(() => window.__game.fireArrow(0, 1.8, 0, -1));
+    await page.waitForFunction(() => window.__game.projectilesActive() === 0, null, { timeout: 5000 });
+    assert((await hero()).hp === hpB, "the arrow flew under the jump");
+    await g(() => window.__game.godMode(true));
+
     await g(async () => { const { DEFAULT_KEYS } = await import("/src/core/keys.js"); window.__game.setSetting("keys", { ...DEFAULT_KEYS, jump: "e", shop: " " }); });
     await reset();
     await page.waitForTimeout(100);
