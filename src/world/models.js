@@ -193,6 +193,16 @@ export function makeHero() {
   return hero;
 }
 
+// A rift to the next world: a glowing ring on the floor with a halo (the run and co-op guests both show one).
+export function makeRift() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.12, 8, 32).rotateX(Math.PI / 2).translate(0, 0.08, 0), new THREE.MeshBasicMaterial({ color: "#7ff4ff" })));
+  const glow = glowSprite("#7ff4ff", 3.2);
+  glow.position.y = 1.2;
+  g.add(glow);
+  return g;
+}
+
 // A co-op teammate: the Wanderer in its idle pose merged into one vertex-coloured mesh (one draw call, plus one in
 // the shadow pass), tinted per player. It turns and moves; its actions show through the relayed effects.
 export function makeRemoteHero(tint) {

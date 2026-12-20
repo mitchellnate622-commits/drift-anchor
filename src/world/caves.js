@@ -70,7 +70,8 @@ export const CAVES = {
   // Crystal veins in the walls (they fade with their wall).
   mounts({ P, rng, W, D, mount }) {
     for (let i = 0; i < 4; i++) {
-      const north = i < 2, x = (rng.next() * 2 - 1) * (W - 2), z = north ? -D - 0.05 : D + 0.05, y = 1 + rng.next() * 3;
+      // Clear of the doorway gap (|x| < 1.2 on a wall with a door has no wall to hold a vein).
+      const north = i < 2, x = (i % 2 ? 1 : -1) * (1.9 + rng.next() * (W - 3.9)), z = north ? -D - 0.05 : D + 0.05, y = 1 + rng.next() * 3;
       for (let k = 0; k < 3; k++) mount(x, z, k === 1 ? P.crystalDeep : P.crystal, place(cone(0.12 + k * 0.03, 0.7 + k * 0.25, 5), x + (k - 1) * 0.25, y + k * 0.1, z, north ? 1.3 : -1.3, 0, (k - 1) * 0.5));
     }
   },

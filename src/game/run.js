@@ -1,11 +1,13 @@
 import { generateFloor } from "../core/floorgen.js";
 import { createRng } from "../core/rng.js";
 import { computeStats } from "../core/loot.js";
-import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, OFFERS, cacheMotes, perkPrice, copiesOf, rerollCost, rollOffers, runTokens } from "../core/meta.js";
+import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, OFFERS, cacheMotes, perkPrice, copiesOf, rerollCost, rollOffers } from "../core/meta.js";
 import { PERKS } from "../core/loot.js";
 import { BOSS } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
 import { coopScale, reviveStep, REVIVE } from "../core/coop.js";
+import { worldScale, runTokensChain } from "../core/chain.js";
+import { makeRift } from "../world/models.js";
 import * as ui from "../ui.js";
 
 const OUT = { n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
@@ -20,9 +22,23 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // boons (run.players; the run's own motesEarned, perks, offers... are the host's). setInput(id, input, cam) feeds a
 // guest's hero; fxFor(id) gives the effects system that player's hero draws into. A downed hero is revived by a
 // teammate standing close; the run is lost when all are down.
-export function createRun({ seed, def, scene, renderer, hero, enemies, projectiles, fx, quality, boons = [], guests = [], fxFor = () => fx, decoys = null }) {
+// Chained worlds: worlds (definitions, in the run's order) are visited one floor each. A non-final boss opens a rift
+// at the room's centre; walking into it (after first stepping clear of it) crosses: everyone healed and back up,
+// perks and the price climb kept, wallets emptied, fresh offers; each later world is harder (core/chain.js).
+// Event "world" (def, index) fires on each crossing (the first world is the caller's to show).
+export function createRun({ seed, def, worlds = [def], scene, renderer, hero, enemies, projectiles, fx, quality, boons = [], guests = [], fxFor = () => fx, decoys = null }) {
   const rng = createRng(seed);
-  const { rooms, startId } = generateFloor(rng);
+  let w = 0, rooms, startId, depth, visited, cleared;
+  // World w's floor: the first comes from the run rng (as before chaining), later ones from their own seed.
+  const loadFloor = () => {
+    ({ rooms, startId } = generateFloor(w === 0 ? rng : createRng(seed + w * 104729)));
+    depth = new Map([[startId, 0]]);
+    for (const id of depth.keys())
+      for (const n of Object.values(rooms[id].doors)) if (!depth.has(n)) depth.set(n, depth.get(id) + 1);
+    visited = new Set(); cleared = new Set();
+    def = worlds[w];
+  };
+  loadFloor();
   const player = (id, h, b, k) => {
     const lucky = b.includes("lucky_coin");
     const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
@@ -34,16 +50,22 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
   const me = player("host", hero, boons, 0);
   const players = [me, ...guests.map((g, k) => player(g.id, g.hero, g.boons, k + 1))];
   const coop = players.length > 1, heroes = players.map((p) => p.hero), { extra, hpMul } = coopScale(players.length);
-  enemies.hpMul = hpMul;
-  const depth = new Map([[startId, 0]]);
-  for (const id of depth.keys())
-    for (const n of Object.values(rooms[id].doors)) if (!depth.has(n)) depth.set(n, depth.get(id) + 1);
-  const visited = new Set(), cleared = new Set(), listeners = {};
+  const scaleHp = () => { enemies.hpMul = hpMul * worldScale(w).hpMul; };
+  scaleHp();
+  const listeners = {};
+  const rift = makeRift(); // at the boss room's centre once a non-final boss falls
+  let riftOpen = false, riftArmed = false;
   const emit = (ev, data) => { for (const fn of listeners[ev] ?? []) fn(data); };
   let room = null, stale = null, cur = null, disposed = false;
 
   const self = {
-    state: "clear", kills: 0, rooms, visited, roomsCleared: 0, bossKilled: false, players, coop,
+    state: "clear", kills: 0, roomsCleared: 0, bossKilled: false, bossesKilled: 0, players, coop,
+    get rooms() { return rooms; },
+    get visited() { return visited; },
+    get worldIndex() { return w; },
+    get worlds() { return worlds.map((d) => d.id); },
+    get def() { return def; },
+    get riftOpen() { return riftOpen; },
     get roomId() { return cur.id; },
     room: () => room,
     on(ev, fn) { (listeners[ev] ??= []).push(fn); },
@@ -116,6 +138,10 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
       projectiles.update(dt, coop ? heroes : hero, enemies, room);
       fx.update(realDt, enemies, dt); // strip damage on sim time: none lands in a freeze-frame
       if (self.state === "victory") return;
+      if (riftOpen) { // armed once nobody stands in it, so a hero at the centre when it opens has to walk in
+        if (!riftArmed) riftArmed = !heroes.some((h) => !h.dead && Math.hypot(h.x, h.z) < 2);
+        else if (heroes.some((h) => !h.dead && Math.hypot(h.x, h.z) < 1.2)) return cross();
+      }
       if (coop) {
         for (const p of players) {
           if (!p.hero.dead) continue;
@@ -137,6 +163,8 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     abandon() { end(false); },
     dispose() {
       disposed = true;
+      rift.removeFromParent();
+      rift.children[0].geometry.dispose(); rift.children[0].material.dispose(); // the glow sprite's geometry is shared: kept
       ui.closeDialog();
       enemies.clear(); projectiles.clear(); fx.clear();
       stale?.dispose();
@@ -156,16 +184,38 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     emit("kill");
   };
   enemies.onBossDead = () => {
-    for (const e of enemies.list()) if (e.alive) enemies.damage(e, e.hp); // the Regent's summons fall with it
+    for (const e of enemies.list()) if (e.alive) enemies.damage(e, e.hp); // the boss's summons fall with it
     self.bossKilled = true;
-    end(true);
+    self.bossesKilled++;
+    if (w === worlds.length - 1) return end(true);
+    riftOpen = true; riftArmed = false; // the room stays open: spend Motes before crossing
+    self.state = "clear";
+    room.group.add(rift);
+    emit("sound", "boss");
   };
+  // Crossing to the next world: everyone healed and up, perks and the price climb kept, wallets emptied, new offers.
+  function cross() {
+    riftOpen = false;
+    rift.removeFromParent();
+    w++;
+    loadFloor();
+    scaleHp();
+    for (const p of players) {
+      if (p.hero.dead) p.hero.revive(p.hero.stats.maxHp);
+      p.hero.hp = p.hero.stats.maxHp;
+      p.motesEarned = 0;
+      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks);
+      p.revT = 0;
+    }
+    enter(startId);
+    emit("world", { def, index: w });
+  }
 
   const restat = (p) => p.hero.setStats(computeStats(p.perks, p.boons));
   function end(won) {
     if (self.state === "victory" || self.state === "dead") return;
     self.state = won ? "victory" : "dead";
-    emit("end", { won, motesEarned: self.motesEarned, tokens: runTokens({ rooms: self.roomsCleared, boss: self.bossKilled, won }) });
+    emit("end", { won, motesEarned: self.motesEarned, tokens: runTokensChain({ rooms: self.roomsCleared, bosses: self.bossesKilled, won }) });
   }
   function moteCache(n) {
     for (const p of players) p.motesEarned += n;
@@ -215,7 +265,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     stale?.dispose();
     stale = room;
     cur = rooms[id];
-    room = buildRoom(cur, def, createRng(seed + id * 7919)); // per-room seed: a revisit rebuilds the same layout
+    room = buildRoom(cur, def, createRng(seed + id * 7919 + w * 15485863)); // per-room seed: a revisit rebuilds the same layout
     scene.add(room.group);
     renderer.renderShadows();
     if (fromDir) {
@@ -232,7 +282,7 @@ export function createRun({ seed, def, scene, renderer, hero, enemies, projectil
     self.state = "clear";
     for (const p of players) p.rerollsThisVisit = 0; // a shop "visit" is a room
     if (fight) {
-      const n = Math.min(2 + depth.get(id), quality === "low" ? 5 : 7) + extra; // +1 per extra player
+      const n = Math.min(2 + depth.get(id), quality === "low" ? 5 : 7) + extra + worldScale(w).extra; // +1 per extra player, +1 per world after the first
       const far = room.spawnPoints.filter((p) => Math.hypot(p.x - hero.x, p.z - hero.z) >= 5);
       const pts = far.length >= n ? far : room.spawnPoints;
       for (let i = 0; i < n; i++) enemies.spawn(rng.pick(def.enemies), pts[i % pts.length].x, pts[i % pts.length].z);
