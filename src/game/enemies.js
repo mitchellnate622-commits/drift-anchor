@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
-import { ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround } from "../core/combat.js";
+import { ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround, aimSlope, inBody, SHOT_Y } from "../core/combat.js";
 import { collide } from "../core/collide.js";
 import { enemyPose, ACTIONS } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
@@ -356,8 +356,8 @@ export function createEnemies(scene, quality = "low") {
         e.x += e.dx * G.speed * 2.2 * dt;
         e.z += e.dz * G.speed * 2.2 * dt;
         e.facing = Math.atan2(e.dx, e.dz);
-        e.y += (low - e.y) * Math.min(1, dt * 10);
-        if (!e.hitDone && Math.hypot(hero.x - e.x, hero.z - e.z) < 0.9 && !clears(hero, DODGE.swoop)) { e.hitDone = true; hero.hit(G.dmg); }
+        e.y += ((hero.y ?? 0) + low - e.y) * Math.min(1, dt * 10); // dives to the hero's height: jumping won't shake it
+        if (!e.hitDone && Math.hypot(hero.x - e.x, hero.z - e.z) < 0.9 && inBody(hero, e.y - low + 0.9)) { e.hitDone = true; hero.hit(G.dmg); }
         if (e.t <= 0) { e.state = "recover"; e.t = 0.8; }
       } else {
         e.y += (hover - e.y) * Math.min(1, dt * 3);
@@ -403,7 +403,8 @@ export function createEnemies(scene, quality = "low") {
           const a0 = Math.atan2(hero.x - e.x, hero.z - e.z);
           for (let k = 0; k < W.spit.n; k++) {
             const a = a0 + ((k / (W.spit.n - 1) - 0.5) * W.spit.spread * Math.PI) / 180;
-            projectiles.fire({ x: e.x + Math.sin(a) * 1.2, z: e.z + Math.cos(a) * 1.2, dx: Math.sin(a), dz: Math.cos(a), speed: W.spit.speed, dmg: W.spit.dmg, from: "enemy", kind: "shard" });
+            projectiles.fire({ x: e.x + Math.sin(a) * 1.2, z: e.z + Math.cos(a) * 1.2, dx: Math.sin(a), dz: Math.cos(a), speed: W.spit.speed, dmg: W.spit.dmg, from: "enemy", kind: "shard",
+              slope: aimSlope(SHOT_Y, hero, Math.hypot(hero.x - e.x, hero.z - e.z), W.spit.speed) }); // at the hero, mid-air too
           }
         }
         if (e.t <= 0) {
@@ -465,7 +466,7 @@ export function createEnemies(scene, quality = "low") {
         const a0 = Math.atan2(dx, dz);
         for (let k = -1; k <= 1; k++) {
           const a = a0 + (k * S.spread * Math.PI) / 180;
-          projectiles.fire({ x: e.x + Math.sin(a) * 0.5, z: e.z + Math.cos(a) * 0.5, dx: Math.sin(a), dz: Math.cos(a), speed: S.shardSpeed, dmg: S.dmg, from: "enemy", kind: "shard" });
+          projectiles.fire({ x: e.x + Math.sin(a) * 0.5, z: e.z + Math.cos(a) * 0.5, dx: Math.sin(a), dz: Math.cos(a), speed: S.shardSpeed, dmg: S.dmg, from: "enemy", kind: "shard", slope: aimSlope(SHOT_Y, hero, d, S.shardSpeed) });
         }
       }
     },
@@ -478,7 +479,7 @@ export function createEnemies(scene, quality = "low") {
       else step(e, dz, -dx, 0.8, dt); // strafe
       if (e.cd <= 0 && d < 14 && d > 0.01) {
         e.cd = A.fireCd;
-        projectiles.fire({ x: e.x + (dx / d) * 0.5, z: e.z + (dz / d) * 0.5, dx, dz, speed: A.arrowSpeed, dmg: A.dmg, from: "enemy" });
+        projectiles.fire({ x: e.x + (dx / d) * 0.5, z: e.z + (dz / d) * 0.5, dx, dz, speed: A.arrowSpeed, dmg: A.dmg, from: "enemy", slope: aimSlope(SHOT_Y, hero, d, A.arrowSpeed) }); // leads a jump
       }
     },
     hollow_regent(e, dt, hero) {

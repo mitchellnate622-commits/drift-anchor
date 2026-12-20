@@ -318,7 +318,8 @@ export function showTitle() {
 // onChange(key, value) applies a change. Resolves "resume" or "abandon".
 export const menuOpen = () => !menuEl.hidden;
 // keys (PC only, else null): { get() -> bindings, capture(action, done), reset() } for the key rebinding rows.
-export function showMenu(settings, { inRun, onChange, keys = null }) {
+// fullscreen: { on() -> bool, toggle() } for the Fullscreen row.
+export function showMenu(settings, { inRun, onChange, keys = null, fullscreen = null }) {
   return new Promise((resolve) => {
     const box = el("div", "dialog menu");
     const close = (v) => { menuEl.hidden = true; menuEl.replaceChildren(); resolve(v); };
@@ -370,6 +371,13 @@ export function showMenu(settings, { inRun, onChange, keys = null }) {
     box.append(el("h2", "", inRun ? "Paused" : "Settings"), row("Quality", seg), row("Camera sensitivity", sensBox),
       row("Shift lock", toggle("shiftLock")), row("Targeting", aimSeg),
       row("Sound", toggle("sound")), row("Screen shake", toggle("shake")), row("Speed readout", toggle("perf")));
+    if (fullscreen) {
+      const fs = button("toggle", "", () => { fullscreen.toggle(); setTimeout(show, 300); });
+      const show = () => { const on = fullscreen.on(); set(fs, on ? "On" : "Off"); fs.classList.toggle("on", on); };
+      fs.dataset.fs = "1";
+      box.append(row("Fullscreen", fs));
+      show();
+    }
     if (keys) {
       const btns = [];
       const show = () => { const k = keys.get(); for (const [b, a] of btns) set(b, keyLabel(k[a])); };

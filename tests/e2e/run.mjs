@@ -136,6 +136,59 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // Fullscreen: a menu button enters it where the browser allows (or explains Add to Home Screen where it doesn't, as
+  // on iPhone); the page carries what a home-screen app needs to open without browser bars.
+  async fullscreen(page, h) {
+    await h.waitReady();
+    await page.click(".menu-btn");
+    await page.click("#menu button[data-fs]");
+    await page.waitForTimeout(400);
+    const st = await page.evaluate(() => ({ fs: !!document.fullscreenElement, toast: document.querySelector(".toast")?.textContent ?? "" }));
+    console.log("fullscreen", JSON.stringify(st));
+    assert(st.fs || /Home Screen/.test(st.toast), "the button enters fullscreen or explains how");
+    const app = await page.evaluate(async () => {
+      const link = document.querySelector("link[rel=manifest]"), m = link && await (await fetch(link.href)).json();
+      const icons = m ? await Promise.all(m.icons.map(async (i) => (await fetch(new URL(i.src, link.href))).status)) : [];
+      const touch = document.querySelector("link[rel=apple-touch-icon]");
+      return { display: m?.display, orientation: m?.orientation, icons, apple: document.querySelector("meta[name=apple-mobile-web-app-capable]")?.content,
+        touch: touch ? (await fetch(touch.href)).status : 0 };
+    });
+    console.log("app", JSON.stringify(app));
+    assert(app.display === "fullscreen" && app.orientation === "landscape" && app.icons.length >= 2 && app.icons.every((c) => c === 200), "a fullscreen landscape app with icons");
+    assert(app.apple === "yes" && app.touch === 200, "iPhone home-screen app tags and icon");
+  },
+  // Archers and gargoyles reach a hero in the air: the archer aims at it mid-jump, the gargoyle swoops to its height.
+  async airborne(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    // Double jump, then release the attacker; the first hit must land while the hero is well off the floor.
+    const hitInAir = async (kind, x, z) => {
+      await g(([k, xx, zz]) => { const G = window.__game; G.clearAll(); G.placeHero(0, 0, 0); G.spawnAt(k, xx, zz); }, [kind, x, z]);
+      await page.waitForTimeout(1300); // past any hurt i-frames
+      const hp0 = (await g(() => window.__game.hero())).hp;
+      await page.keyboard.press("Space");
+      await page.waitForFunction(() => window.__game.hero.anim.vy < 0.3 && window.__game.hero().y > 1, null, { timeout: 5000 });
+      await page.keyboard.press("Space"); // Rift Wings: up again
+      await page.waitForFunction(() => window.__game.hero().y > 1.6, null, { timeout: 5000 });
+      await g((k) => { window.__game.wake(); window.__game.prime(k); }, kind);
+      for (let i = 0; i < 80; i++) {
+        const me = await g(() => window.__game.hero());
+        if (me.hp < hp0) return me.y;
+        if (me.y === 0) break;
+        await page.waitForTimeout(15);
+      }
+      return null;
+    };
+    await g(() => { const G = window.__game; G.startRunWith(["rift_wings"]); G.godMode(false); });
+    await page.waitForTimeout(400);
+    const ya = await hitInAir("archer", 0, 3.5);
+    console.log("archer hit at", ya);
+    assert(ya !== null && ya > 1.2, `an archer's arrow hits the hero mid-air (at ${ya})`);
+    await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+    const yg = await hitInAir("gargoyle", 0, 2.5);
+    console.log("gargoyle hit at", yg);
+    assert(yg !== null && yg > 1.0, `a gargoyle's swoop hits the hero mid-air (at ${yg})`);
+  },
   // The Deep Maw: safe while burrowed; erupts under the hero after a ring (hits a standing hero); hittable while up;
   // dives and sends a shockwave ring along the floor; calls bats at half health; its death opens the rift.
   async maw(page, h) {
@@ -1791,7 +1844,7 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw"].includes(name);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne"].includes(name);
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
   const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);

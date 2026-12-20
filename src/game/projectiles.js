@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createPool } from "../core/pool.js";
-import { DODGE, clears } from "../core/combat.js";
+import { SHOT_Y, inBody } from "../core/combat.js";
 import { mergeGeometries, place } from "../world/merge.js";
 import { toonMaterial } from "../render/toon.js";
 
@@ -18,11 +18,12 @@ function arrowGeometry() {
   return g;
 }
 
-const Y = 1.2, HIT_R = 0.45, LIFE = 3;
+const HIT_R = 0.45, LIFE = 3;
 
 // All projectiles (arrows) in one instanced draw, capped by the quality preset.
 export function createProjectiles(scene, cap) {
-  const pool = createPool(cap, () => ({ x: 0, z: 0, dx: 0, dz: 0, speed: 0, dmg: 0, from: "enemy", t: 0, kind: "arrow" }));
+  // y: height; slope: rise per metre flown (enemies aim it at the hero's chest, mid-air too).
+  const pool = createPool(cap, () => ({ x: 0, y: SHOT_Y, z: 0, dx: 0, dz: 0, slope: 0, speed: 0, dmg: 0, from: "enemy", t: 0, kind: "arrow" }));
   // Crystal shards (Shardlings): a glowing stretched crystal, their own instanced draw.
   const shards = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09, 0).scale(0.8, 0.8, 3), toonMaterial({ color: "#7fe6ff", emissive: "#2a9fff" }), cap);
   shards.frustumCulled = false;
@@ -35,7 +36,7 @@ export function createProjectiles(scene, cap) {
   mesh.frustumCulled = false;
   mesh.count = 0;
   scene.add(mesh);
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+  const eul = new THREE.Euler(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
 
   const kill = (i) => {
     pool.release(live[i]);
@@ -50,11 +51,11 @@ export function createProjectiles(scene, cap) {
   const self = {
     get active() { return pool.active; },
     // Returns false when the cap refuses it.
-    fire({ x, z, dx, dz, speed, dmg, from, kind = "arrow" }) {
+    fire({ x, z, dx, dz, speed, dmg, from, kind = "arrow", y = SHOT_Y, slope = 0 }) {
       const p = pool.acquire();
       if (!p) return false;
       const l = Math.hypot(dx, dz) || 1;
-      Object.assign(p, { x, z, dx: dx / l, dz: dz / l, speed, dmg, from, t: 0, kind });
+      Object.assign(p, { x, y, z, dx: dx / l, dz: dz / l, slope: Math.max(-1.5, Math.min(1.5, slope)), speed, dmg, from, t: 0, kind });
       live.push(p);
       return true;
     },
@@ -66,11 +67,12 @@ export function createProjectiles(scene, cap) {
         p.t += dt;
         p.x += p.dx * p.speed * dt;
         p.z += p.dz * p.speed * dt;
-        if (p.t > LIFE || inSolid(p, room)) { kill(i); continue; }
+        p.y += p.slope * p.speed * dt;
+        if (p.t > LIFE || inSolid(p, room) || p.y < 0.05 || p.y > 6) { kill(i); continue; } // floor and ceiling too
         if (p.from === "enemy") {
-          // An arrow flies under a hero whose feet are above it (a jump).
-          if (many) { for (const h of hero) if (!h.dead && !clears(h, DODGE.arrow) && Math.hypot(h.x - p.x, h.z - p.z) < HIT_R) { h.hit(p.dmg); kill(i); break; } }
-          else if (!hero.dead && !clears(hero, DODGE.arrow) && Math.hypot(hero.x - p.x, hero.z - p.z) < HIT_R) { hero.hit(p.dmg); kill(i); }
+          // A shot hits where it meets the body: aimed at a hero mid-air it hits; one loosed low passes under a jump.
+          if (many) { for (const h of hero) if (!h.dead && inBody(h, p.y) && Math.hypot(h.x - p.x, h.z - p.z) < HIT_R) { h.hit(p.dmg); kill(i); break; } }
+          else if (!hero.dead && inBody(hero, p.y) && Math.hypot(hero.x - p.x, hero.z - p.z) < HIT_R) { hero.hit(p.dmg); kill(i); }
           continue;
         }
         const list = enemies.list();
@@ -82,19 +84,19 @@ export function createProjectiles(scene, cap) {
       draw();
     },
     // Live projectiles as a flat [x, z, dx, dz, ...] array (host snapshots).
-    pack(out) { out.length = 0; for (const p of live) out.push(+p.x.toFixed(2), +p.z.toFixed(2), +p.dx.toFixed(2), +p.dz.toFixed(2), p.kind === "shard" ? 1 : 0); return out; },
+    pack(out) { out.length = 0; for (const p of live) out.push(+p.x.toFixed(2), +p.z.toFixed(2), +p.dx.toFixed(2), +p.dz.toFixed(2), p.kind === "shard" ? 1 : 0, +p.y.toFixed(2), +p.slope.toFixed(3)); return out; },
     // A guest draws the host's projectiles from pack()'s array; they fly on between snapshots (step(dt)).
     show(a) {
       for (let i = live.length - 1; i >= 0; i--) kill(i);
-      for (let i = 0; i + 4 < a.length; i += 5) {
+      for (let i = 0; i + 6 < a.length; i += 7) {
         const p = pool.acquire();
         if (!p) break;
-        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0, kind: a[i + 4] ? "shard" : "arrow" });
+        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0, kind: a[i + 4] ? "shard" : "arrow", y: a[i + 5], slope: a[i + 6] });
         live.push(p);
       }
       draw();
     },
-    step(dt, speed) { for (const p of live) { p.x += p.dx * speed * dt; p.z += p.dz * speed * dt; } draw(); },
+    step(dt, speed) { for (const p of live) { p.x += p.dx * speed * dt; p.z += p.dz * speed * dt; p.y += p.slope * speed * dt; } draw(); },
     clear() { for (let i = live.length - 1; i >= 0; i--) kill(i); },
   };
   return self;
@@ -102,8 +104,8 @@ export function createProjectiles(scene, cap) {
     let na = 0, ns = 0;
     for (let i = 0; i < live.length; i++) {
       const p = live[i];
-      q.setFromAxisAngle(up, Math.atan2(p.dx, p.dz));
-      m4.compose(pos.set(p.x, Y, p.z), q, one);
+      q.setFromEuler(eul.set(-Math.atan(p.slope), Math.atan2(p.dx, p.dz), 0, "YXZ")); // turned to its heading, tipped to its climb
+      m4.compose(pos.set(p.x, p.y, p.z), q, one);
       if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else mesh.setMatrixAt(na++, m4);
     }
     mesh.count = na; shards.count = ns;
