@@ -184,7 +184,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     emit("kill");
   };
   enemies.onBossDead = () => {
-    for (const e of enemies.list()) if (e.alive) enemies.damage(e, e.hp); // the boss's summons fall with it
+    for (const e of [...enemies.list()]) enemies.kill(e); // the boss's summons fall with it, underground or not
     self.bossKilled = true;
     self.bossesKilled++;
     if (w === worlds.length - 1) return end(true);
@@ -285,7 +285,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
       const n = Math.min(2 + depth.get(id), quality === "low" ? 5 : 7) + extra + worldScale(w).extra; // +1 per extra player, +1 per world after the first
       const far = room.spawnPoints.filter((p) => Math.hypot(p.x - hero.x, p.z - hero.z) >= 5);
       const pts = far.length >= n ? far : room.spawnPoints;
-      for (let i = 0; i < n; i++) enemies.spawn(rng.pick(def.enemies), pts[i % pts.length].x, pts[i % pts.length].z);
+      for (let i = 0; i < n; i++) enemies.spawnSlot(rng.pick(def.enemies), pts[i % pts.length].x, pts[i % pts.length].z); // a bat slot is 3 bats
       self.state = "fight";
     } else if (cur.type === "boss") {
       const [ox, oz] = OUT[fromDir ?? "s"];

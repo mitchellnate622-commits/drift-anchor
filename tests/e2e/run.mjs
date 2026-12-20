@@ -136,6 +136,55 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // The Hollow Deep's enemies: a Burrower is safe underground, warns with a ring, erupts (a jump clears it) and can
+  // be hit only while up; a Shardling throws 3 shards; one bat slot is 3 bats; a full crowd stays in budget.
+  async "caves-enemies"(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    const one = (kind) => g((k) => window.__game.enemies().find((e) => e.kind === k), kind);
+    await g(() => { const G = window.__game; G.clearAll(); G.placeHero(0, 0, 0); G.godMode(false); });
+    await page.waitForTimeout(300);
+    // Underground: a swing right over it does nothing.
+    await g(() => window.__game.spawnAt("burrower", 0, 1.3));
+    await page.mouse.move(448, 120); await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(500);
+    const b0 = await one("burrower");
+    assert(b0.hp === b0.maxHp, `untouchable underground (${b0.hp}/${b0.maxHp})`);
+    // Live: it warns (windup) under the hero, erupts, hits a standing hero.
+    await g(() => { const G = window.__game; G.clearAll(); G.placeHero(0, 0, 0); G.spawn("burrower", 1); });
+    const hp0 = (await g(() => window.__game.hero())).hp;
+    await page.waitForFunction(() => window.__game.enemyState("burrower") === "windup", null, { timeout: 8000 });
+    await h.shot("burrower-warn");
+    await page.waitForFunction(() => window.__game.enemyState("burrower") === "recover", null, { timeout: 4000 });
+    const hp1 = (await g(() => window.__game.hero())).hp;
+    assert(hp1 < hp0, `the eruption hits a standing hero (${hp0} -> ${hp1})`);
+    // Up: now it can be hit.
+    const bu = await one("burrower");
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.2, 0), [bu.x, bu.z]);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
+    assert((await one("burrower"))?.hp < bu.maxHp ?? true, "hit while up");
+    // A jump over the next eruption.
+    await page.waitForTimeout(1300); // past the hurt i-frames
+    await page.waitForFunction(() => window.__game.enemyState("burrower") === "windup", null, { timeout: 8000 });
+    const hp2 = (await g(() => window.__game.hero())).hp;
+    await page.waitForFunction(() => window.__game.enemyProgress("burrower") > 0.55, null, { timeout: 4000 });
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.enemyState("burrower") === "recover", null, { timeout: 4000 });
+    assert((await g(() => window.__game.hero())).hp === hp2, "a jump clears the eruption");
+    // Shardling: a volley of 3.
+    await g(() => { const G = window.__game; G.clearAll(); G.godMode(true); G.placeHero(0, 0, 0); G.spawn("shardling", 1); });
+    await page.waitForFunction(() => window.__game.projectilesActive() >= 3, null, { timeout: 8000 });
+    await h.shot("shardling-volley");
+    // Bats: one slot is three.
+    await g(() => { const G = window.__game; G.clearAll(); G.spawn("bat", 1); });
+    assert((await g(() => window.__game.enemies().filter((e) => e.kind === "bat").length)) === 3, "one bat slot makes 3 bats");
+    await page.waitForTimeout(600);
+    await h.shot("bats");
+    // Budget: six slots of each.
+    await g(() => { const G = window.__game; G.clearAll(); G.spawnTest("burrower", 6); G.spawnTest("shardling", 6); G.spawnTest("bat", 18); });
+    await page.waitForTimeout(500);
+    const calls = (await h.info()).calls;
+    assert(calls <= 150, `calls ${calls} <= 150`);
+  },
   // A chained run: Medieval's boss opens a rift; crossing heals, keeps perks and the price climb, empties the wallet,
   // rolls new offers and makes the Hollow Deep harder; its boss wins the run and pays tokens for both worlds.
   // Then a new run leaves no trace of the cave (fog, programs).
@@ -1679,9 +1728,9 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain"].includes(name);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies"].includes(name);
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
-  const world = { "caves-look": "caves" }[name] ?? "medieval";
+  const world = { "caves-look": "caves", "caves-enemies": "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);
   await page.goto(`http://localhost:8080/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);

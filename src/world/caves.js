@@ -36,7 +36,7 @@ export const CAVES = {
   ambient: { sky: "#5a6aa8", ground: "#100d18", intensity: 1.2 }, // cool cave air, nearly black from below
   sun: { color: "#9fb4ff", dir: [0.3, 1, 0.2], intensity: 1.8 }, // a pale shaft through the cracks: it still casts the shadows
   fog: [10, 38],
-  enemies: ["knight", "gargoyle", "archer"], // shortcut: the keep's enemies until the cave's own arrive (plan Task 5)
+  enemies: ["burrower", "shardling", "bat"],
   boss: "hollow_regent", // shortcut: until the Deep Maw (plan Task 6)
   intro: [
     "Under the world, the light comes from the stone itself.",

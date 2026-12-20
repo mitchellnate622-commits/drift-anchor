@@ -22,7 +22,12 @@ const Y = 1.2, HIT_R = 0.45, LIFE = 3;
 
 // All projectiles (arrows) in one instanced draw, capped by the quality preset.
 export function createProjectiles(scene, cap) {
-  const pool = createPool(cap, () => ({ x: 0, z: 0, dx: 0, dz: 0, speed: 0, dmg: 0, from: "enemy", t: 0 }));
+  const pool = createPool(cap, () => ({ x: 0, z: 0, dx: 0, dz: 0, speed: 0, dmg: 0, from: "enemy", t: 0, kind: "arrow" }));
+  // Crystal shards (Shardlings): a glowing stretched crystal, their own instanced draw.
+  const shards = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09, 0).scale(0.8, 0.8, 3), toonMaterial({ color: "#7fe6ff", emissive: "#2a9fff" }), cap);
+  shards.frustumCulled = false;
+  shards.count = 0;
+  scene.add(shards);
   const live = [];
   const mat = toonMaterial({ color: "#ffffff" }).clone();
   mat.vertexColors = true;
@@ -45,11 +50,11 @@ export function createProjectiles(scene, cap) {
   const self = {
     get active() { return pool.active; },
     // Returns false when the cap refuses it.
-    fire({ x, z, dx, dz, speed, dmg, from }) {
+    fire({ x, z, dx, dz, speed, dmg, from, kind = "arrow" }) {
       const p = pool.acquire();
       if (!p) return false;
       const l = Math.hypot(dx, dz) || 1;
-      Object.assign(p, { x, z, dx: dx / l, dz: dz / l, speed, dmg, from, t: 0 });
+      Object.assign(p, { x, z, dx: dx / l, dz: dz / l, speed, dmg, from, t: 0, kind });
       live.push(p);
       return true;
     },
@@ -77,14 +82,14 @@ export function createProjectiles(scene, cap) {
       draw();
     },
     // Live projectiles as a flat [x, z, dx, dz, ...] array (host snapshots).
-    pack(out) { out.length = 0; for (const p of live) out.push(+p.x.toFixed(2), +p.z.toFixed(2), +p.dx.toFixed(2), +p.dz.toFixed(2)); return out; },
+    pack(out) { out.length = 0; for (const p of live) out.push(+p.x.toFixed(2), +p.z.toFixed(2), +p.dx.toFixed(2), +p.dz.toFixed(2), p.kind === "shard" ? 1 : 0); return out; },
     // A guest draws the host's projectiles from pack()'s array; they fly on between snapshots (step(dt)).
     show(a) {
       for (let i = live.length - 1; i >= 0; i--) kill(i);
-      for (let i = 0; i + 3 < a.length; i += 4) {
+      for (let i = 0; i + 4 < a.length; i += 5) {
         const p = pool.acquire();
         if (!p) break;
-        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0 });
+        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0, kind: a[i + 4] ? "shard" : "arrow" });
         live.push(p);
       }
       draw();
@@ -94,12 +99,14 @@ export function createProjectiles(scene, cap) {
   };
   return self;
   function draw() {
-      for (let i = 0; i < live.length; i++) {
-        const p = live[i];
-        q.setFromAxisAngle(up, Math.atan2(p.dx, p.dz));
-        mesh.setMatrixAt(i, m4.compose(pos.set(p.x, Y, p.z), q, one));
-      }
-      mesh.count = live.length;
-      mesh.instanceMatrix.needsUpdate = true;
+    let na = 0, ns = 0;
+    for (let i = 0; i < live.length; i++) {
+      const p = live[i];
+      q.setFromAxisAngle(up, Math.atan2(p.dx, p.dz));
+      m4.compose(pos.set(p.x, Y, p.z), q, one);
+      if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else mesh.setMatrixAt(na++, m4);
+    }
+    mesh.count = na; shards.count = ns;
+    mesh.instanceMatrix.needsUpdate = shards.instanceMatrix.needsUpdate = true;
   }
 }

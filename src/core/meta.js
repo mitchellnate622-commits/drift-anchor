@@ -1,6 +1,6 @@
 import { PERKS } from "./loot.js";
 
-export const MOTE_DROPS = { knight: 3, gargoyle: 2, archer: 2, boss: 0 };
+export const MOTE_DROPS = { knight: 3, gargoyle: 2, archer: 2, burrower: 3, shardling: 2, bat: 1, boss: 0 };
 export const ROOM_CLEAR_MOTES = 4;
 export const ALTAR = { hp: 20, motes: 15 };
 export const RARITY_PRICE = { common: 8, rare: 13 };

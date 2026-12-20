@@ -959,7 +959,7 @@ function testHooks() {
       const pts = run.room().spawnPoints;
       for (let i = 0; i < n; i++) {
         const p = pts[(enemies.list().length + i) % pts.length];
-        enemies.spawn(kind, p.x, p.z);
+        enemies.spawnSlot(kind, p.x, p.z);
       }
     },
     giveItem(id, n = 1) { run.grant(id, n); },
@@ -978,7 +978,7 @@ function testHooks() {
       const e = enemies.list().filter((q) => q.alive).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
       if (e) enemies.damage(e, e.hp);
     },
-    killAll() { for (const e of [...enemies.list()]) enemies.damage(e, e.hp); },
+    killAll() { for (const e of [...enemies.list()]) enemies.kill(e); },
     godMode(on = true) { hero.god = on; },
     // What a room change does: drop enemies, projectiles and effects.
     clearAll() { enemies.clear(); projectiles.clear(); fx.clear(); },
@@ -1016,7 +1016,7 @@ function testHooks() {
     // Runs the simulation at k x speed and pauses (no menu) on the first frame where pred() is true; release() undoes both.
     holdWhen(pred, k = 0.1) { hold = pred; timeScale = k; },
     release() { hold = null; timeScale = 1; paused = false; },
-    enemies: () => enemies.list().filter((e) => e.alive).map((e) => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp, facing: e.facing })),
+    enemies: () => enemies.list().filter((e) => e.alive).map((e) => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp, maxHp: e.maxHp, facing: e.facing })),
     kills: () => run.kills,
     bossDead: () => run.state === "victory",
     run: {

@@ -9,7 +9,7 @@ export function pickTarget(hero, aimDir, enemies, topDown) {
   let fi = -1, fd = Infinity, ni = -1, nd = Infinity, ai = -1, aa = Infinity;
   for (let i = 0; i < enemies.length; i++) {
     const e = enemies[i];
-    if (!e.alive) continue;
+    if (!e.alive || e.immune) continue; // a burrower underground is not a target
     const dx = e.x - hero.x, dz = e.z - hero.z, d = Math.hypot(dx, dz);
     const ang = al && d ? Math.acos(Math.min(1, Math.max(-1, (dx * aimDir.x + dz * aimDir.z) / (d * al)))) : 0;
     if (!topDown) {

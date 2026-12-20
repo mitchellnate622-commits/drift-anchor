@@ -6,7 +6,7 @@ import { collide } from "../core/collide.js";
 import { enemyPose, ACTIONS } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
 
-const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, hollow_regent: 1.0 };
+const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shardling: 0.4, bat: 0.28, hollow_regent: 1.0 };
 const DIE = 0.35, FLASH = 0.1, SQUASH = 0.12;
 const KINDS = [...Object.keys(ENEMIES), BOSS.id];
 
@@ -151,13 +151,21 @@ export function createEnemies(scene, quality = "low") {
     barCount: () => bars.mesh.count,
     barFills: () => bars.fills(),
     list: () => list,
+    // Kills one outright, even a burrower underground (a boss's fall takes its summons with it).
+    kill(e) { if (!e.alive) return; e.immune = false; e.y = Math.max(e.y, 0); self.damage(e, e.hp); },
+    // One spawn slot: most kinds are one enemy, bats come three to a slot.
+    spawnSlot(kind, x, z) {
+      if (kind !== "bat") return self.spawn(kind, x, z);
+      for (let i = 0; i < 3; i++) self.spawn("bat", x + Math.cos(i * 2.1) * 0.7, z + Math.sin(i * 2.1) * 0.7);
+    },
     aliveCount() { let n = 0; for (const e of list) if (e.alive) n++; return n; },
     spawn(kind, x, z) {
       const tpl = enemyTemplate(kind);
       const def = kind === BOSS.id ? { hp: BOSS.hp } : ENEMIES[kind], hp = Math.round(def.hp * self.hpMul);
       const e = {
         kind, x, z, y: 0, facing: Math.PI, hp, maxHp: hp, alive: true, by: null, pose: null,
-        radius: RADIUS[kind], flying: kind === "gargoyle", blobR: tpl.blobR, s0: tpl.scale,
+        radius: RADIUS[kind], flying: kind === "gargoyle" || kind === "bat", blobR: tpl.blobR, s0: tpl.scale,
+        immune: kind === "burrower", // underground: no damage, not targeted, not in the way (until it erupts)
         state: "move", t: 0, cd: 0.5 + Math.random() * 1.5, flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0,
         burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, aimX: 0, aimZ: 0,
         dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0,
@@ -167,7 +175,7 @@ export function createEnemies(scene, quality = "low") {
     },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
     damage(e, n, burn = false) {
-      if (!e.alive) return;
+      if (!e.alive || e.immune || e.y < -0.5) return; // a burrower underground (a guest's copy shows it below the floor)
       if (self.puppet) { // a guest's own hit (by is its hero): feedback now, damage on the host; strips and burns are the host's to show
         if (self.by) { fx?.damageNumber(e.x, e.z, n); fx?.hitSpark(e.x, e.z, n); }
         return;
@@ -213,7 +221,7 @@ export function createEnemies(scene, quality = "low") {
         }
         if (!hero) e.state = "move";
         else if (!e.idle) AI[e.kind](e, dt, hero, projectiles); // idle: test-only static crowds
-        collide(e, e.radius, room.solids, room.doors, e.flying);
+        collide(e, e.radius, room.solids, room.doors, e.flying || e.immune); // fliers and a burrower underground pass over/under props
       }
       if (!self.puppet) separate();
       for (let i = list.length - 1; i >= 0 && !self.puppet; i--) {
@@ -274,10 +282,10 @@ export function createEnemies(scene, quality = "low") {
   function separate() {
     for (let i = 0; i < list.length; i++) {
       const a = list[i];
-      if (!a.alive || a.flying) continue;
+      if (!a.alive || a.flying || a.immune) continue;
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j];
-        if (!b.alive || b.flying) continue;
+        if (!b.alive || b.flying || b.immune) continue;
         const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), min = a.radius + b.radius;
         if (d >= min || d < 1e-6) continue;
         const k = (min - d) / d / 2;
@@ -322,14 +330,14 @@ export function createEnemies(scene, quality = "low") {
         }
       } else if (e.t <= 0) e.state = "move";
     },
-    gargoyle(e, dt, hero) {
-      const G = ENEMIES.gargoyle;
+    // Also the bat's (smaller orbit, its own numbers and heights, a jittery wobble).
+    gargoyle(e, dt, hero, _p, G = ENEMIES.gargoyle, hover = 0.9, low = 0.15, orbitR = 4) {
       e.t -= dt; e.cd -= dt; e.orbit += dt * 0.8;
       if (e.state === "move") {
-        const tx = hero.x + Math.sin(e.orbit) * 4, tz = hero.z + Math.cos(e.orbit) * 4;
+        const tx = hero.x + Math.sin(e.orbit) * orbitR, tz = hero.z + Math.cos(e.orbit) * orbitR;
         step(e, tx - e.x, tz - e.z, G.speed * 0.6, dt);
         turn(e, hero.x, hero.z);
-        e.y = 0.9 + 0.15 * Math.sin(e.orbit * 4);
+        e.y = hover + 0.15 * Math.sin(e.orbit * 4);
         if (e.cd <= 0 && Math.hypot(hero.x - e.x, hero.z - e.z) < 9) {
           e.state = "swoop"; e.hitDone = false;
           const l = Math.hypot(hero.x - e.x, hero.z - e.z) || 1;
@@ -340,12 +348,59 @@ export function createEnemies(scene, quality = "low") {
         e.x += e.dx * G.speed * 2.2 * dt;
         e.z += e.dz * G.speed * 2.2 * dt;
         e.facing = Math.atan2(e.dx, e.dz);
-        e.y += (0.15 - e.y) * Math.min(1, dt * 10);
+        e.y += (low - e.y) * Math.min(1, dt * 10);
         if (!e.hitDone && Math.hypot(hero.x - e.x, hero.z - e.z) < 0.9 && !clears(hero, DODGE.swoop)) { e.hitDone = true; hero.hit(G.dmg); }
         if (e.t <= 0) { e.state = "recover"; e.t = 0.8; }
       } else {
-        e.y += (0.9 - e.y) * Math.min(1, dt * 3);
+        e.y += (hover - e.y) * Math.min(1, dt * 3);
         if (e.t <= 0) { e.state = "move"; e.cd = G.swoopCd; }
+      }
+    },
+    bat(e, dt, hero) {
+      e.orbit += dt * (1.2 + Math.sin(e.orbit * 3.7) * 0.8); // erratic
+      AI.gargoyle(e, dt, hero, null, ENEMIES.bat, 1.35, 0.35, 2.5);
+    },
+    // Tunnels toward its target (only a dust trail shows), warns with a ring under it, erupts, stays up a moment.
+    burrower(e, dt, hero) {
+      const B = ENEMIES.burrower;
+      e.t -= dt; e.cd -= dt;
+      if (e.state === "move") {
+        e.immune = true;
+        e.y += (-1.4 - e.y) * Math.min(1, dt * 8);
+        step(e, hero.x - e.x, hero.z - e.z, B.speed, dt);
+        if ((e.dust = (e.dust ?? 0) - dt) <= 0) { e.dust = 0.3; fx?.dust(e.x, e.z); }
+        if (e.cd <= 0 && Math.hypot(hero.x - e.x, hero.z - e.z) < 1.2) {
+          e.state = "warn"; e.t = B.warn; e.cx = hero.x; e.cz = hero.z;
+          fx?.ring(e.cx, e.cz, B.radius, B.warn);
+        }
+      } else if (e.state === "warn") {
+        step(e, e.cx - e.x, e.cz - e.z, B.speed * 2, dt); // slides under the mark
+        if (e.t <= 0) {
+          e.state = "erupt"; e.t = 0.2; e.x = e.cx; e.z = e.cz; e.immune = false;
+          fx?.hitSpark(e.cx, e.cz, B.dmg * 2); fx?.dust(e.cx, e.cz);
+          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= B.radius && !clears(hero, DODGE.slam)) hero.hit(B.dmg);
+        }
+      } else if (e.state === "erupt") {
+        e.y += -e.y * Math.min(1, dt * 20);
+        if (e.t <= 0) { e.state = "recover"; e.t = B.up; e.y = 0; }
+      } else if (e.t <= 0) { e.state = "move"; e.cd = B.rest; } // back under
+      turn(e, hero.x, hero.z);
+    },
+    // Keeps its distance and throws 3 crystal shards in a spread.
+    shardling(e, dt, hero, projectiles) {
+      const S = ENEMIES.shardling, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
+      e.cd -= dt;
+      turn(e, hero.x, hero.z);
+      if (d < S.keepDist - 1) step(e, -dx, -dz, 2.2, dt);
+      else if (d > S.keepDist + 1) step(e, dx, dz, 2.2, dt);
+      else step(e, dz, -dx, 0.7, dt);
+      if (e.cd <= 0 && d < 13 && d > 0.01) {
+        e.cd = S.fireCd;
+        const a0 = Math.atan2(dx, dz);
+        for (let k = -1; k <= 1; k++) {
+          const a = a0 + (k * S.spread * Math.PI) / 180;
+          projectiles.fire({ x: e.x + Math.sin(a) * 0.5, z: e.z + Math.cos(a) * 0.5, dx: Math.sin(a), dz: Math.cos(a), speed: S.shardSpeed, dmg: S.dmg, from: "enemy", kind: "shard" });
+        }
       }
     },
     archer(e, dt, hero, projectiles) {

@@ -3,7 +3,8 @@ import { toonMaterial } from "./toon.js";
 import { STYLES } from "./styles.js";
 import { ENEMY_PIVOTS, GLOW_PART } from "../world/models.js";
 
-const DEFINE = { knight: "ACTOR_KNIGHT", gargoyle: "ACTOR_GARGOYLE", archer: "ACTOR_ARCHER", hollow_regent: "ACTOR_REGENT" };
+const DEFINE = { knight: "ACTOR_KNIGHT", gargoyle: "ACTOR_GARGOYLE", archer: "ACTOR_ARCHER", hollow_regent: "ACTOR_REGENT",
+  burrower: "ACTOR_BURROWER", shardling: "ACTOR_SHARDLING", bat: "ACTOR_GARGOYLE" }; // a bat flaps like a gargoyle
 
 // Bends an enemy's limbs in the vertex shader. aPart is the vertex's part id (+16 on glowing pieces), aPose the
 // instance's enemyPose out: (walk phase, action id from core/enemyPose ACTIONS, action progress 0..1, flash).
@@ -62,6 +63,22 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   }
   else if (id == 5) r.x = sw * 0.3; else if (id == 6) r.x = -sw * 0.3;
   b = vec3(-0.06 * e, 0.0, sw * 0.05 * rest);
+#elif defined(ACTOR_BURROWER)
+  // 1, 2 mandibles: a chew while tunnelling, wide open over the warning, a snap and a rear-up on the eruption.
+  float open = 0.15 + 0.1 * sw;
+  if (act == 1) open = 0.15 + 0.6 * smoothstep(0.0, 1.0, t);
+  else if (act == 2) { open = 0.75 * (1.0 - t); b.x = -0.55 * (1.0 - t); }
+  else if (act == 3) { open = 0.2; b.x = -0.25 * (1.0 - smoothstep(0.0, 1.0, t)); }
+  if (id == 1) r.y = -open; else if (id == 2) r.y = open;
+  tilt = 0.3; sink = 0.3;
+#elif defined(ACTOR_SHARDLING)
+  // 1 throwing arm: swings back over the draw, whips forward on the throw.
+  float e = 0.0;
+  if (act == 5) e = smoothstep(0.0, 0.8, t);
+  else if (act == 3) e = -1.2 * (1.0 - t);
+  if (id == 1) r.x = 1.9 * e + sw * 0.2;
+  bo.y = abs(sw) * 0.04;
+  b.z = sw * 0.06;
 #elif defined(ACTOR_REGENT)
   // 1, 2 legs; 3, 4 arms and 5 the greatsword, all three turning about the shoulder line.
   float arms = 0.0;

@@ -12,6 +12,11 @@ export const ENEMIES = {
   knight: { hp: 40, dmg: 12, speed: 2.6, range: 1.6, windup: 0.5 },
   gargoyle: { hp: 25, dmg: 10, speed: 5, swoopCd: 2.5 },
   archer: { hp: 20, dmg: 8, arrowSpeed: 12, fireCd: 2, keepDist: 6 },
+  // The Hollow Deep. A burrower tunnels under its target, warns (a ring) for `warn` s, erupts within `radius`, then
+  // stays up (hittable) for `up` s. A shardling throws 3 shards `spread` degrees apart. Bats come 3 to a slot.
+  burrower: { hp: 30, dmg: 14, speed: 3.4, warn: 0.8, radius: 1.0, up: 1.0, rest: 1.5 },
+  shardling: { hp: 22, dmg: 7, shardSpeed: 10, fireCd: 2.4, keepDist: 6, spread: 15 },
+  bat: { hp: 8, dmg: 6, speed: 6, swoopCd: 2.2 },
 };
 export const BOSS = { id: "hollow_regent", name: "The Hollow Regent", hp: 600, slam: { dmg: 20, radius: 3.5, cd: 4 }, sweep: { dmg: 15, range: 5, cd: 6 }, summonAt: 0.5, summon: 2 };
 
