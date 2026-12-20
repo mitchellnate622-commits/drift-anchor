@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { outlineFor } from "../render/toon.js";
 
 // Positions, normals and index only: toon materials here use no textures, so uvs are dropped.
-// With `colors` (one THREE.Color per geometry) it also writes a vertex color attribute,
+// With `colors` (one THREE.Color per geometry; null keeps that geometry's own color attribute) it also writes a
+// vertex color attribute,
 // with `parts` (one number per geometry) a float `aPart` attribute.
 export function mergeGeometries(geoms, colors, parts) {
   let nv = 0, ni = 0;
@@ -17,7 +18,8 @@ export function mergeGeometries(geoms, colors, parts) {
     const n = g.attributes.position.count;
     pos.set(g.attributes.position.array, v * 3);
     nor.set(g.attributes.normal.array, v * 3);
-    if (col) for (let k = 0; k < n; k++) colors[gi].toArray(col, (v + k) * 3);
+    if (col && !colors[gi]) col.set(g.attributes.color.array.subarray(0, n * 3), v * 3);
+    else if (col) for (let k = 0; k < n; k++) colors[gi].toArray(col, (v + k) * 3);
     if (part) part.fill(parts[gi], v, v + n);
     if (g.index) for (const k of g.index.array) idx[i++] = k + v;
     else for (let k = 0; k < n; k++) idx[i++] = k + v;

@@ -1036,6 +1036,7 @@ function testHooks() {
     },
     feel: () => ({ freezeLeft: feel.freezeLeft, shakeMag: feel.mag, enabled: feel.enabled }),
     // Triangles of the hero meshes drawn now (body in third person, the hand in first).
+    gripGap() { const { grip, lHand } = hero.obj.userData; return grip.getWorldPosition(new THREE.Vector3()).distanceTo(lHand.getWorldPosition(new THREE.Vector3())); },
     heroTris() {
       let n = 0;
       hero.obj.traverseVisible((m) => { if (m.isMesh) n += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3; });

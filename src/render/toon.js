@@ -3,14 +3,19 @@ import * as THREE from "three";
 const toonCache = new Map();
 // Five soft steps; LinearFilter blends between them so the bands read as a gentle gradient.
 const RAMP = [0.35, 0.55, 0.72, 0.87, 1.0];
+let ramp;
+const gradientRamp = () => {
+  if (ramp) return ramp;
+  ramp = new THREE.DataTexture(Uint8Array.from(RAMP, (v) => Math.round(v * 255)), RAMP.length, 1, THREE.RedFormat);
+  ramp.minFilter = ramp.magFilter = THREE.LinearFilter;
+  ramp.needsUpdate = true;
+  return ramp;
+};
 export function toonMaterial({ color, emissive } = {}) {
   const key = `${color}|${emissive}`;
   let m = toonCache.get(key);
   if (m) return m;
-  const gradientMap = new THREE.DataTexture(Uint8Array.from(RAMP, (v) => Math.round(v * 255)), RAMP.length, 1, THREE.RedFormat);
-  gradientMap.minFilter = gradientMap.magFilter = THREE.LinearFilter;
-  gradientMap.needsUpdate = true;
-  m = new THREE.MeshToonMaterial({ color, gradientMap });
+  m = new THREE.MeshToonMaterial({ color, gradientMap: gradientRamp() });
   if (emissive !== undefined) m.emissive = new THREE.Color(emissive);
   toonCache.set(key, m);
   return m;
@@ -66,9 +71,18 @@ export function withHeroDepth(m, key, patch = (f) => f) {
   return m;
 }
 
+// The Wanderer's look: the mobs' toon bands, faceted, with a faint cyan rim so he still reads in a crowd.
 export function heroMaterial(color) {
-  return withHeroDepth(new THREE.MeshStandardMaterial({ color, roughness: 0.5 }), "hero-v1", (f) => f
+  return withHeroDepth(new THREE.MeshToonMaterial({ color, gradientMap: gradientRamp(), flatShading: true }), "hero-toon-v1", (f) => f
     .replace("#include <opaque_fragment>", `
-        outgoingLight += vec3(0.35, 0.85, 1.0) * pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.0);
+        outgoingLight += vec3(0.35, 0.85, 1.0) * 0.4 * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
         #include <opaque_fragment>`));
+}
+
+// The Wanderer's ink line: outlineFor's inflated back faces, also hidden behind the world (hero-depth discard).
+// Its own colour and thickness key, so no world outline shares the patched material.
+export function heroOutline(mesh) {
+  const o = outlineFor(mesh, { color: "#0d0a12", thickness: 0.012 });
+  if (o.material.customProgramCacheKey() !== "hero-ink-v1") withHeroDepth(o.material, "hero-ink-v1");
+  return o;
 }

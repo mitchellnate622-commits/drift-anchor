@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { fpHand, FP_REST } from "../core/fpHand.js";
-import { heroMaterial, withHeroDepth } from "../render/toon.js";
+import { heroMaterial, heroOutline, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
 import { JOINTS, createPose, heroPose } from "../core/heroPose.js";
+import { twoBone } from "../core/reach.js";
 
 // Every model faces +z (Object3D.lookAt points +z at the target) and stands on y = 0.
 const { Box, Cyl, Cone, Ico, Sphere, Torus } = {
@@ -60,25 +61,31 @@ export function createBlobs(cap) {
 
 const CYAN = "#5ff4ff";
 const HIP_Y = 0.95, BLADE_LEN = 0.97;
-// The blade's rest in the fist: tipped 0.6 rad forward-down, turned 0.45 rad outward so it clears the silhouette.
-const BLADE_REST = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.6, -0.45, 0, "YXZ"));
+// Shoulder pivot (spine space), upper arm and forearm-to-fist lengths: the left arm's reach uses the same numbers.
+const ARM_X = 0.26, ARM_Y = 0.43, UPPER = 0.3, FORE = 0.29;
+const GRIP_Z = -0.17; // the left fist's place on the grip, along the blade's axis below the right fist
+// The blade's rest in the fist: tipped 0.6 rad forward-down, turned 0.2 rad outward (both hands can reach the grip).
+const BLADE_REST = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.6, -0.2, 0, "YXZ"));
 
 // The Wanderer: a rig of pivots (names from core/heroPose JOINTS) posed each frame by applyHeroPose.
-// Parts that share a joint and a material are merged into one mesh (16 meshes, about 1.3k triangles).
+// Faceted and toon-shaded like the mobs. Each joint's plain parts merge into one vertex-coloured mesh with an ink
+// outline; glowing parts (mask, gear, rune line) are a mesh each. About 1k triangles.
 export function makeHero() {
   const hero = new THREE.Group();
   const body = new THREE.Group();
-  const coat = heroMaterial("#2a3442"), trim = heroMaterial("#c3cad6"), dark = heroMaterial("#17161c");
-  coat.side = THREE.DoubleSide; // the open-front coat skirt shows its lining
+  const skin = heroMaterial("#ffffff"); // the plain parts: vertex colours
+  skin.vertexColors = true;
+  skin.side = THREE.DoubleSide; // the open coat skirt and hood show their lining
   const mask = heroMaterial("#e9f6f8");
   mask.emissive.set(CYAN);
   mask.emissiveIntensity = 0.55;
   const gear = heroMaterial("#1c2c34");
   gear.emissive.set(CYAN);
   gear.emissiveIntensity = 1.6;
-  const blade = heroMaterial("#d8fbff");
+  const blade = heroMaterial("#d8fbff"); // hero.js finds the Rift Blade by this colour (Ember Blade, hurt flash)
   blade.emissive.set(CYAN);
-  blade.emissiveIntensity = 0.7;
+  blade.emissiveIntensity = 1.4;
+  const COAT = "#2e3a4c", COAT2 = "#222a38", TRIM = "#c9d0da", DARK = "#1b1a22", LEATHER = "#4a3426", METAL = "#7c8798", STEEL = "#cfdde4";
 
   const joints = {};
   const J = (name, parent, x, y, z) => {
@@ -95,70 +102,92 @@ export function makeHero() {
   J("scarf", spine, 0, 0.5, -0.1);
   J("coat", hips, 0, 0, 0);
   for (const [s, side] of [[1, "l"], [-1, "r"]]) { // the hero faces +z, so its left is +x
-    J(side + "Fore", J(side + "Arm", spine, 0.28 * s, 0.43, 0), 0, -0.3, 0);
+    J(side + "Fore", J(side + "Arm", spine, ARM_X * s, ARM_Y, 0), 0, -UPPER, 0);
     J(side + "Shin", J(side + "Thigh", hips, 0.11 * s, -0.03, 0), 0, -0.44, 0);
   }
   J("blade", joints.rFore, 0, -0.31, 0);
 
-  const parts = []; // [joint, material, geometry, in the afterimage silhouette]
-  const add = (j, m, g, ghost = true) => parts.push([joints[j], m, g, ghost]);
-  // Torso: chest, collar/scarf wrap, belt, lapels and the Anchor gear.
-  add("spine", coat, place(Cyl(0.215, 0.175, 0.5, 10), 0, 0.25, 0, 0, 0, 0, 1, 1, 0.78));
-  add("spine", trim, place(Cyl(0.12, 0.165, 0.16, 10, true), 0, 0.53), false);
-  add("spine", trim, place(Cyl(0.185, 0.185, 0.07, 10, true), 0, 0.03, 0, 0, 0, 0, 1, 1, 0.8), false);
-  for (const s of [1, -1]) add("spine", trim, place(Box(0.05, 0.36, 0.02), 0.075 * s, 0.3, 0.155, 0, 0, -0.3 * s), false);
-  add("spine", gear, place(Torus(0.075, 0.022, 4, 12), 0, 0.3, 0.175), false);
-  add("spine", gear, place(Cyl(0.03, 0.03, 0.04, 6), 0, 0.3, 0.175, Math.PI / 2), false);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    add("spine", gear, place(Box(0.032, 0.032, 0.03), Math.sin(a) * 0.105, 0.3 + Math.cos(a) * 0.105, 0.175, 0, 0, -a), false);
+  const parts = []; // [joint, colour or glow material, geometry, in the afterimage silhouette]
+  const add = (j, c, g, ghost = false) => parts.push([joints[j], c, g, ghost]);
+  // Torso: a faceted chest wider at the shoulders, a darker chest plate, lapels, belt, buckle, pouch, the Anchor gear.
+  add("spine", COAT, place(Cyl(0.235, 0.165, 0.5, 6), 0, 0.25, 0, 0, Math.PI / 6, 0, 1, 1, 0.72), true);
+  add("spine", COAT2, place(Cyl(0.2, 0.15, 0.3, 6), 0, 0.33, 0.04, 0, Math.PI / 6, 0, 1, 1, 0.7));
+  add("spine", TRIM, place(Cyl(0.13, 0.18, 0.14, 6, true), 0, 0.53, 0, 0, Math.PI / 6));
+  add("spine", LEATHER, place(Cyl(0.19, 0.18, 0.07, 6), 0, 0.03, 0, 0, Math.PI / 6, 0, 1, 1, 0.78));
+  add("spine", METAL, place(Box(0.07, 0.06, 0.03), 0, 0.03, 0.15));
+  add("spine", LEATHER, place(Box(0.08, 0.09, 0.06), -0.13, -0.02, 0.09, 0, 0.5));
+  for (const s of [1, -1]) add("spine", TRIM, place(Box(0.05, 0.34, 0.02), 0.075 * s, 0.31, 0.155, 0, 0, -0.3 * s));
+  add("spine", gear, place(Torus(0.075, 0.022, 4, 8), 0, 0.3, 0.17));
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    add("spine", gear, place(Box(0.03, 0.03, 0.03), Math.sin(a) * 0.105, 0.3 + Math.cos(a) * 0.105, 0.17, 0, 0, -a));
   }
-  // Head: hood with a swept-back point, the glowing mask and its eye slits.
-  add("head", dark, place(Sphere(0.15, 10, 8), 0, 0.13, -0.01, 0, 0, 0, 1, 1.1, 1.05));
-  add("head", dark, place(Cone(0.08, 0.22, 6), 0, 0.2, -0.15, -1.25));
-  add("head", dark, place(Cyl(0.06, 0.07, 0.1, 6), 0, 0.02), false);
-  add("head", mask, place(Cyl(0.115, 0.1, 0.05, 8), 0, 0.12, 0.15, Math.PI / 2, 0, 0, 1, 1, 1.25));
-  for (const s of [1, -1]) add("head", dark, place(Box(0.065, 0.016, 0.02), 0.045 * s, 0.14, 0.18, 0, 0, 0.25 * s), false);
-  // Scarf tails, hanging from the back of the neck.
-  for (const s of [1, -1]) add("scarf", trim, place(Box(0.09, 0.55, 0.02), 0.05 * s, -0.27, -0.04, 0, 0, 0.06 * s));
-  // Long coat: a skirt open at the front (so the legs stride through) and two back tails.
-  add("coat", coat, place(new THREE.CylinderGeometry(0.2, 0.37, 0.62, 12, 1, true, 0.7, Math.PI * 2 - 1.4), 0, -0.29));
-  for (const s of [1, -1]) add("coat", coat, place(Box(0.14, 0.3, 0.015), 0.09 * s, -0.74, -0.37, 0.28));
+  // Head: a pointed hood swept back, the glowing mask and its eye slits.
+  add("head", DARK, place(Cone(0.18, 0.46, 7), 0, 0.2, -0.04, -0.32, 0, 0, 1, 1, 1.05), true);
+  add("head", DARK, place(Cyl(0.18, 0.2, 0.12, 7, true), 0, 0.02, -0.01));
+  add("head", mask, place(Cyl(0.1, 0.085, 0.045, 6), 0, 0.11, 0.13, Math.PI / 2, 0, 0, 1, 1, 1.3));
+  for (const s of [1, -1]) add("head", DARK, place(Box(0.06, 0.016, 0.02), 0.04 * s, 0.13, 0.16, 0, 0, 0.3 * s));
+  // Scarf: two long tapered tails from the back of the neck.
+  for (const s of [1, -1]) add("scarf", TRIM, place(Cyl(0.05, 0.028, 0.62, 4), 0.045 * s, -0.3, -0.04, 0, Math.PI / 4, 0.07 * s, 1, 1, 0.3), true);
+  // Coat: a faceted skirt open at the front (so the legs stride through), a shorter over-layer, pointed back tails.
+  add("coat", COAT, place(new THREE.CylinderGeometry(0.2, 0.39, 0.64, 7, 1, true, 0.75, Math.PI * 2 - 1.5), 0, -0.3), true);
+  add("coat", COAT2, place(new THREE.CylinderGeometry(0.205, 0.3, 0.3, 7, 1, true, 0.9, Math.PI * 2 - 1.8), 0, -0.1));
+  for (const s of [1, -1]) add("coat", COAT, place(Cone(0.1, 0.34, 3), 0.09 * s, -0.76, -0.36, Math.PI + 0.28, 0, 0, 1, 1, 0.25), true);
   for (const side of ["l", "r"]) {
-    add(side + "Arm", coat, place(Sphere(0.085, 8, 6), 0, -0.01), false);
-    add(side + "Arm", coat, place(Cyl(0.075, 0.065, 0.3, 8), 0, -0.15));
-    add(side + "Fore", coat, place(Cyl(0.063, 0.055, 0.24, 8), 0, -0.12));
-    add(side + "Fore", coat, place(Cyl(0.08, 0.072, 0.07, 8), 0, -0.2), false);
-    add(side + "Fore", coat, place(Box(0.075, 0.1, 0.09), 0, -0.29));
-    add(side + "Thigh", dark, place(Cyl(0.085, 0.068, 0.44, 8), 0, -0.22));
-    add(side + "Shin", dark, place(Cyl(0.064, 0.05, 0.36, 8), 0, -0.2));
-    add(side + "Shin", dark, place(Cyl(0.075, 0.07, 0.16, 8), 0, -0.36), false);
-    add(side + "Shin", dark, place(Box(0.11, 0.09, 0.22), 0, -0.435, 0.04));
+    const s = side === "l" ? 1 : -1;
+    add(side + "Arm", METAL, place(new THREE.SphereGeometry(0.115, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), 0.015 * s, 0.01, 0, 0, 0, -0.35 * s, 1, 0.8, 1)); // pauldron
+    add(side + "Arm", COAT, place(Cyl(0.07, 0.056, 0.3, 6), 0, -0.15), true);
+    add(side + "Fore", LEATHER, place(Cyl(0.058, 0.048, 0.24, 6), 0, -0.12), true);
+    add(side + "Fore", METAL, place(Cyl(0.078, 0.06, 0.1, 6), 0, -0.19)); // bracer
+    add(side + "Fore", DARK, place(Ico(0.05), 0, -FORE, 0.01, 0, 0, 0, 1, 1.25, 1.1)); // gauntlet fist
+    add(side + "Thigh", DARK, place(Cyl(0.085, 0.062, 0.44, 6), 0, -0.22), true);
+    add(side + "Shin", DARK, place(Cyl(0.06, 0.05, 0.3, 6), 0, -0.17), true);
+    add(side + "Shin", LEATHER, place(Cyl(0.085, 0.066, 0.12, 6), 0, -0.3)); // boot cuff
+    add(side + "Shin", LEATHER, place(Cyl(0.035, 0.075, 0.24, 5), 0, -0.42, 0.06, Math.PI / 2, 0, 0, 1, 1, 0.55), true); // pointed boot
   }
-  // The Rift Blade, built along +z from the fist, then set to BLADE_REST in the hand.
-  for (const [g, ghost] of [
-    [place(Cyl(0.022, 0.022, 0.2, 6), 0, 0, 0, Math.PI / 2), false],
-    [place(Sphere(0.035, 6, 4), 0, 0, -0.11), false],
-    [place(Box(0.2, 0.035, 0.05), 0, 0, 0.11), true],
-    [place(Cyl(0.03, 0.045, 0.7, 4), 0, 0, 0.48, Math.PI / 2, 0, 0, 1, 1, 0.3), true], // flat diamond section, edges at +-x
-    [place(Cone(0.03, 0.14, 4), 0, 0, 0.9, Math.PI / 2, 0, 0, 1, 1, 0.3), true],
-  ]) add("blade", blade, g.applyMatrix4(BLADE_REST), ghost);
+  // The Rift Blade as a two-hander, built along +z from the right fist, then set to BLADE_REST in the hand: a long
+  // wrapped grip (the left fist closes on it at GRIP_Z), swept crossguard, steel blade with a glowing rune line.
+  for (const [c, g, ghost] of [
+    [LEATHER, place(Cyl(0.024, 0.024, 0.3, 6), 0, 0, -0.1, Math.PI / 2)],
+    [METAL, place(Ico(0.04), 0, 0, -0.27)],
+    [METAL, place(Box(0.1, 0.04, 0.05), 0, 0, 0.07), true],
+    [METAL, place(Cone(0.03, 0.16, 4), 0.12, 0.02, 0.07, 0, 0, -1.9)],
+    [METAL, place(Cone(0.03, 0.16, 4), -0.12, 0.02, 0.07, 0, 0, 1.9)],
+    [STEEL, place(Cyl(0.032, 0.048, 0.72, 4), 0, 0, 0.46, Math.PI / 2, 0, 0, 1, 1, 0.28), true], // flat diamond section
+    [STEEL, place(Cone(0.032, 0.16, 4), 0, 0, 0.9, Math.PI / 2, 0, 0, 1, 1, 0.28), true],
+    [blade, place(Box(0.012, 0.016, 0.52), 0, 0, 0.42)],
+  ]) add("blade", c, g.applyMatrix4(BLADE_REST), ghost);
 
-  const byJoint = new Map();
-  for (const [j, m, g] of parts) {
+  const byJoint = new Map(); // joint -> Map(colour string or material -> [geometries])
+  for (const [j, c, g] of parts) {
     if (!byJoint.has(j)) byJoint.set(j, new Map());
-    const mats = byJoint.get(j);
-    if (!mats.has(m)) mats.set(m, []);
-    mats.get(m).push(g);
+    const m = byJoint.get(j);
+    if (!m.has(c)) m.set(c, []);
+    m.get(c).push(g);
   }
-  for (const [j, mats] of byJoint) for (const [m, gs] of mats) {
-    const mesh = new THREE.Mesh(mergeGeometries(gs), m);
+  for (const [j, byC] of byJoint) {
+    const plain = [], colors = [];
+    for (const [c, gs] of byC) {
+      if (typeof c === "string") { for (const g of gs) { plain.push(g); colors.push(new THREE.Color(c)); } continue; }
+      const glow = new THREE.Mesh(mergeGeometries(gs), c);
+      glow.userData.body = true;
+      j.add(glow);
+    }
+    if (!plain.length) continue;
+    const mesh = new THREE.Mesh(mergeGeometries(plain, colors), skin);
     mesh.userData.body = true;
+    mesh.add(heroOutline(mesh));
     j.add(mesh);
   }
   const bladeTip = new THREE.Object3D();
   bladeTip.position.set(0, 0, BLADE_LEN).applyMatrix4(BLADE_REST);
   joints.blade.add(bladeTip);
+  const grip = new THREE.Object3D(); // where the left fist closes on the grip
+  grip.position.set(0, 0, GRIP_Z).applyMatrix4(BLADE_REST);
+  joints.blade.add(grip);
+  const lHand = new THREE.Object3D(); // the left fist
+  lHand.position.set(0, -FORE, 0);
+  joints.lFore.add(lHand);
 
   const halo = new THREE.Sprite(withHeroDepth(new THREE.SpriteMaterial({
     map: radialTexture(), color: CYAN, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
@@ -174,13 +203,21 @@ export function makeHero() {
   const ghost = mergeGeometries(parts.filter((q) => q[3]).map(([j, , g]) => g.clone().applyMatrix4(j.matrixWorld)));
   for (const q of parts) q[2].dispose();
 
-  // First-person hand in camera space (-z forward): sleeve, glove and the Rift Blade.
+  // First-person hand in camera space (-z forward): sleeve, glove, the Rift Blade's guard and blade tilted forward,
+  // and the left fist on the grip below, its sleeve coming in from the lower left.
   const hand = new THREE.Group();
+  const fpCoat = heroMaterial(COAT), fpDark = heroMaterial(DARK), fpMetal = heroMaterial(METAL), fpLeather = heroMaterial(LEATHER);
+  const AX = new THREE.Vector3(0, Math.cos(0.8), -Math.sin(0.8)); // the blade's axis, tilted forward away from the eye
+  const left = new THREE.Vector3(0, -0.08, -0.08).addScaledVector(AX, -0.16); // the left fist, down the grip
+  const sleeve = new THREE.Vector3(-0.3, -0.22, 0.25).normalize();
   for (const [m, g] of [
-    [coat, place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, Math.PI / 2)],
-    [dark, place(Box(0.09, 0.1, 0.11), 0, 0, -0.08)],
-    [dark, place(Box(0.2, 0.03, 0.05), 0, 0.06, -0.09, -0.8)],
-    [blade, place(Box(0.035, 0.7, 0.012), 0, 0.3, -0.34, -0.8)], // tilted forward, away from the eye
+    [fpCoat, place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, Math.PI / 2)],
+    [fpDark, place(Box(0.09, 0.1, 0.11), 0, 0, -0.08)],
+    [fpLeather, place(Cyl(0.022, 0.022, 0.24, 6), 0, -0.08, -0.08, -0.8).translate(...AX.clone().multiplyScalar(-0.1).toArray())],
+    [fpDark, place(Ico(0.055), left.x, left.y, left.z, 0, 0, 0, 1, 1.2, 1.1)],
+    [fpCoat, Cyl(0.05, 0.06, 0.34, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sleeve)).translate(...left.clone().addScaledVector(sleeve, 0.2).toArray())],
+    [fpMetal, place(Box(0.2, 0.03, 0.05), 0, 0.06, -0.09, -0.8)],
+    [blade, place(Box(0.035, 0.7, 0.012), 0, 0.3, -0.34, -0.8)],
   ]) hand.add(new THREE.Mesh(g, m));
   hand.rotation.set(0, 0.15, -0.15);
   hand.updateMatrix();
@@ -189,7 +226,7 @@ export function makeHero() {
   hand.visible = false;
   hero.add(hand);
 
-  hero.userData = { body, hand, blobR: 0.45, joints, bladeTip, ghost, gear, halo };
+  hero.userData = { body, hand, blobR: 0.45, joints, bladeTip, grip, lHand, ghost, gear, halo };
   return hero;
 }
 
@@ -211,7 +248,10 @@ export function makeRemoteHero(tint) {
   applyHeroPose(src, pose);
   src.updateMatrixWorld(true);
   src.userData.body.traverse((m) => {
-    if (m.isMesh && m.material.side !== THREE.BackSide) { gs.push(m.geometry.clone().applyMatrix4(m.matrixWorld)); cs.push(m.material.color); }
+    if (m.isMesh && m.material.side !== THREE.BackSide) { // not the ink outlines
+      gs.push(m.geometry.clone().applyMatrix4(m.matrixWorld));
+      cs.push(m.geometry.attributes.color ? null : m.material.color); // null: keep its vertex colours
+    }
   });
   const mat = heroMaterial(tint);
   mat.vertexColors = true;
@@ -230,7 +270,7 @@ export function heroShadowProxy(hero) {
   const group = new THREE.Group(), pairs = [];
   const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); // only its side and visible are read (shadow pass)
   hero.userData.body.traverse((m) => {
-    if (!m.isMesh) return;
+    if (!m.isMesh || m.material.side === THREE.BackSide) return; // the ink outlines cast no shadow
     const p = new THREE.Mesh(m.geometry, mat);
     p.castShadow = true;
     p.layers.set(1);
@@ -280,6 +320,22 @@ export function applyHeroPose(hero, pose) {
     b[ax] = Math.abs(slope) < 0.05 ? a : a + Math.max(-1, Math.min(1, (TIP_MIN - y) / slope));
     y = tipY(j.blade, tip);
   }
+  gripLeft(hero);
+}
+
+// Both hands on the sword: the left arm reaches (core/reach twoBone, in the spine's frame) so its fist lands on the
+// grip, whatever the pose did with it. The elbow bends out, down and back.
+const SHOULDER = [ARM_X, ARM_Y, 0], POLE = [0.6, -0.6, -0.5], DOWN = new THREE.Vector3(0, -1, 0);
+const target = [0, 0, 0], reach = [0, 0, 0, 0, 0, 0], gv = new THREE.Vector3(), dv = new THREE.Vector3(), iq = new THREE.Quaternion();
+function gripLeft(hero) {
+  const { joints: j, grip } = hero.userData;
+  j.spine.updateMatrixWorld(true);
+  j.spine.worldToLocal(grip.getWorldPosition(gv)).toArray(target);
+  twoBone(SHOULDER, target, UPPER, FORE, POLE, reach);
+  j.lArm.quaternion.setFromUnitVectors(DOWN, dv.set(reach[0] - ARM_X, reach[1] - ARM_Y, reach[2]).normalize());
+  dv.set(reach[3] - reach[0], reach[4] - reach[1], reach[5] - reach[2]).normalize().applyQuaternion(iq.copy(j.lArm.quaternion).invert());
+  j.lFore.quaternion.setFromUnitVectors(DOWN, dv);
+  j.lArm.updateMatrixWorld(true);
 }
 
 const TIP_MIN = 0.05; // the tip point; the blade's flat edges sit a few cm lower

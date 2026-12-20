@@ -1106,8 +1106,14 @@ const scenarios = {
     let a = await page.evaluate(() => ({ ...window.__game.hero.anim }));
     console.log("run anim", JSON.stringify(a));
     assert(a.speed > 0.8, `running speed ${a.speed} > 0.8`);
+    // Both hands on the sword: the left fist sits on the grip under the right one.
+    const gap = () => page.evaluate(() => window.__game.gripGap());
+    let gp = await gap();
+    assert(gp < 0.04, `left hand on the grip while running (${gp} m off)`);
     await page.evaluate(() => { window.__game.simulateTouch("end", 1); window.__game.camera.dist = 3.5; }); // closer, so props stay behind the camera
     await page.waitForTimeout(400);
+    gp = await gap();
+    assert(gp < 0.04, `left hand on the grip at idle (${gp} m off)`);
 
     // Hold Attack; pause in slow motion on each combo's strike frame (the first with p >= hitFrac, so within +0.05).
     // That frame is drawn from the hero's right, a little in front (the camera turns after the hero's update); release turns it back.
@@ -1122,6 +1128,8 @@ const scenarios = {
       await page.waitForFunction(() => window.__game.paused(), null, { timeout: 15000 });
       a = await page.evaluate(() => ({ ...window.__game.hero.anim }));
       assert(a.combo === c && Math.abs(a.p - a.hitFrac) <= 0.05, `combo ${c} held at p ${a.p} (hitFrac ${a.hitFrac})`);
+      gp = await gap();
+      assert(gp < 0.04, `left hand on the grip in combo ${c} (${gp} m off)`);
       await page.waitForTimeout(150);
       await h.shot(`hero-swing-${c + 1}`);
       await page.evaluate(() => { window.__game.camera.yaw -= 1.9; window.__game.release(); });
