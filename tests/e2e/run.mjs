@@ -136,6 +136,30 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // The Hollow Deep looks like its own place: cave style and light, 2 point lights per room, tall stalagmites
+  // (no jumping over) and low boulders (stand on them), within the draw budget.
+  async "caves-look"(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    assert((await g(() => window.__game.world())) === "caves", "the run starts in the Hollow Deep");
+    await page.waitForTimeout(600);
+    await h.shot("caves-start");
+    const k = await g(() => window.__game.roomKinds());
+    console.log("caves start", JSON.stringify(k));
+    assert(k.lights === 2, `2 point lights (${k.lights})`);
+    const dir = await g(() => { const q = window.__game; return Object.keys(q.run.rooms()[q.run.roomId()].doors)[0]; });
+    await g((d) => window.__game.run.enterDoor(d), dir);
+    await page.waitForTimeout(600);
+    const c = await g(() => window.__game.roomKinds());
+    console.log("caves next room", JSON.stringify(c));
+    assert(c.lights === 2 && c.tall > 0 && c.low.length > 0 && c.low.every((x) => x > 0.3 && x <= 1.1), `stalagmites and boulders: ${JSON.stringify(c)}`);
+    await h.shot("caves-room");
+    await g(() => window.__game.camera.preset("top"));
+    await page.waitForTimeout(500);
+    await h.shot("caves-top");
+    const calls = (await h.info()).calls;
+    assert(calls <= 150, `calls ${calls} <= 150`);
+  },
   // The room-builder split must leave the Medieval keep exactly as it was: solids, meshes and triangles per room type
   // (recorded before the split, seeded rooms). Then a world switch and back leaves no trace of the other world.
   async worlds(page, h) {
@@ -1567,7 +1591,8 @@ try {
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
   const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard"].includes(name);
-  await page.goto(`http://localhost:8080/?test=1${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
+  const world = { "caves-look": "caves" }[name]; // scenarios that start in another world (test-only ?world=)
+  await page.goto(`http://localhost:8080/?test=1${world ? `&world=${world}` : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

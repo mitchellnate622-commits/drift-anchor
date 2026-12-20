@@ -228,5 +228,5 @@ export function buildRoom(room, world, rng) {
     rockMesh.material.dispose();
     for (const l of lights) group.remove(l);
   };
-  return { group, ceiling, passages, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids, dispose };
+  return { group, ceiling, passages, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids, lights, dispose };
 }

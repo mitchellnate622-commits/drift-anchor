@@ -667,6 +667,7 @@ function enterRift() {
 }
 
 function startRun(seed, boons = [], guests = []) {
+  applyWorld(WORLDS[test && params.get("world")] ?? WORLDS.medieval); // shortcut: test-only world pick until the chain (Task 4)
   run?.dispose();
   ui.closeDialog();
   hero.setStats(computeStats({}, boons)); // before reset, so Iron Coat and Twin Step start full
@@ -861,6 +862,11 @@ function testHooks() {
     placeHero(x, z, facing) { hero.place(x, z, facing); },
     // Room fingerprints (solids, meshes, triangles) for each room type of a world: the room-builder regression guard.
     world: () => def.id,
+    // The current room's point lights, tall solids (no h, not walls) and low solids' heights.
+    roomKinds() {
+      const rm = run.room();
+      return { lights: rm.lights.length, tall: rm.solids.filter((s) => !s.wall && s.h === undefined).length, low: rm.solids.filter((s) => s.h !== undefined).map((s) => s.h) };
+    },
     roomPrints(worldId) {
       const types = ["start", "combat", "treasure", "shrine", "boss"], out = {};
       types.forEach((type, i) => {
