@@ -136,6 +136,207 @@ async function enterRun(page) {
 }
 
 const scenarios = {
+  // The Deep Maw: safe while burrowed; erupts under the hero after a ring (hits a standing hero); hittable while up;
+  // dives and sends a shockwave ring along the floor; calls bats at half health; its death opens the rift.
+  async maw(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    const maw = () => g(() => window.__game.enemies().find((e) => e.kind === "deep_maw"));
+    const st = (s, t = 12000) => page.waitForFunction((x) => window.__game.enemyState("deep_maw") === x, s, { timeout: t });
+    await g(() => { const G = window.__game; G.clearAll(); G.placeHero(0, 0, 0); G.godMode(false); G.spawn("deep_maw", 1); });
+    const m0 = await maw();
+    assert(m0 && m0.hp === m0.maxHp && m0.maxHp >= 600, `the Maw spawns (${JSON.stringify(m0)})`);
+    // Burrowed: a swing over it does nothing.
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.5, 0), [m0.x, m0.z]);
+    await page.mouse.move(448, 120); await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
+    assert((await maw()).hp === m0.maxHp, "untouchable while burrowed");
+    await g(() => window.__game.placeHero(0, 0, 0));
+    const hp0 = (await g(() => window.__game.hero())).hp;
+    await st("windup");
+    await h.shot("maw-warn");
+    await st("recover", 4000);
+    const hp1 = (await g(() => window.__game.hero())).hp;
+    assert(hp1 < hp0, `the eruption hits a standing hero (${hp0} -> ${hp1})`);
+    await page.waitForTimeout(300);
+    await h.shot("maw-up");
+    const up = await maw();
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [up.x, up.z]);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
+    assert((await maw()).hp < up.hp, "hittable while up");
+    await page.waitForTimeout(1200); // hurt i-frames over
+    const hpD = (await g(() => window.__game.hero())).hp;
+    await st("swoop", 8000);
+    await h.shot("maw-dive");
+    await st("sweep", 5000);
+    await page.waitForTimeout(250);
+    await h.shot("maw-ring");
+    await st("move", 6000);
+    assert((await g(() => window.__game.hero())).hp < hpD, "the dive's shockwave hits a standing hero");
+    console.log("calls", (await h.info()).calls);
+    assert((await h.info()).calls <= 150, "within the draw budget");
+    // Half health: bats.
+    await g(() => { const G = window.__game; G.godMode(true); const m = G.enemies().find((e) => e.kind === "deep_maw"); G.setEnemyHp("deep_maw", Math.floor(m.maxHp / 2) + 2); });
+    await st("recover", 15000);
+    const u2 = await maw();
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [u2.x, u2.z]);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up();
+    await page.waitForFunction(() => window.__game.enemies().filter((e) => e.kind === "bat").length >= 3, null, { timeout: 4000 });
+    // Its death: the rift (the Hollow Deep is the first world here).
+    await g(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
+  },
+  // The Hollow Deep's enemies: a Burrower is safe underground, warns with a ring, erupts (a jump clears it) and can
+  // be hit only while up; a Shardling throws 3 shards; one bat slot is 3 bats; a full crowd stays in budget.
+  async "caves-enemies"(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    const one = (kind) => g((k) => window.__game.enemies().find((e) => e.kind === k), kind);
+    await g(() => { const G = window.__game; G.clearAll(); G.placeHero(0, 0, 0); G.godMode(false); });
+    await page.waitForTimeout(300);
+    // Underground: a swing right over it does nothing.
+    await g(() => window.__game.spawnAt("burrower", 0, 1.3));
+    await page.mouse.move(448, 120); await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(500);
+    const b0 = await one("burrower");
+    assert(b0.hp === b0.maxHp, `untouchable underground (${b0.hp}/${b0.maxHp})`);
+    // Live: it warns (windup) under the hero, erupts, hits a standing hero.
+    await g(() => { const G = window.__game; G.clearAll(); G.placeHero(0, 0, 0); G.spawn("burrower", 1); });
+    const hp0 = (await g(() => window.__game.hero())).hp;
+    await page.waitForFunction(() => window.__game.enemyState("burrower") === "windup", null, { timeout: 8000 });
+    await h.shot("burrower-warn");
+    await page.waitForFunction(() => window.__game.enemyState("burrower") === "recover", null, { timeout: 4000 });
+    const hp1 = (await g(() => window.__game.hero())).hp;
+    assert(hp1 < hp0, `the eruption hits a standing hero (${hp0} -> ${hp1})`);
+    assert((await g(() => window.__game.sounds())).includes("rumble"), "the eruption rumbles (the cave's own sound)");
+    // Up: now it can be hit.
+    const bu = await one("burrower");
+    await g(([x, z]) => window.__game.placeHero(x, z - 1.2, 0), [bu.x, bu.z]);
+    await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
+    assert((await one("burrower"))?.hp < bu.maxHp ?? true, "hit while up");
+    // A jump over the next eruption.
+    await page.waitForTimeout(1300); // past the hurt i-frames
+    await page.waitForFunction(() => window.__game.enemyState("burrower") === "windup", null, { timeout: 8000 });
+    const hp2 = (await g(() => window.__game.hero())).hp;
+    await page.waitForFunction(() => window.__game.enemyProgress("burrower") > 0.55, null, { timeout: 4000 });
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.enemyState("burrower") === "recover", null, { timeout: 4000 });
+    assert((await g(() => window.__game.hero())).hp === hp2, "a jump clears the eruption");
+    // Shardling: a volley of 3.
+    await g(() => { const G = window.__game; G.clearAll(); G.godMode(true); G.placeHero(0, 0, 0); G.spawn("shardling", 1); });
+    await page.waitForFunction(() => window.__game.projectilesActive() >= 3, null, { timeout: 8000 });
+    await h.shot("shardling-volley");
+    // Bats: one slot is three.
+    await g(() => { const G = window.__game; G.clearAll(); G.spawn("bat", 1); });
+    assert((await g(() => window.__game.enemies().filter((e) => e.kind === "bat").length)) === 3, "one bat slot makes 3 bats");
+    await page.waitForTimeout(600);
+    await h.shot("bats");
+    // Budget: six slots of each.
+    await g(() => { const G = window.__game; G.clearAll(); G.spawnTest("burrower", 6); G.spawnTest("shardling", 6); G.spawnTest("bat", 18); });
+    await page.waitForTimeout(500);
+    const calls = (await h.info()).calls;
+    assert(calls <= 150, `calls ${calls} <= 150`);
+  },
+  // A chained run: Medieval's boss opens a rift; crossing heals, keeps perks and the price climb, empties the wallet,
+  // rolls new offers and makes the Hollow Deep harder; its boss wins the run and pays tokens for both worlds.
+  // Then a new run leaves no trace of the cave (fog, programs).
+  async chain(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    await g(() => window.__game.godMode(true));
+    const toBoss = async () => {
+      const rooms = await g(() => window.__game.run.rooms()), boss = rooms.find((r) => r.type === "boss").id;
+      let here = await g(() => window.__game.run.roomId());
+      for (const d of path(rooms, here, boss, -1)) {
+        if ((await g(() => window.__game.run.state())) === "fight") { await g(() => window.__game.killAll()); await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 }); }
+        if ((await g(() => window.__game.run.state())) === "choose") await page.click("#overlay .card >> nth=-1");
+        await page.evaluate(() => document.querySelector("#overlay .dialog[data-kind=intro]") && document.querySelector("#overlay").click());
+        assert(await g((dd) => window.__game.run.enterDoor(dd), d), `door ${d} from ${here}`);
+        here = rooms[here].doors[d];
+        await page.waitForTimeout(120);
+      }
+      await page.waitForFunction(() => window.__game.run.state() === "boss", null, { timeout: 5000 });
+    };
+    assert((await g(() => window.__game.world())) === "medieval", "?world=medieval leads");
+    await toBoss();
+    await g(() => { const G = window.__game; G.giveMotes(40); G.run.buy(0); });
+    const before = await g(() => ({ perks: window.__game.run.perks(), bought: window.__game.run.perksBought(), offers: window.__game.run.offers() }));
+    await g(() => window.__game.placeHero(0, 0, 0)); // standing where the rift will open
+    await g(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
+    assert((await g(() => window.__game.run.state())) !== "victory", "not the last world: no win yet");
+    assert((await g(() => window.__game.run.motes())) > 0, "Motes to lose");
+    await g(() => { const G = window.__game; G.godMode(false); G.hurt(30); G.godMode(true); });
+    await page.waitForTimeout(500);
+    assert((await g(() => window.__game.world())) === "medieval", "standing in the rift as it opens doesn't cross: walk in");
+    await h.shot("chain-rift");
+    await g(() => window.__game.placeHero(5, 0, 0));
+    await page.waitForTimeout(300);
+    await g(() => window.__game.placeHero(0, 0.4, 0));
+    await page.waitForFunction(() => window.__game.world() === "caves", null, { timeout: 5000 }).catch(async (e) => {
+      console.log("DEBUG", JSON.stringify(await g(() => ({ world: window.__game.world(), runWorld: window.__game.runWorld(), paused: window.__game.paused(), hero: window.__game.hero(), rift: window.__game.run.riftOpen(), state: window.__game.run.state(), w: window.__game.run.worldIndex(), dlg: document.querySelector("#overlay .dialog")?.dataset.kind }))));
+      throw e;
+    });
+    const after = await g(() => ({ hero: window.__game.hero(), max: window.__game.stats().maxHp, motes: window.__game.run.motes(), perks: window.__game.run.perks(),
+      bought: window.__game.run.perksBought(), offers: window.__game.run.offers(), w: window.__game.run.worldIndex(), intro: !!document.querySelector("#overlay .dialog[data-kind=intro]") }));
+    console.log("crossed", JSON.stringify({ before, after }));
+    assert(after.w === 1 && after.intro, "world 2 with its intro");
+    assert(after.hero.hp === after.max, "fully healed");
+    assert(after.motes === 0, "the wallet is empty");
+    assert(JSON.stringify(after.perks) === JSON.stringify(before.perks) && after.bought === before.bought, "perks and the price climb kept");
+    await g(() => window.__game.spawn("knight", 1));
+    const kh = await g(() => window.__game.enemies().find((e) => e.kind === "knight").hp);
+    assert(kh === Math.round(40 * 1.25), `world 2 knights have 1.25x health (${kh})`);
+    await g(() => window.__game.killAll());
+    const tokens0 = await g(() => window.__game.save().tokens);
+    await toBoss();
+    await g(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.state() === "victory", null, { timeout: 5000 });
+    await page.waitForSelector("#overlay .dialog[data-kind=end]");
+    const cleared = await g(() => window.__game.run.cleared()), tokens1 = await g(() => window.__game.save().tokens);
+    assert(tokens1 - tokens0 === cleared + 10 + 3, `tokens ${tokens1 - tokens0} = rooms ${cleared} + 2 bosses + win`);
+    await page.click("#overlay .card");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    const progs = [];
+    for (let k = 0; k < 2; k++) {
+      await g(() => window.__game.startRunWith([]));
+      await page.waitForTimeout(500);
+      progs.push(await g(() => window.__game.programs()));
+      assert((await g(() => window.__game.world())) === "medieval" && (await g(() => window.__game.fogHex())) === (await g(async () => (await import("/src/render/styles.js")).STYLES.medieval.fog)), "a new run is back in the keep's fog");
+    }
+    assert(progs[1] === progs[0], `programs stable across runs: ${progs}`);
+  },
+  // The Hollow Deep looks like its own place: cave style and light, 2 point lights per room, tall stalagmites
+  // (no jumping over) and low boulders (stand on them), within the draw budget.
+  async "caves-look"(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a);
+    assert((await g(() => window.__game.world())) === "caves", "the run starts in the Hollow Deep");
+    await page.waitForTimeout(600);
+    await h.shot("caves-start");
+    const k = await g(() => window.__game.roomKinds());
+    console.log("caves start", JSON.stringify(k));
+    assert(k.lights === 2, `2 point lights (${k.lights})`);
+    const dir = await g(() => { const q = window.__game; return Object.keys(q.run.rooms()[q.run.roomId()].doors)[0]; });
+    await g((d) => window.__game.run.enterDoor(d), dir);
+    await page.waitForTimeout(600);
+    const c = await g(() => window.__game.roomKinds());
+    console.log("caves next room", JSON.stringify(c));
+    assert(c.lights === 2 && c.tall > 0 && c.low.length > 0 && c.low.every((x) => x > 0.3 && x <= 1.1), `stalagmites and boulders: ${JSON.stringify(c)}`);
+    await h.shot("caves-room");
+    await g(() => window.__game.camera.preset("top"));
+    await page.waitForTimeout(500);
+    await h.shot("caves-top");
+    const calls = (await h.info()).calls;
+    assert(calls <= 150, `calls ${calls} <= 150`);
+  },
+  // The room-builder split must leave the Medieval keep exactly as it was: solids, meshes and triangles per room type
+  // (recorded before the split, seeded rooms). Then a world switch and back leaves no trace of the other world.
+  async worlds(page, h) {
+    await h.waitReady();
+    const prints = await page.evaluate(() => window.__game.roomPrints("medieval"));
+    const want = { start: [12, 27, 8456], combat: [20, 28, 8916], treasure: [17, 38, 8324], shrine: [17, 38, 8540], boss: [20, 34, 8916] };
+    console.log("medieval prints", JSON.stringify(prints));
+    assert(JSON.stringify(prints) === JSON.stringify(want), `Medieval rooms unchanged: ${JSON.stringify(prints)}`);
+  },
   // Bulwark blocks one hit and comes back after 10 s; Echo Step's ghost draws enemies for 2 s, and a room change clears it.
   async guard(page, h) {
     await h.waitReady();
@@ -367,6 +568,15 @@ const scenarios = {
     await g.mouse.move(448, 120); await g.mouse.down(); await g.waitForTimeout(120); await g.mouse.up();
     await g.waitForFunction(() => window.__game.fxActive().numbers > 0, null, { timeout: 1500 });
     // Only the guest's own hits draw local feedback: a hit with no hero behind it (a fire strip, a burn) is the host's to show.
+    // A burrower above ground is a target on a guest too (its immunity follows the host's, from the snapshot).
+    await page.evaluate(() => window.__game.spawnAt("burrower", 3, 0));
+    await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "burrower"), null, { timeout: 5000 });
+    await g.waitForTimeout(300);
+    assert((await g.evaluate(() => window.__game.enemyImmune("burrower"))) === false, "a surfaced burrower is targetable on a guest");
+    await page.evaluate(() => window.__game.killAll());
+    await g.waitForFunction(() => !window.__game.enemies().some((e) => e.kind === "burrower"), null, { timeout: 5000 });
+    await page.evaluate(([x, z, f]) => window.__game.spawnAt("knight", x + Math.sin(f) * 1.3, z + Math.cos(f) * 1.3), [me1.x, me1.z, me1.facing]);
+    await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
     const local = await g.evaluate(() => window.__game.puppetHits());
     assert(local.own > 0 && local.other === 0, `local feedback only for the guest's own hits: ${JSON.stringify(local)}`);
     await page.evaluate(() => window.__game.killAll());
@@ -411,6 +621,26 @@ const scenarios = {
     assert((await page.evaluate((id) => window.__game.coop.players().find((p) => p.id === id).hp, gid)) === after.hp, "a second payment is refused");
     await walkTo("treasure");
     await g.waitForFunction(() => /Mote cache \+\d+/.test(document.querySelector(".toast")?.textContent ?? ""), null, { timeout: 5000 });
+
+    // The boss falls: the guest sees the rift; a downed, hurt guest crosses with the host and arrives healed, wallet empty.
+    await walkTo("boss");
+    await page.waitForFunction(() => window.__game.run.state() === "boss", null, { timeout: 5000 });
+    await page.evaluate(() => window.__game.placeHero(0, -3, 0));
+    await page.evaluate(() => window.__game.killAll());
+    await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
+    await g.waitForFunction(() => window.__game.coop.mirror().rift, null, { timeout: 5000 });
+    await page.evaluate((id) => window.__game.coop.hurt(id, 9999), gid);
+    await g.waitForFunction(() => window.__game.coop.mirror().dead, null, { timeout: 5000 });
+    assert((await g.evaluate(() => window.__game.coop.mirror().motes)) > 0, "the guest has Motes to lose");
+    await page.waitForTimeout(300);
+    await page.evaluate(() => window.__game.placeHero(0, 0.3, 0)); // walk in
+    await g.waitForFunction(() => window.__game.coop.mirror().w === 1, null, { timeout: 5000 });
+    await g.waitForFunction(() => window.__game.world() !== "medieval" || window.__game.coop.mirror().w === 1, null, { timeout: 5000 });
+    const gm = await g.evaluate(() => ({ ...window.__game.coop.mirror(), world: window.__game.world(), max: window.__game.stats().maxHp }));
+    const hw = await page.evaluate(() => window.__game.world());
+    console.log("co-op crossed", JSON.stringify({ gm, hw }));
+    assert(gm.world === hw && !gm.dead && gm.hp === gm.max && gm.motes === 0 && !gm.rift, `the guest crossed healed, up, wallet empty: ${JSON.stringify(gm)}`);
+    await g.screenshot({ path: "test-results/coop-world2.png" });
 
     // The host leaves: the guest is told and returns to the hub with the run banked as a loss.
     const runs0 = await g.evaluate(() => window.__game.save().runs);
@@ -1536,6 +1766,7 @@ if (!scenarios[name]) { console.error(`Unknown scenario "${name}". Known: ${Obje
 
 const server = spawn("python3", ["-m", "http.server", "8080"], { cwd: root, stdio: "ignore" });
 let browser, failed = false;
+const errs = [];
 try {
   for (let i = 0; ; i++) {
     if (server.exitCode !== null) throw new Error("http.server exited (is port 8080 already in use?)");
@@ -1546,7 +1777,6 @@ try {
   browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
   const ctx = await browser.newContext({ viewport: { width: 896, height: 414 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
-  const errs = [];
   page.on("console", (m) => m.type() === "error" && errs.push("console: " + m.text()));
   page.on("pageerror", (e) => errs.push("pageerror: " + e));
   mkdirSync(`${root}/test-results`, { recursive: true });
@@ -1557,14 +1787,18 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard"].includes(name);
-  await page.goto(`http://localhost:8080/?test=1${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw"].includes(name);
+  // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
+  const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
+  const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);
+  await page.goto(`http://localhost:8080/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }
 } catch (e) {
   failed = true;
   console.error(e);
+  if (errs.length) console.error(errs.join("\n")); // page errors explain most failures
 } finally {
   await browser?.close();
   server.kill();

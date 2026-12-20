@@ -21,6 +21,16 @@ export function createLightRig(def, shadowSize) {
     }
     return [hemi, sun];
   };
-  const world = make(true);
-  return { world, hero: make(false), sun: world[1] };
+  const world = make(true), hero = make(false);
+  return {
+    world, hero, sun: world[1],
+    // A new world's light, on both rigs (the hero stays lit like the world it stands in).
+    apply(d) {
+      for (const [hemi, sun] of [world, hero]) {
+        hemi.color.set(d.ambient.sky); hemi.groundColor.set(d.ambient.ground); hemi.intensity = d.ambient.intensity;
+        sun.color.set(d.sun.color); sun.intensity = d.sun.intensity;
+        sun.position.fromArray(d.sun.dir).normalize().multiplyScalar(20);
+      }
+    },
+  };
 }

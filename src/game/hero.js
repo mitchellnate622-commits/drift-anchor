@@ -264,6 +264,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   // Gravity and landing (on the floor or on top of a low block).
   function fall(dt, room) {
     const y0 = self.y, floor = groundAt(self.x, self.z, y0, room.solids);
+    self.floorY = floor; // the ground under the feet: ground attacks measure a jump from here (combat.js clearsGround)
     if (y0 <= floor + 1e-4 && vy <= 0) { self.y = floor; vy = 0; onGround = true; return; }
     onGround = false;
     self.y += vy * dt - 0.5 * JUMP.g * dt * dt; // exact under constant gravity: the same peak at any frame rate
@@ -318,13 +319,13 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   const TARGET_RANGE = 20;
   const dist = (e) => Math.hypot(e.x - self.x, e.z - self.z);
   // Living enemies within lock range, nearest first (only on a Target press or a re-pick: allocation is fine).
-  const nearest = (list) => list.filter((e) => e.alive && dist(e) <= TARGET_RANGE).sort((a, b) => dist(a) - dist(b));
+  const nearest = (list) => list.filter((e) => e.alive && !e.immune && dist(e) <= TARGET_RANGE).sort((a, b) => dist(a) - dist(b)); // not a burrower underground
   // Keeps the lock valid. Manual: a dead or far target lets go. Auto with lock-on: a dead or far target
   // (or none) re-picks the nearest, and every half second it switches to an enemy clearly closer.
   let repickT = 0;
   function keepLock(list, dt) {
     const t = self.target;
-    const lost = !t || !t.alive || dist(t) > TARGET_RANGE + 5;
+    const lost = !t || !t.alive || t.immune || dist(t) > TARGET_RANGE + 5;
     if (self.targetMode !== "auto") { if (t && lost) self.target = null; return; }
     if (!self.lockOn) { self.target = null; return; }
     repickT -= dt;
@@ -338,7 +339,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     let best = -1, bestD = Infinity;
     for (let j = 0; j < list.length; j++) {
       const e = list[j];
-      if (!e.alive) continue;
+      if (!e.alive || e.immune) continue;
       const dx = e.x - self.x, dz = e.z - self.z, d = Math.hypot(dx, dz);
       if (d > reach + e.radius || d >= bestD) continue;
       if (d > 1e-6 && (dx * fx + dz * fz) / d < COS60) continue;

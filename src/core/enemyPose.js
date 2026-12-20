@@ -1,8 +1,9 @@
-import { ENEMIES, BOSS } from "./combat.js";
+import { ENEMIES, BOSS, BOSSES } from "./combat.js";
 
 export const ACTIONS = { none: 0, windup: 1, strike: 2, recover: 3, swoop: 4, draw: 5, slam: 6, sweep: 7, stagger: 8, die: 9 };
 const A = ACTIONS, DIE = 0.35, STAGGER = 0.6, DRAW = 0.6, SHOT_REC = 0.25, STRIKE = 0.15, KREC = 0.7;
-const SPEED = { knight: ENEMIES.knight.speed, gargoyle: ENEMIES.gargoyle.speed * 0.6, archer: 2.4, [BOSS.id]: 1.5 };
+const SPEED = { knight: ENEMIES.knight.speed, gargoyle: ENEMIES.gargoyle.speed * 0.6, archer: 2.4, [BOSS.id]: 1.5,
+  burrower: ENEMIES.burrower.speed, shardling: 2.2, bat: ENEMIES.bat.speed * 0.6, deep_maw: 0 };
 const STRIDE = 2.5; // walk radians per world unit travelled
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
@@ -23,13 +24,25 @@ export function enemyPose(e, t, out) {
       const r = KREC - STRIKE;
       if (e.t > r) { a = A.strike; p = 1 - (e.t - r) / STRIKE; } else { a = A.recover; p = 1 - e.t / r; }
     }
-  } else if (e.kind === "gargoyle") {
+  } else if (e.kind === "burrower") {
+    const B = ENEMIES.burrower;
+    if (s === "warn") { a = A.windup; p = 1 - e.t / B.warn; }
+    else if (s === "erupt") { a = A.strike; p = 1 - e.t / 0.2; }
+    else if (s === "recover") { a = A.recover; p = 1 - e.t / B.up; }
+  } else if (e.kind === "gargoyle" || e.kind === "bat") {
     if (s === "swoop") { a = A.swoop; p = 1 - e.t / (e.actT0 || 1); }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / 0.8; }
-  } else if (e.kind === "archer") {
-    const rec = ENEMIES.archer.fireCd - SHOT_REC;
+  } else if (e.kind === "archer" || e.kind === "shardling") {
+    const rec = ENEMIES[e.kind].fireCd - SHOT_REC;
     if (e.cd <= DRAW) { a = A.draw; p = 1 - e.cd / DRAW; } // below 0 (re-entered range): a full draw until it shoots
     else if (e.cd > rec) { a = A.recover; p = 1 - (e.cd - rec) / SHOT_REC; }
+  } else if (e.kind === "deep_maw") {
+    const W = BOSSES.deep_maw;
+    if (s === "warn") { a = A.windup; p = 1 - e.t / W.erupt.warn; }
+    else if (s === "erupt") { a = A.strike; p = 1 - e.t / 0.3; }
+    else if (s === "up") { a = A.recover; p = 1 - e.t / W.up; }
+    else if (s === "dive") { a = A.swoop; p = 1 - e.t / W.dive.time; }
+    else if (s === "shock") { a = A.sweep; p = e.ringR / W.dive.ring; }
   } else if (e.kind === BOSS.id) {
     if (s === "slam") { a = A.slam; p = 1 - e.t / 0.8; }
     else if (s === "sweep") { a = A.sweep; p = 1 - e.t / 0.6; }

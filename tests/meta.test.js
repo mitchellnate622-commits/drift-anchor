@@ -6,7 +6,7 @@ import { defaultSave } from "../src/core/save.js";
 import { createRng } from "../src/core/rng.js";
 
 test("constants", () => {
-  assert.deepEqual(MOTE_DROPS, { knight: 3, gargoyle: 2, archer: 2, boss: 0 });
+  assert.deepEqual(MOTE_DROPS, { knight: 3, gargoyle: 2, archer: 2, burrower: 3, shardling: 2, bat: 1, boss: 0 });
   assert.equal(ROOM_CLEAR_MOTES, 4);
   assert.deepEqual(ALTAR, { hp: 20, motes: 15 });
   assert.deepEqual(RARITY_PRICE, { common: 8, rare: 13 });

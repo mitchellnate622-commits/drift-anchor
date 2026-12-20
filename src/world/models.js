@@ -193,6 +193,16 @@ export function makeHero() {
   return hero;
 }
 
+// A rift to the next world: a glowing ring on the floor with a halo (the run and co-op guests both show one).
+export function makeRift() {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.12, 8, 32).rotateX(Math.PI / 2).translate(0, 0.08, 0), new THREE.MeshBasicMaterial({ color: "#7ff4ff" })));
+  const glow = glowSprite("#7ff4ff", 3.2);
+  glow.position.y = 1.2;
+  g.add(glow);
+  return g;
+}
+
 // A co-op teammate: the Wanderer in its idle pose merged into one vertex-coloured mesh (one draw call, plus one in
 // the shadow pass), tinted per player. It turns and moves; its actions show through the relayed effects.
 export function makeRemoteHero(tint) {
@@ -351,6 +361,54 @@ const BUILDERS = {
     k.add(wood, place(Torus(0.5, 0.025, 3, 8, Math.PI), -0.32, 1.25, 0.08, 0, -Math.PI / 2, -Math.PI / 2), 3);
     k.add(dark, place(new THREE.BoxGeometry(0.01, 1.0, 0.01, 1, 2, 1), -0.32, 1.25, 0.08), 4); // a middle row of vertices for the draw
   },
+  // An armoured cave grub with crystal spines; its mandibles (1, 2) open over the warning and snap on the eruption.
+  burrower(k) {
+    const shell = mat("#4a3a52"), plate = mat("#6a5470"), flesh = mat("#8a6a70"), dark = mat("#1c1420"), glow = mat("#7fe6ff", true);
+    k.add(flesh, place(Sphere(0.4, 10, 7), 0, 0.3, -0.15, 0, 0, 0, 1, 0.7, 1.3));
+    for (const z of [-0.5, -0.15, 0.2]) k.add(plate, place(new THREE.SphereGeometry(0.36, 10, 6, 0, Math.PI * 2, 0, 1.4), 0, 0.33, z, 0, 0, 0, 1.05, 0.85, 0.55));
+    k.add(shell, place(Sphere(0.27, 10, 7), 0, 0.33, 0.48));
+    for (const [x, z] of [[-0.14, -0.4], [0.14, -0.2], [0, 0.05], [-0.1, 0.22]]) k.add(glow, place(Cone(0.05, 0.3, 4), x, 0.66, z, -0.3));
+    for (const x of [-1, 1]) {
+      k.add(dark, place(Cone(0.055, 0.34, 4), 0.13 * x, 0.27, 0.74, Math.PI / 2 - 0.2, 0, 0.35 * x), x < 0 ? 1 : 2);
+      k.add(glow, place(Box(0.06, 0.04, 0.03), 0.1 * x, 0.42, 0.72));
+    }
+  },
+  // A small creature grown from crystal; its throwing arm (1) winds back and hurls a shard.
+  shardling(k) {
+    const rock = mat("#4c4860"), crystal = mat("#6fd6ff", true), deep = mat("#9d7bff", true), dark = mat("#1c1a26");
+    k.add(rock, place(Ico(0.32), 0, 0.58, 0, 0, 0, 0, 1, 1.15, 0.9));
+    k.add(rock, place(Ico(0.2), 0, 0.98, 0.04));
+    for (const [x, z, r] of [[-0.18, -0.15, -0.5], [0.12, -0.2, 0.4], [0, -0.25, 0]]) k.add(deep, place(Cone(0.07, 0.42, 5), x, 0.95, z, -0.5, 0, r));
+    for (const x of [-1, 1]) {
+      k.add(crystal, place(Box(0.07, 0.04, 0.03), 0.07 * x, 1.02, 0.2));
+      k.add(dark, place(Cone(0.06, 0.32, 4), 0.16 * x, 0.15, 0.08, Math.PI));
+    }
+    k.add(rock, place(Box(0.11, 0.42, 0.11), 0.34, 0.6, 0.02), 1);
+    k.add(crystal, place(new THREE.OctahedronGeometry(0.1, 0), 0.34, 0.36, 0.06, 0, 0, 0, 0.7, 1.6, 0.7), 1);
+  },
+  // A cave bat: a fist-sized body and two leathery wings (1, 2), flapping like a gargoyle's.
+  bat(k) {
+    const fur = mat("#7a6488"), wing = mat("#a98ab4"), eye = mat("#ff5a5a", true); // pale enough to read against the cave
+    k.add(fur, place(Sphere(0.15, 8, 6), 0, 0.2, 0, 0, 0, 0, 1, 0.9, 1.2));
+    for (const x of [-1, 1]) {
+      k.add(fur, place(Cone(0.04, 0.12, 4), 0.07 * x, 0.36, 0.05));
+      k.add(eye, place(Box(0.04, 0.03, 0.02), 0.05 * x, 0.24, 0.16));
+      k.add(wing, place(Box(0.42, 0.02, 0.24), 0.27 * x, 0.22, -0.02, 0, 0, 0.25 * x), x < 0 ? 1 : 2);
+    }
+  },
+  // The Deep Maw's head (its body is game/worm.js): a round toothed jaw facing +z, crystal eyes and spines.
+  deep_maw(k) {
+    const hide = mat("#6a4a5e"), gum = mat("#8a2f3e"), tooth = mat("#f2ead8"), throat = mat("#1a0508"), glow = mat("#7fe6ff", true);
+    k.add(hide, place(Sphere(0.82, 14, 10), 0, 0.82, 0, 0, 0, 0, 1, 0.95, 1.05));
+    k.add(gum, place(Torus(0.6, 0.2, 8, 18), 0, 0.82, 0.72));
+    k.add(throat, place(new THREE.CircleGeometry(0.5, 16), 0, 0.82, 0.74));
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2;
+      k.add(tooth, place(Cone(0.07, 0.3, 4), Math.cos(a) * 0.52, 0.82 + Math.sin(a) * 0.52, 0.8, Math.PI / 2 - Math.sin(a) * 0.5, 0, -a + Math.PI / 2));
+    }
+    for (const x of [-1, 1]) k.add(glow, place(new THREE.OctahedronGeometry(0.12, 0), 0.34 * x, 1.42, 0.5));
+    for (const [x, z, r] of [[0, -0.2, 0], [-0.3, -0.4, -0.3], [0.3, -0.4, 0.3], [0, -0.6, 0]]) k.add(glow, place(Cone(0.09, 0.42, 5), x, 1.55, z, -0.4, 0, r));
+  },
   // A giant animated suit of armor with nothing inside but embers. Authored at 1x, scaled up.
   hollow_regent(k) {
     const steel = mat("#686f92"), gold = mat("#d0a548"), cape = mat("#5a2742"), dark = mat("#141218"), ember = mat("#ff8a3d", true);
@@ -388,8 +446,8 @@ const BUILDERS = {
     k.add(gold, place(Ico(0.05), 0, 1.38, 0.42), 5);
   },
 };
-const SCALE = { hollow_regent: 1.65 };
-const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, hollow_regent: 0.75 };
+const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5 };
+const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75, deep_maw: 0.9 };
 
 // Joint pivots per kind, in the model's own (unscaled) space, indexed by part id; [0] is the root the whole
 // body leans and sinks about. Knight [5] is the sword hand (the wrist turns the blade inside the arm's swing).
@@ -398,6 +456,10 @@ export const ENEMY_PIVOTS = {
   gargoyle: [[0, 1.45, 0], [-0.2, 1.62, -0.1], [0.2, 1.62, -0.1]],
   archer: [[0, 0, 0], [-0.26, 1.42, 0], [0.26, 1.42, 0], [-0.32, 1.25, 0.08], [-0.32, 1.25, 0.08], [-0.1, 0.6, 0], [0.1, 0.6, 0]],
   hollow_regent: [[0, 0, 0], [-0.15, 0.92, 0], [0.15, 0.92, 0], [-0.43, 1.48, 0], [0.43, 1.48, 0], [0, 1.48, 0]],
+  burrower: [[0, 0, 0], [-0.13, 0.3, 0.62], [0.13, 0.3, 0.62]],
+  shardling: [[0, 0, 0], [0.34, 0.8, 0.02]],
+  bat: [[0, 0.2, 0], [-0.06, 0.22, 0], [0.06, 0.22, 0]],
+  deep_maw: [[0, 0.82, 0]],
 };
 export const GLOW_PART = 16; // added to a glowing piece's part id
 

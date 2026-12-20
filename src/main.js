@@ -2,16 +2,17 @@ import * as THREE from "three";
 import { createRenderer } from "./render/renderer.js";
 import { createLightRig } from "./render/lights.js";
 import { STYLES } from "./render/styles.js";
-import { MEDIEVAL } from "./world/medieval.js";
+import { WORLDS, WORLD_IDS } from "./world/worlds.js";
+import { worldOrder } from "./core/chain.js";
 import { buildRoom, CEILING_Y } from "./world/room.js";
-import { enemyTemplate, poseHero, heroShadowProxy, makeRemoteHero } from "./world/models.js";
+import { enemyTemplate, poseHero, heroShadowProxy, makeRemoteHero, makeRift } from "./world/models.js";
 import { createCamera } from "./camera.js";
 import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats } from "./core/loot.js";
 import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf, ALTAR } from "./core/meta.js";
-import { RIFT_BLADE, ENEMIES, BOSS } from "./core/combat.js";
+import { RIFT_BLADE, ENEMIES, BOSSES } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS } from "./core/coop.js";
 import { createLink } from "./net/link.js";
@@ -71,14 +72,21 @@ const audio = createAudio();
 for (const ev of ["touchend", "click"]) window.addEventListener(ev, audio.unlock, true); // resume after iOS interruptions
 
 const r = createRenderer(canvas, quality);
-const def = MEDIEVAL;
-const style = STYLES[def.style];
+let def = WORLDS.medieval; // the world the run is in (applyWorld switches it)
 
 const world = new THREE.Scene();
 world.background = new THREE.Color(def.palette.sky);
-world.fog = new THREE.Fog(style.fog, 24, 60);
+world.fog = new THREE.Fog(STYLES[def.style].fog, ...def.fog);
 const heroScene = new THREE.Scene();
 const rig = createLightRig(def, r.shadowSize);
+// Puts the scene in a world: its sky, fog, light and (through def.style at render) its screen style.
+function applyWorld(d) {
+  def = d;
+  world.background.set(d.palette.sky);
+  world.fog.color.set(STYLES[d.style].fog);
+  [world.fog.near, world.fog.far] = d.fog;
+  rig.apply(d);
+}
 world.add(...rig.world);
 // Lock-on marker: a red ring under the locked target.
 const marker = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.8, 32).rotateX(-Math.PI / 2),
@@ -151,7 +159,7 @@ function moveFx() {
 // host's), draws the rest from snapshots, and sends its stick and buttons 20 times a second.
 const netKind = test && params.get("net") === "bc" ? "bc" : "peer"; // bc: two pages in one browser (e2e)
 const TINTS = ["#ffffff", "#ffd27a", "#ff9ab0", "#a8ff9a"]; // by join order; the host keeps the Wanderer's colours
-const KINDS = [...Object.keys(ENEMIES), BOSS.id], KIDX = Object.fromEntries(KINDS.map((k, i) => [k, i]));
+const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)], KIDX = Object.fromEntries(KINDS.map((k, i) => [k, i]));
 const KEYS = new Set(["attack", "dash", "skill", "jump"]);
 const IDLE = { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() };
 let net = null, mirror = null, lobby = null, lobbyStatus = "", snapT = 0, nid = 0;
@@ -310,7 +318,7 @@ function sendSnapshots(dt) {
   if (snapT > 0) return;
   snapT = 1 / 30;
   const shared = {
-    t: "s", r: run.roomId, cl: run.roomsCleared, dr: run.room().doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
+    t: "s", w: run.worldIndex, rf: run.riftOpen ? 1 : 0, r: run.roomId, cl: run.roomsCleared, dr: run.room().doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
     h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0]),
     e: enemies.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp))]),
     pr: projectiles.pack([]), ev: events.splice(0), dc: decoys.list().map((d) => [r2(d.x), r2(d.z), r2(d.f), r2(d.t)]),
@@ -332,8 +340,8 @@ function startCoop() {
     addRemote(id, i + 1);
     return { id, hero: h, boons: b };
   });
-  for (const id of ids) net.link.send(id, { t: "start", seed, ids: ["host", ...ids], you: id });
   startRun(seed, boons, guests);
+  for (const id of ids) net.link.send(id, { t: "start", seed, ids: ["host", ...ids], you: id, worlds: run.worlds });
 }
 
 function onGuestMsg(m) {
@@ -360,7 +368,8 @@ function guestStart(m) {
   cam.yaw = hero.facing + Math.PI;
   enemies.puppet = true;
   m.ids.forEach((id, i) => { if (id !== m.you) addRemote(id, i); });
-  mirror = { seed: m.seed, boons, rooms: generateFloor(createRng(m.seed)).rooms, roomId: -1, room: null, visited: new Set(), map: new Map(),
+  applyWorld(WORLDS[m.worlds?.[0]] ?? WORLDS.medieval);
+  mirror = { seed: m.seed, boons, worlds: m.worlds ?? ["medieval"], w: 0, rooms: floorRooms(m.seed, 0), roomId: -1, room: null, visited: new Set(), map: new Map(),
     econ: { m: 0, o: [], pb: 0, rr: 0, pk: {}, pv: -1 }, cleared: 0, myRev: 0, sendT: 0, pressed: new Set(), tag: 0, heroes: [hero, ...remotes.values()] };
   state = "run";
   paused = false;
@@ -368,12 +377,16 @@ function guestStart(m) {
   warm();
   ui.showIntro(def.intro, def.name);
 }
+// World w's floor, exactly as the host's run builds it (run.js loadFloor).
+const floorRooms = (seed, w) => generateFloor(createRng(w === 0 ? seed : seed + w * 104729)).rooms;
+const guestRift = makeRift();
 function mirrorEnter(id, s) {
   const M = mirror;
   enemies.clear(); M.map.clear(); projectiles.clear(); fx.clear();
+  guestRift.removeFromParent(); // not the room's to free
   if (M.room) { M.room.group.removeFromParent(); M.room.dispose(); audio.play("door"); }
   M.roomId = id;
-  M.room = buildRoom(M.rooms[id], def, createRng(M.seed + id * 7919)); // the host's layout, from the same seed
+  M.room = buildRoom(M.rooms[id], def, createRng(M.seed + id * 7919 + M.w * 15485863)); // the host's layout, from the same seed
   world.add(M.room.group);
   r.renderShadows();
   M.visited.add(id);
@@ -387,7 +400,15 @@ function mirrorEnter(id, s) {
 function applySnapshot(s) {
   const M = mirror;
   if (!M || state !== "run") return;
+  if (s.w !== undefined && s.w !== M.w) { // the host crossed a rift: this world's floor, look and intro
+    M.w = s.w;
+    M.rooms = floorRooms(M.seed, s.w);
+    M.visited = new Set();
+    M.roomId = -1; // room ids repeat across floors: always rebuild
+    enterWorld(WORLDS[M.worlds[s.w]]);
+  }
   if (s.r !== M.roomId) mirrorEnter(s.r, s);
+  if (!!s.rf !== !!guestRift.parent) (s.rf ? M.room.group.add(guestRift) : guestRift.removeFromParent());
   for (const d of M.room.doors) { const open = s.dr.includes(d.dir); if (open !== d.isOpen) (open ? d.open() : d.close()); }
   for (const [id, x, z, f, hp, dead, revP, y, shield] of s.h) {
     if (id !== net.you) { const m = remotes.get(id); if (m) Object.assign(m, { tx: x, tz: z, tf: f, ty: y, dead: !!dead, revP }); continue; }
@@ -410,6 +431,7 @@ function applySnapshot(s) {
       M.map.set(id, e);
     }
     e.tx = x; e.ty = y; e.tz = z; e.tf = f; e.alive = !!alive; e.tag = tag; e.hp = hpF * e.maxHp; // health for the Lens
+    e.immune = y < -0.5; // underground on the host: not a target here either (a copy runs no AI to clear it)
     e.pose[0] = w; e.pose[1] = a; e.pose[2] = p; e.pose[3] = fl;
   }
   const list = enemies.list();
@@ -632,6 +654,7 @@ function goHub() {
   run?.dispose();
   run = null;
   if (mirror) {
+    guestRift.removeFromParent();
     mirror.room?.group.removeFromParent();
     mirror.room?.dispose();
     mirror = null;
@@ -668,11 +691,15 @@ function startRun(seed, boons = [], guests = []) {
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
   cam.yaw = hero.facing + Math.PI;
   const coop = guests.length > 0;
-  const me = createRun({ seed, def, scene: world, renderer: r, hero, enemies, projectiles, fx: coop ? relayFx("host") : fx, quality, boons, guests, fxFor: coop ? relayFx : undefined, decoys });
+  // Test-only: ?world= leads the order, ?worlds=n stops the run after n worlds (single-floor scenarios).
+  const order = worldOrder(createRng(seed + 3), WORLD_IDS, test ? params.get("world") : null).slice(0, (test && Number(params.get("worlds"))) || WORLD_IDS.length);
+  applyWorld(WORLDS[order[0]]);
+  const me = createRun({ seed, worlds: order.map((id) => WORLDS[id]), scene: world, renderer: r, hero, enemies, projectiles, fx: coop ? relayFx("host") : fx, quality, boons, guests, fxFor: coop ? relayFx : undefined, decoys });
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", (n) => { audio.play(n); queueEvent("host", "snd", n); });
   run.on("cache", (n) => queueEvent("host", "toast", `Mote cache +${n}`));
+  run.on("world", ({ def: d }) => enterWorld(d)); // across a rift
   run.on("altar", () => { for (const p of run.players) if (p.id !== "host") net?.link.send(p.id, { t: "altar" }); });
   run.on("end", (res) => {
     if (me.coop) { sendSnapshots(1); net?.link.broadcast({ t: "end", won: res.won, tokens: res.tokens }); }
@@ -690,6 +717,16 @@ function startRun(seed, boons = [], guests = []) {
   cam.update(hero.obj.position, run.room().walls, 0);
   warm();
   if (!skipToRun) ui.showIntro(def.intro, def.name);
+}
+
+// A run arrives in a world (across a rift): its look, its programs compiled behind its intro, a fresh camera.
+function enterWorld(d) {
+  applyWorld(d);
+  warm();
+  cam.yaw = hero.facing + Math.PI;
+  cam.snap();
+  dashGhosts = 0;
+  ui.showIntro(d.intro, d.name);
 }
 
 // Compiles every program a fight can need (each enemy crowd and its outline, swing arcs) before the first room
@@ -832,7 +869,10 @@ function drawRun(rm, dt, t) {
   r.render(world, heroScene, camera, def.style, t / 1000);
 }
 
+const soundLog = []; // test-only: the names of sounds played (testHooks wraps audio.play)
 function testHooks() {
+  const play = audio.play;
+  audio.play = (n) => { if (soundLog.push(n) > 200) soundLog.shift(); play(n); };
   const tris = (o) => {
     let n = 0;
     o.traverse((m) => {
@@ -852,6 +892,27 @@ function testHooks() {
     fadedWalls: () => cam.faded.size,
     camPos: () => camera.position.toArray(),
     placeHero(x, z, facing) { hero.place(x, z, facing); },
+    // Room fingerprints (solids, meshes, triangles) for each room type of a world: the room-builder regression guard.
+    world: () => def.id,
+    fogHex: () => "#" + world.fog.color.getHexString(),
+    runWorld: () => run?.def.id,
+    programs: () => r.three.info.programs.length,
+    // The current room's point lights, tall solids (no h, not walls) and low solids' heights.
+    roomKinds() {
+      const rm = run.room();
+      return { lights: rm.lights.length, tall: rm.solids.filter((s) => !s.wall && s.h === undefined).length, low: rm.solids.filter((s) => s.h !== undefined).map((s) => s.h) };
+    },
+    roomPrints(worldId) {
+      const types = ["start", "combat", "treasure", "shrine", "boss"], out = {};
+      types.forEach((type, i) => {
+        const rm = buildRoom({ id: 200 + i, gx: 0, gy: 0, type, doors: { n: 0, e: 0 } }, worldId ? WORLDS[worldId] : def, createRng(31 + i));
+        let meshes = 0, tris = 0;
+        rm.group.traverse((m) => { if (m.isMesh) { meshes++; tris += (m.geometry.index?.count ?? m.geometry.attributes.position.count) / 3; } });
+        out[type] = [rm.solids.length, meshes, Math.round(tris)];
+        rm.dispose();
+      });
+      return out;
+    },
     // Builds, draws once and disposes n rooms; returns GPU geometry counts after the first and the last.
     cycleRooms(n) {
       const types = ["start", "combat", "treasure", "shrine", "boss"];
@@ -884,6 +945,8 @@ function testHooks() {
     },
     setEnemyHp(kind, hp) { const e = enemies.list().find((q) => q.kind === kind && q.alive); if (e) e.hp = hp; },
     shield: () => hero.bulwarkReady,
+    enemyImmune: (kind) => enemies.list().find((q) => q.kind === kind)?.immune ?? null,
+    sounds: () => soundLog.slice(),
     setStat(k, v) { hero.stats = { ...hero.stats, [k]: v }; },
     // Guest: damage numbers drawn by a puppet hit with no hero behind it (other) and with this hero's (own).
     puppetHits() {
@@ -902,7 +965,7 @@ function testHooks() {
       const pts = run.room().spawnPoints;
       for (let i = 0; i < n; i++) {
         const p = pts[(enemies.list().length + i) % pts.length];
-        enemies.spawn(kind, p.x, p.z);
+        enemies.spawnSlot(kind, p.x, p.z);
       }
     },
     giveItem(id, n = 1) { run.grant(id, n); },
@@ -921,7 +984,7 @@ function testHooks() {
       const e = enemies.list().filter((q) => q.alive).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))[0];
       if (e) enemies.damage(e, e.hp);
     },
-    killAll() { for (const e of [...enemies.list()]) enemies.damage(e, e.hp); },
+    killAll() { for (const e of [...enemies.list()]) enemies.kill(e); },
     godMode(on = true) { hero.god = on; },
     // What a room change does: drop enemies, projectiles and effects.
     clearAll() { enemies.clear(); projectiles.clear(); fx.clear(); },
@@ -959,7 +1022,7 @@ function testHooks() {
     // Runs the simulation at k x speed and pauses (no menu) on the first frame where pred() is true; release() undoes both.
     holdWhen(pred, k = 0.1) { hold = pred; timeScale = k; },
     release() { hold = null; timeScale = 1; paused = false; },
-    enemies: () => enemies.list().filter((e) => e.alive).map((e) => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp, facing: e.facing })),
+    enemies: () => enemies.list().filter((e) => e.alive).map((e) => ({ kind: e.kind, x: e.x, z: e.z, hp: e.hp, maxHp: e.maxHp, facing: e.facing })),
     kills: () => run.kills,
     bossDead: () => run.state === "victory",
     run: {
@@ -971,6 +1034,9 @@ function testHooks() {
       cleared: () => run.roomsCleared,
       bossKilled: () => run.bossKilled,
       perks: () => ({ ...run.perks }),
+      perksBought: () => run.perksBought,
+      riftOpen: () => run.riftOpen,
+      worldIndex: () => run.worldIndex,
       offers: () => [...run.offers],
       setOffers: (o) => { run.offers = [...o]; }, // test-only: a chosen roll
       buy: (slot) => run.buy(slot),
@@ -991,7 +1057,7 @@ function testHooks() {
       status: () => lobbyStatus,
       // Host: every player's hero; guest: its own (from its prediction) and the room it shows.
       players: () => (run ? run.players.map((p) => ({ id: p.id, x: p.hero.x, z: p.hero.z, hp: p.hero.hp, dead: p.hero.dead, motes: p.motesEarned, perks: { ...p.perks } })) : null),
-      mirror: () => mirror && { room: mirror.roomId, motes: mirror.econ.m, remotes: remotes.size, hp: hero.hp, dead: hero.dead },
+      mirror: () => mirror && { w: mirror.w, rift: !!guestRift.parent, room: mirror.roomId, motes: mirror.econ.m, remotes: remotes.size, hp: hero.hp, dead: hero.dead },
       hurt: (id, n) => run.player(id)?.hero.hit(n),
       pay: () => net?.link.send("host", { t: "pay" }), // a guest's altar payment, sent again by hand
       setStat: (id, k, v) => { const h = run.player(id)?.hero; if (h) h.stats = { ...h.stats, [k]: v }; },
