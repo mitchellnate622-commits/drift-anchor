@@ -1036,6 +1036,12 @@ function testHooks() {
     },
     feel: () => ({ freezeLeft: feel.freezeLeft, shakeMag: feel.mag, enabled: feel.enabled }),
     // Triangles of the hero meshes drawn now (body in third person, the hand in first).
+    handSpread() { // the left fist's distance from the right forearm (elbow to fist): small reads as clutching the arm
+      const { joints: j, lHand } = hero.obj.userData, v = (o, y = 0) => o.localToWorld(new THREE.Vector3(0, y, 0));
+      const a = v(j.rFore), b = v(j.rFore, -0.29), p = v(lHand), ab = b.clone().sub(a);
+      const t = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / ab.lengthSq()));
+      return p.distanceTo(a.addScaledVector(ab, t));
+    },
     gripGap() { const { grip, lHand } = hero.obj.userData; return grip.getWorldPosition(new THREE.Vector3()).distanceTo(lHand.getWorldPosition(new THREE.Vector3())); },
     heroTris() {
       let n = 0;

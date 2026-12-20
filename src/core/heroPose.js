@@ -39,13 +39,13 @@ function runLayer(q, t, ph, speed, turn) {
   // (thigh.x falling: cos(ph) < 0 for the left) and the planted leg stays straight.
   q.lShin.x = Math.max(0, -Math.cos(ph)) * amp * 1.1; q.rShin.x = Math.max(0, Math.cos(ph)) * amp * 1.1;
   q.lArm.x = -sw * 0.7; q.lFore.x = -0.3 - 0.3 * speed;
-  q.rArm.x = sw * 0.12 - 0.4; q.rArm.z = 0.35; q.rFore.x = -0.7; // two-handed guard: hands at the belly, blade forward
+  q.rArm.x = sw * 0.12 - 0.5; q.rArm.z = 0.35; q.rFore.x = -0.7; // two-handed middle guard: hands at the belly, blade up and forward
   q.spine.y = Math.sin(ph) * 0.12 * speed;
   q.spine.x = 0.02 * Math.sin(t * 1.6);
   q.head.x = -q.lean * 0.5;
   q.coat.x = 0.15 + 0.5 * speed + 0.1 * Math.sin(ph * 0.5);
   q.scarf.x = 0.2 + 0.9 * speed; q.scarf.z = 0.2 * Math.sin(t * 5);
-  q.blade.x = 0.6;
+  q.blade.x = 0; // the wrist cocked, so the hilt angles off the forearm and the left fist sits clearly on it
 }
 
 // phase: caller-accumulated run phase (rad); falls back to t*8 so speed changes never jump it.
@@ -61,7 +61,7 @@ export function heroPose(s, out) {
     const q = act, c = s.combo | 0;
     runLayer(q, t, phase, speed, turn);
     // Actions start from the one-handed arm their poses were tuned on (the left hand still finds the grip).
-    q.rArm.x = Math.sin(phase) * STRIDE_AMP * speed * 0.3 - 0.2; q.rArm.z = 0; q.rFore.x = -0.5;
+    q.rArm.x = Math.sin(phase) * STRIDE_AMP * speed * 0.3 - 0.2; q.rArm.z = 0; q.rFore.x = -0.5; q.blade.x = 0.6;
     if (action === "swing") {
       const u = swingCurve(p, hitFrac);
       q.lean = 0.15 + 0.2 * u;

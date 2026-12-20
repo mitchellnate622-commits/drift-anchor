@@ -63,7 +63,7 @@ const CYAN = "#5ff4ff";
 const HIP_Y = 0.95, BLADE_LEN = 0.97;
 // Shoulder pivot (spine space), upper arm and forearm-to-fist lengths: the left arm's reach uses the same numbers.
 const ARM_X = 0.26, ARM_Y = 0.43, UPPER = 0.3, FORE = 0.29;
-const GRIP_Z = -0.17; // the left fist's place on the grip, along the blade's axis below the right fist
+const GRIP_Z = -0.22; // the left fist's place on the grip, along the blade's axis below the right fist
 // The blade's rest in the fist: tipped 0.6 rad forward-down, turned 0.2 rad outward (both hands can reach the grip).
 const BLADE_REST = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.6, -0.2, 0, "YXZ"));
 

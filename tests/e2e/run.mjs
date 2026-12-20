@@ -1114,6 +1114,8 @@ const scenarios = {
     await page.waitForTimeout(400);
     gp = await gap();
     assert(gp < 0.04, `left hand on the grip at idle (${gp} m off)`);
+    const spread = await page.evaluate(() => window.__game.handSpread());
+    assert(spread > 0.15, `the left fist is on the hilt, clear of the right forearm (${spread} m)`);
 
     // Hold Attack; pause in slow motion on each combo's strike frame (the first with p >= hitFrac, so within +0.05).
     // That frame is drawn from the hero's right, a little in front (the camera turns after the hero's update); release turns it back.
