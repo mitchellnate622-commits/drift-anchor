@@ -89,6 +89,13 @@ test("pickBoon rules", () => {
 });
 
 test("eight boons, each 10 tokens, each changing how a run plays", () => {
-  assert.deepEqual(BOONS.map((b) => b.id), ["second_anchor", "twin_step", "thunder_rite", "lucky_coin", "rift_wings", "ember_blade", "echo_step", "bulwark"]);
+  assert.deepEqual(BOONS.map((b) => b.id), ["second_anchor", "twin_step", "thunder_rite", "lucky_coin", "rift_wings", "ember_blade", "echo_step", "bulwark", "glass_cannon", "meteor_fall", "reaper", "overcharge"]);
   assert.ok(BOONS.every((b) => b.cost === 10 && b.name && b.text));
+});
+
+test("Mote Magnet: +25% Motes from kills a stack, rounded; the boss drops none", async () => {
+  const { moteDrop } = await import("../src/core/meta.js");
+  assert.equal(moteDrop("knight", { moteMul: 0 }), 3);
+  assert.equal(moteDrop("knight", { moteMul: 0.5 }), 5);
+  assert.equal(moteDrop("boss", { moteMul: 1 }), 0);
 });

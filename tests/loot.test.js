@@ -4,14 +4,14 @@ import { PERKS, BASE_STATS, computeStats } from '../src/core/loot.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !~ ${b}`);
 
-test('13 distinct perks: 6 common, 7 rare, no two doing the same thing (Seer\'s Lens once-only)', () => {
-  assert.equal(PERKS.length, 13);
+test('19 distinct perks: 9 common, 10 rare, no two doing the same thing (Seer\'s Lens and Iron Skin once-only)', () => {
+  assert.equal(PERKS.length, 19);
   for (const x of PERKS) assert.ok(x.id && x.name && x.text && typeof x.apply === 'function');
-  assert.equal(new Set(PERKS.map((p) => p.id)).size, 13);
-  assert.deepEqual(PERKS.filter((p) => p.unique).map((p) => p.id), ['seer']);
+  assert.equal(new Set(PERKS.map((p) => p.id)).size, 19);
+  assert.deepEqual(PERKS.filter((p) => p.unique).map((p) => p.id).sort(), ['iron_skin', 'seer']);
   const rarity = (r) => PERKS.filter((p) => p.rarity === r).map((p) => p.id).sort();
-  assert.deepEqual(rarity('common'), ['quickstep', 'second_wind', 'thick', 'thread', 'ward', 'whetstone']);
-  assert.deepEqual(rarity('rare'), ['chain', 'coil', 'ember', 'lens', 'reach', 'seer', 'trail']);
+  assert.deepEqual(rarity('common'), ['last_stand', 'magnet', 'quickstep', 'second_wind', 'spite', 'thick', 'thread', 'ward', 'whetstone']);
+  assert.deepEqual(rarity('rare'), ['chain', 'coil', 'ember', 'executioner', 'iron_skin', 'keen', 'lens', 'reach', 'seer', 'trail']);
   // Each stat is raised by one perk only (the old Swift, Sharpened, Burning and Spin repeated others).
   const moved = (p) => Object.entries(computeStats({ [p.id]: 1 })).filter(([k, v]) => BASE_STATS[k] !== v).map(([k]) => k).sort().join();
   const touched = PERKS.map(moved).filter(Boolean);
@@ -29,7 +29,7 @@ test('Quickstep is +10% move speed a stack, additive', () => close(computeStats(
 test('chain, thread, ward, coil', () => {
   const s = computeStats({ chain: 2, thread: 3, ward: 2, coil: 2 });
   close(s.arcChance, 0.16); assert.equal(s.arcTargets, 3);
-  assert.equal(s.healOnKill, 3); assert.equal(s.maxHp, 140); close(s.attackSpeedMul, 1.2);
+  assert.equal(s.healOnHit, 3); assert.equal(s.maxHp, 140); close(s.attackSpeedMul, 1.2);
   assert.equal(computeStats({ chain: 20 }).arcChance, 1);
 });
 test('perks stack and compound', () => {
@@ -51,4 +51,19 @@ test("boon stats: Rift Wings gives 2 jumps, Ember Blade burns on every hit", () 
   assert.equal(e.burnChance, 1); assert.equal(e.emberBlade, true);
   assert.equal(computeStats({}, ["bulwark"]).bulwark, true);
   assert.equal(computeStats({}, ["echo_step"]).echoStep, true);
+});
+
+test('the new perks, per stack', () => {
+  const s = computeStats({ executioner: 2, keen: 3, last_stand: 2, spite: 2, magnet: 2, iron_skin: 1 });
+  close(s.execMul, 0.8); close(s.critChance, 0.3); close(s.lastStandMul, 0.6);
+  assert.equal(s.spiteDmg, 30); close(s.moteMul, 0.5); assert.equal(s.ironSkin, true);
+  assert.equal(computeStats({ keen: 20 }).critChance, 1);
+});
+test('the new boons', () => {
+  const g = computeStats({ ward: 1, whetstone: 1 }, ['glass_cannon']);
+  close(g.damageMul, 2.15); assert.equal(g.maxHp, 70);
+  const o = computeStats({ lens: 1 }, ['overcharge']);
+  close(o.skillCdMul, 0.5 * 0.85); assert.equal(o.skillHpCost, 10);
+  assert.equal(computeStats({}, ['meteor_fall']).meteorDmg, 20);
+  assert.equal(computeStats({}, ['reaper']).reaperDmg, 10);
 });

@@ -45,11 +45,13 @@ export const BOSSES = {
 export const BOSS = BOSSES.hollow_regent; // the keep's (older callers)
 export const isBoss = (kind) => kind in BOSSES;
 
-export function hitDamage(base, stats, rng) {
-  const dmg = Math.max(1, Math.round(base * stats.damageMul));
+// ctx: the target's and the hero's health fractions, for Executioner and Last Stand (both in the damageMul bracket).
+export function hitDamage(base, stats, rng, ctx = {}) {
+  const mul = stats.damageMul + (ctx.targetFrac < 0.3 ? stats.execMul ?? 0 : 0) + (ctx.heroFrac < 0.3 ? stats.lastStandMul ?? 0 : 0);
   const burn = rng.next() < stats.burnChance; // both rolls always consumed
   const arc = rng.next() < stats.arcChance;
-  return { dmg, burn, arc };
+  const crit = stats.critChance > 0 && rng.next() < stats.critChance; // Keen Edge's roll only with Keen Edge
+  return { dmg: Math.max(1, Math.round(base * mul)) * (crit ? 2 : 1), burn, arc, crit };
 }
 
 export function takeDamage(hp, dmg, stats, invulnerable) {

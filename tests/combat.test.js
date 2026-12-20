@@ -91,3 +91,18 @@ test("the Deep Maw is fair: long enough up, stuck after its dive, 3 slower shard
   const cycle = W.chase + W.erupt.warn + 0.3 + W.up + W.dive.time + W.dive.ring / W.dive.speed + W.stuck;
   assert.ok((W.up + W.stuck) / cycle >= 0.4, `hittable ${((W.up + W.stuck) / cycle).toFixed(2)} of the cycle`);
 });
+
+test("hitDamage: Executioner below 30% target health, Last Stand below 30% own health, Keen Edge doubles", async () => {
+  const { computeStats } = await import("../src/core/loot.js");
+  const rng = (...v) => ({ next: () => v.shift() ?? 0.99 });
+  const ex = computeStats({ executioner: 1 }), ls = computeStats({ last_stand: 1 }), kn = computeStats({ keen: 1 });
+  assert.equal(hitDamage(10, ex, rng(), { targetFrac: 0.29 }).dmg, 14);
+  assert.equal(hitDamage(10, ex, rng(), { targetFrac: 0.31 }).dmg, 10);
+  assert.equal(hitDamage(10, ls, rng(), { heroFrac: 0.29 }).dmg, 13);
+  assert.equal(hitDamage(10, ls, rng(), { heroFrac: 0.5 }).dmg, 10);
+  const c = hitDamage(10, kn, rng(0.99, 0.99, 0.05));
+  assert.equal(c.dmg, 20); assert.equal(c.crit, true);
+  assert.equal(hitDamage(10, kn, rng(0.99, 0.99, 0.5)).crit, false);
+  // Without Keen Edge no third roll is consumed (seeded runs keep their sequence).
+  let n = 0; hitDamage(10, computeStats({}), { next: () => (n++, 0.5) }); assert.equal(n, 2);
+});

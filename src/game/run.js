@@ -1,7 +1,7 @@
 import { generateFloor } from "../core/floorgen.js";
 import { createRng } from "../core/rng.js";
 import { computeStats } from "../core/loot.js";
-import { MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, OFFERS, cacheMotes, perkPrice, copiesOf, rerollCost, rollOffers } from "../core/meta.js";
+import { ROOM_CLEAR_MOTES, ALTAR, OFFERS, cacheMotes, moteDrop, perkPrice, copiesOf, rerollCost, rollOffers } from "../core/meta.js";
 import { PERKS } from "../core/loot.js";
 import { BOSSES, isBoss } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
@@ -188,8 +188,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     const kind = k.kind; // k is reused by enemies.js: read it now
     const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
     self.kills++;
-    p.motesEarned += MOTE_DROPS[isBoss(kind) ? "boss" : kind] ?? 0;
-    p.hero.onKill();
+    p.motesEarned += moteDrop(isBoss(kind) ? "boss" : kind, p.hero.stats);
     emit("kill");
   };
   enemies.onBossDead = () => {

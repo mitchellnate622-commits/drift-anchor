@@ -16,9 +16,14 @@ export const BOONS = [
   { id: "ember_blade", name: "Ember Blade", cost: 10, text: "Your blade burns: every hit sets the enemy alight." },
   { id: "echo_step", name: "Echo Step", cost: 10, text: "Each dash leaves a ghost that enemies chase for 2 s." },
   { id: "bulwark", name: "Bulwark", cost: 10, text: "A shimmer blocks one hit, and returns 10 s after it breaks." },
+  { id: "glass_cannon", name: "Glass Cannon", cost: 10, text: "Double damage, half max health." },
+  { id: "meteor_fall", name: "Meteor Fall", cost: 10, text: "Landing from a jump deals 20 damage around you." },
+  { id: "reaper", name: "Reaper", cost: 10, text: "Slain enemies burst for 10 damage around them. Kills can chain." },
+  { id: "overcharge", name: "Overcharge", cost: 10, text: "Your skill recharges twice as fast, but each use costs 10 health." },
 ];
 
 export const cacheMotes = (depth) => 10 + 3 * depth;
+export const moteDrop = (kind, stats) => Math.round((MOTE_DROPS[kind] ?? 0) * (1 + (stats.moteMul ?? 0))); // Mote Magnet
 
 export const OFFERS = { base: 3, lucky: 4 };
 // Repeats are bargains: the more copies of a perk on offer, the less each costs.
