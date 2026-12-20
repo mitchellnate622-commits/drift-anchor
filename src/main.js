@@ -977,6 +977,7 @@ function testHooks() {
       reroll: () => run.reroll(),
     },
     projectilesActive: () => projectiles.active,
+    fireArrow: (x, z, dx, dz) => projectiles.fire({ x, z, dx, dz, speed: ENEMIES.archer.arrowSpeed, dmg: ENEMIES.archer.dmg, from: "enemy" }),
     fxActive: () => ({ effects: fx.active, numbers: fx.numbersActive }),
     barsVisible: () => enemies.barCount(),
     barFills: () => enemies.barFills(),

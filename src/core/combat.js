@@ -2,6 +2,10 @@ export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 2 };
 // Jump: up at v m/s under gravity g (about 1.6 m high, 0.75 s in the air: clears the 1.1 m blocks with room). Attack in the air: one air slash per
 // jump, a flat sweep that lunges forward (lunge m/s for lungeT s) and lifts the hero (vy at least lift); it hits
 // fliers too (hits are judged flat).
+// How high the feet must be to jump over an attack (m): the boss's ground slam, a gargoyle's low swoop, the boss's
+// sweep, a knight's blade and an arrow (flying at 1.2 m). A single jump peaks at 1.6 m, above all of them.
+export const DODGE = { slam: 0.4, swoop: 0.6, sweep: 0.9, blade: 1.1, arrow: 1.2 };
+export const clears = (target, h) => (target.y ?? 0) > h;
 export const JUMP = { v: 8.8, g: 24, air: { dmg: 20, range: 2.6, arc: 160, swing: 0.42, lunge: 6, lungeT: 0.22, lift: 3 } };
 export const RIFT_BLADE = { combo: [10, 10, 18], swing: 0.45, comboWindow: 0.65, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
 export const ENEMIES = {

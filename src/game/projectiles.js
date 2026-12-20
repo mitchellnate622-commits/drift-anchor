@@ -1,17 +1,32 @@
 import * as THREE from "three";
 import { createPool } from "../core/pool.js";
+import { DODGE, clears } from "../core/combat.js";
+import { mergeGeometries, place } from "../world/merge.js";
+import { toonMaterial } from "../render/toon.js";
+
+// An arrow along +z: a wooden shaft, an iron head at the tip and two crossed pale fletchings at the tail.
+function arrowGeometry() {
+  const gs = [
+    place(new THREE.CylinderGeometry(0.016, 0.016, 0.72, 5), 0, 0, 0, Math.PI / 2),
+    place(new THREE.ConeGeometry(0.045, 0.13, 6), 0, 0, 0.42, Math.PI / 2),
+    place(new THREE.BoxGeometry(0.11, 0.004, 0.16), 0, 0, -0.29),
+    place(new THREE.BoxGeometry(0.004, 0.11, 0.16), 0, 0, -0.29),
+  ];
+  const cs = ["#7a5230", "#3b3a42", "#e6dcc8", "#e6dcc8"].map((c) => new THREE.Color(c));
+  const g = mergeGeometries(gs, cs);
+  for (const x of gs) x.dispose();
+  return g;
+}
 
 const Y = 1.2, HIT_R = 0.45, LIFE = 3;
 
-// All projectiles in one instanced draw, capped by the quality preset.
+// All projectiles (arrows) in one instanced draw, capped by the quality preset.
 export function createProjectiles(scene, cap) {
   const pool = createPool(cap, () => ({ x: 0, z: 0, dx: 0, dz: 0, speed: 0, dmg: 0, from: "enemy", t: 0 }));
   const live = [];
-  const mesh = new THREE.InstancedMesh(
-    new THREE.BoxGeometry(0.07, 0.07, 0.8),
-    new THREE.MeshBasicMaterial({ color: "#ffc46b", blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }),
-    cap,
-  );
+  const mat = toonMaterial({ color: "#ffffff" }).clone();
+  mat.vertexColors = true;
+  const mesh = new THREE.InstancedMesh(arrowGeometry(), mat, cap);
   mesh.frustumCulled = false;
   mesh.count = 0;
   scene.add(mesh);
@@ -48,8 +63,9 @@ export function createProjectiles(scene, cap) {
         p.z += p.dz * p.speed * dt;
         if (p.t > LIFE || inSolid(p, room)) { kill(i); continue; }
         if (p.from === "enemy") {
-          if (many) { for (const h of hero) if (!h.dead && Math.hypot(h.x - p.x, h.z - p.z) < HIT_R) { h.hit(p.dmg); kill(i); break; } }
-          else if (!hero.dead && Math.hypot(hero.x - p.x, hero.z - p.z) < HIT_R) { hero.hit(p.dmg); kill(i); }
+          // An arrow flies under a hero whose feet are above it (a jump).
+          if (many) { for (const h of hero) if (!h.dead && !clears(h, DODGE.arrow) && Math.hypot(h.x - p.x, h.z - p.z) < HIT_R) { h.hit(p.dmg); kill(i); break; } }
+          else if (!hero.dead && !clears(hero, DODGE.arrow) && Math.hypot(hero.x - p.x, hero.z - p.z) < HIT_R) { hero.hit(p.dmg); kill(i); }
           continue;
         }
         const list = enemies.list();

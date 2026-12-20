@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
-import { ENEMIES, BOSS, inSwing } from "../core/combat.js";
+import { ENEMIES, BOSS, DODGE, inSwing, clears } from "../core/combat.js";
 import { collide } from "../core/collide.js";
 import { enemyPose, ACTIONS } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
@@ -317,7 +317,7 @@ export function createEnemies(scene, quality = "low") {
         if (e.t <= 0) {
           e.y = 0;
           fx?.slash(e.x, e.z, e.facing, K.range, 90, "#ff5a4a", 0.18);
-          if (inSwing(e, hero, K.range + 0.4, 100)) hero.hit(K.dmg);
+          if (inSwing(e, hero, K.range + 0.4, 100) && !clears(hero, DODGE.blade)) hero.hit(K.dmg);
           e.state = "recover"; e.t = 0.7;
         }
       } else if (e.t <= 0) e.state = "move";
@@ -341,7 +341,7 @@ export function createEnemies(scene, quality = "low") {
         e.z += e.dz * G.speed * 2.2 * dt;
         e.facing = Math.atan2(e.dx, e.dz);
         e.y += (0.15 - e.y) * Math.min(1, dt * 10);
-        if (!e.hitDone && Math.hypot(hero.x - e.x, hero.z - e.z) < 0.9) { e.hitDone = true; hero.hit(G.dmg); }
+        if (!e.hitDone && Math.hypot(hero.x - e.x, hero.z - e.z) < 0.9 && !clears(hero, DODGE.swoop)) { e.hitDone = true; hero.hit(G.dmg); }
         if (e.t <= 0) { e.state = "recover"; e.t = 0.8; }
       } else {
         e.y += (0.9 - e.y) * Math.min(1, dt * 3);
@@ -376,14 +376,14 @@ export function createEnemies(scene, quality = "low") {
         if (e.t <= 0) {
           fx?.hitSpark(e.cx, e.cz, BOSS.slam.dmg * 2); // a slam reads bigger than its damage
           self.onSlamLanded?.();
-          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= BOSS.slam.radius) hero.hit(BOSS.slam.dmg);
+          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= BOSS.slam.radius && !clears(hero, DODGE.slam)) hero.hit(BOSS.slam.dmg);
           e.state = "recover"; e.t = 0.6; e.slamCd = BOSS.slam.cd; e.next = "sweep";
         }
       } else if (e.state === "sweep") {
         turn(e, hero.x, hero.z);
         if (e.t <= 0) {
           fx?.slash(e.x, e.z, e.facing, BOSS.sweep.range, 180, "#ff8a3d", 0.3);
-          if (inSwing(e, hero, BOSS.sweep.range, 180)) hero.hit(BOSS.sweep.dmg);
+          if (inSwing(e, hero, BOSS.sweep.range, 180) && !clears(hero, DODGE.sweep)) hero.hit(BOSS.sweep.dmg);
           e.state = "recover"; e.t = 0.7; e.sweepCd = BOSS.sweep.cd; e.next = "slam";
         }
       } else if (e.t <= 0) e.state = "move";
