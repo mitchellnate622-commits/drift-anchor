@@ -110,7 +110,7 @@ async function walkFloor(page, h, shots = true, freePerks = true) {
   console.log("floor", JSON.stringify({ rooms: rooms.length, ...end }));
   assert(altarShot, "the Blood altar was shown");
   assert(end.state === "victory", `state ${end.state} is victory`);
-  assert(end.motes > 0 && (!freePerks || Object.keys(end.perks).length === 0), "Motes earned, no perk given for free");
+  assert(end.motes > 0 && (!freePerks || Object.values(end.perks).reduce((a, b) => a + b, 0) === 1), `Motes earned, and the only free perk is the boss's reward: ${JSON.stringify(end.perks)}`);
   return end;
 }
 
@@ -316,6 +316,11 @@ const scenarios = {
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
     assert((await g(() => window.__game.run.state())) !== "victory", "not the last world: no win yet");
+    // The boss's reward: one free perk, announced.
+    const count = (pk) => Object.values(pk).reduce((a, b) => a + b, 0), rewarded = await g(() => window.__game.run.perks());
+    assert(count(rewarded) === count(before.perks) + 1, `one free perk for the boss: ${JSON.stringify({ before: before.perks, rewarded })}`);
+    assert(/Boss reward: /.test(await g(() => document.querySelector(".toast")?.textContent ?? "")), "the reward is announced");
+    before.perks = rewarded; // the crossing keeps what the boss gave
     assert((await g(() => window.__game.run.motes())) > 0, "Motes to lose");
     await g(() => { const G = window.__game; G.godMode(false); G.hurt(30); G.godMode(true); });
     await page.waitForTimeout(500);
@@ -490,6 +495,14 @@ const scenarios = {
     await h.shot("jump-on-block");
     const top = await hero();
     console.log("on block", JSON.stringify({ y: top.y, z: top.z, air: await g(() => window.__game.hero.anim.air) }));
+    // An archer's arrow reaches a hero standing on the block (it flies over the block, not into it).
+    const hpTop = top.hp;
+    await g((tz) => { const G = window.__game; G.godMode(false); G.spawnAt("archer", 5.5, tz); G.wake(); G.prime("archer"); }, top.z); // along the block: the arrow must cross over it
+    await page.waitForFunction((h0) => window.__game.hero().hp < h0, hpTop, { timeout: 4000 }).catch(() => {});
+    const hpHit = (await hero()).hp;
+    await g(() => { const G = window.__game; G.godMode(true); G.killAll(); });
+    assert(hpHit < hpTop, `an arrow hits a hero standing on a block (${hpTop} -> ${hpHit})`);
+    await page.waitForFunction(() => window.__game.hero().y === 1, null, { timeout: 3000 });
     await page.keyboard.press("Space");
     await page.waitForFunction(() => window.__game.hero().y > 1.6, null, { timeout: 5000 }); // a jump from the top
     await page.waitForFunction(() => window.__game.hero().y === 1, null, { timeout: 5000 });
@@ -686,6 +699,7 @@ const scenarios = {
     await page.evaluate(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
     await g.waitForFunction(() => window.__game.coop.mirror().rift, null, { timeout: 5000 });
+    await g.waitForFunction(() => /Boss reward: /.test(document.querySelector(".toast")?.textContent ?? ""), null, { timeout: 5000 }); // the guest's own free perk
     await page.evaluate((id) => window.__game.coop.hurt(id, 9999), gid);
     await g.waitForFunction(() => window.__game.coop.mirror().dead, null, { timeout: 5000 });
     assert((await g.evaluate(() => window.__game.coop.mirror().motes)) > 0, "the guest has Motes to lose");
@@ -1431,13 +1445,13 @@ const scenarios = {
     assert((await g((i) => window.__game.run.perks()[i], id)) === 1 && (await g(() => window.__game.run.motes())) === 0, "a second tap does not buy");
     assert((await g(() => document.querySelector(".rs-card small").textContent)).startsWith("Owned"), "owned count shown");
     // Three of one perk: each shows its bargain, and the shown price is what a buy charges, copy after copy.
-    await g(() => { window.__game.run.setOffers(["sharpened", "sharpened", "sharpened"]); document.querySelector(".rs-foot .back").click(); });
+    await g(() => { window.__game.run.setOffers(["whetstone", "whetstone", "whetstone"]); document.querySelector(".rs-foot .back").click(); });
     await page.click(".shop-btn");
     await page.waitForSelector(".runshop .rs-card");
     assert((await g(() => document.querySelector(".rs-deal")?.textContent)) === "3 on offer: -50%", "the bargain is shown on the card");
     const paid = [];
     for (let k = 0; k < 3; k++) {
-      const slot = await g(() => window.__game.run.offers().indexOf("sharpened"));
+      const slot = await g(() => window.__game.run.offers().indexOf("whetstone"));
       if (slot < 0) break;
       const shown = await g((i) => +document.querySelectorAll(".rs-card .buy")[i].textContent.split("\u00b7")[1], slot);
       await g((d) => window.__game.giveMotes(d), shown - (await g(() => window.__game.run.motes())));

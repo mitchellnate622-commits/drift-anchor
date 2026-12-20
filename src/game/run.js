@@ -187,6 +187,12 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     for (const e of [...enemies.list()]) enemies.kill(e); // the boss's summons fall with it, underground or not
     self.bossKilled = true;
     self.bossesKilled++;
+    for (const p of players) { // the boss's reward: a free perk for everyone (never a second once-only one)
+      const id = rollOffers(p.shopRng, 1, [], p.perks)[0];
+      self.grant(id, 1, p);
+      if (id === "second_wind") p.hero.heal(20);
+      emit("reward", { player: p.id, id });
+    }
     if (w === worlds.length - 1) return end(true);
     riftOpen = true; riftArmed = false; // the room stays open: spend Motes before crossing
     self.state = "clear";

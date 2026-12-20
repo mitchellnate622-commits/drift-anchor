@@ -8,20 +8,16 @@ const MOVE = BASE_STATS.moveSpeed; // moveSpeed bonuses are additive in one brac
 
 export const PERKS = [
   { id: 'whetstone', name: 'Whetstone Sigil', rarity: 'common', text: '+15% damage per stack.', apply: (s, n) => { s.damageMul += 0.15 * n; } },
-  { id: 'ember', name: 'Ember Rune', rarity: 'rare', text: '+10% chance to burn per stack.', apply: (s, n) => { s.burnChance += 0.1 * n; } },
-  { id: 'quickstep', name: 'Quickstep Charm', rarity: 'common', text: '+8% move speed per stack.', apply: (s, n) => { s.moveSpeed += MOVE * 0.08 * n; } },
+  { id: 'ember', name: 'Ember Rune', rarity: 'rare', text: '+20% chance to burn per stack.', apply: (s, n) => { s.burnChance += 0.2 * n; } },
+  { id: 'quickstep', name: 'Quickstep Charm', rarity: 'common', text: '+10% move speed per stack.', apply: (s, n) => { s.moveSpeed += MOVE * 0.1 * n; } },
   { id: 'ward', name: 'Ward Locket', rarity: 'common', text: '+20 max health per stack.', apply: (s, n) => { s.maxHp += 20 * n; } },
   { id: 'chain', name: 'Chain Spark', rarity: 'rare', text: '+8% chance to arc to more foes per stack.', apply: (s, n) => { s.arcChance += 0.08 * n; s.arcTargets = 1 + n; } },
   { id: 'thread', name: 'Leech Thread', rarity: 'common', text: 'Heal 1 on each kill per stack.', apply: (s, n) => { s.healOnKill += n; } },
-  { id: 'lens', name: 'Echo Lens', rarity: 'rare', text: 'Skills recharge 10% faster per stack.', apply: (s, n) => { s.skillCdMul *= 0.9 ** n; } },
+  { id: 'lens', name: 'Echo Lens', rarity: 'rare', text: 'Skills recharge 15% faster per stack.', apply: (s, n) => { s.skillCdMul *= 0.85 ** n; } },
   { id: 'coil', name: 'Glass Coil', rarity: 'rare', text: '+10% attack speed per stack.', apply: (s, n) => { s.attackSpeedMul += 0.1 * n; } },
-  { id: 'sharpened', name: 'Sharpened', rarity: 'common', text: '+10% damage.', apply: (s, n) => { s.damageMul += 0.1 * n; } },
-  { id: 'burning', name: 'Burning', rarity: 'rare', text: '+25% chance to burn.', apply: (s, n) => { s.burnChance += 0.25 * n; } },
   { id: 'trail', name: 'Trail', rarity: 'rare', text: 'Dashing leaves a damaging trail.', apply: (s) => { s.dashTrail = true; } },
-  { id: 'swift', name: 'Swift', rarity: 'common', text: '+10% move speed.', apply: (s, n) => { s.moveSpeed += MOVE * 0.1 * n; } },
   { id: 'thick', name: 'Thick', rarity: 'common', text: 'Take 10% less damage.', apply: (s, n) => { s.damageTakenMul *= 0.9 ** n; } },
   { id: 'second_wind', name: 'Second Wind', rarity: 'common', text: 'Heal 20 now.', apply: () => {} }, // heal is applied by the run
-  { id: 'spin', name: 'Spin', rarity: 'rare', text: 'Skills recharge 20% faster.', apply: (s, n) => { s.skillCdMul *= 0.8 ** n; } },
   { id: 'reach', name: 'Reach', rarity: 'rare', text: '+20% attack range.', apply: (s, n) => { s.rangeMul += 0.2 * n; } },
   { id: 'seer', name: "Seer's Lens", rarity: 'rare', unique: true, text: "See every enemy's health. Once only.", apply: (s) => { s.healthBars = true; } },
 ];

@@ -44,7 +44,8 @@ export function createProjectiles(scene, cap) {
     live.pop();
   };
   const inSolid = (p, room) => {
-    for (const s of room.solids) if (p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1) return true;
+    // A low block (h) stops only shots below its top: arrows fly over it, to a hero standing on it.
+    for (const s of room.solids) if (p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1 && !(s.h !== undefined && p.y >= s.h)) return true;
     return Math.abs(p.x) > 9.3 || Math.abs(p.z) > 6.3;
   };
 
