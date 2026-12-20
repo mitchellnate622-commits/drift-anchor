@@ -189,6 +189,12 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
     self.kills++;
     p.motesEarned += moteDrop(isBoss(kind) ? "boss" : kind, p.hero.stats);
+    const R = p.hero.stats.reaperDmg;
+    if (R && !isBoss(kind)) { // Reaper: the slain burst into their neighbours; a burst that kills bursts again
+      const x = k.x, z = k.z;
+      fx.zap(x, z, 2.5);
+      for (const o of [...enemies.list()]) if (o.alive && Math.hypot(o.x - x, o.z - z) <= 2.5 + o.radius) enemies.damage(o, R);
+    }
     emit("kill");
   };
   enemies.onBossDead = () => {

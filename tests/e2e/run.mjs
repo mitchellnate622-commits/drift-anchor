@@ -252,6 +252,79 @@ const scenarios = {
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
   },
+  // The newer perks and boons in play, and the Rift Wings: Leech Thread heals per enemy hit, Iron Skin takes the
+  // first hit of a room, Spite and Meteor Fall burst around the hero, Reaper chains a kill, Overcharge costs health.
+  async perks2(page, h) {
+    await h.waitReady();
+    const g = (f, a) => page.evaluate(f, a), me = () => g(() => window.__game.hero());
+    const hpOf = () => g(() => window.__game.enemies().filter((e) => e.hp > 0).map((e) => e.hp));
+    const base = { healOnHit: 0, ironSkin: false, spiteDmg: 0, meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, jumps: 1 };
+    const fresh = (stats) => g((st) => { const G = window.__game; G.clearAll(); G.godMode(false); for (const [k, v] of Object.entries(st)) G.setStat(k, v); G.placeHero(0, 0, 0); }, { ...base, ...stats });
+    const swing = async () => { await page.mouse.down(); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForTimeout(450); };
+    await page.mouse.move(448, 120);
+
+    // Leech Thread: one sweep through 3 knights heals 3.
+    await fresh({ healOnHit: 1 });
+    await g(() => { const G = window.__game; G.hurt(30); for (const x of [-0.7, 0, 0.7]) G.spawnAt("knight", x, 1.2); });
+    await page.waitForTimeout(200);
+    const hp0 = (await me()).hp;
+    await swing();
+    const hp1 = (await me()).hp, hit = (await hpOf()).filter((v) => v < 40).length;
+    assert(hit === 3 && hp1 === hp0 + 3, `Leech heals 1 per enemy hit (${hit} hit: ${hp0} -> ${hp1})`);
+    await h.shot("perks-leech");
+
+    // Iron Skin: the first hit in a room does nothing, the second lands; a new room brings it back.
+    await fresh({ ironSkin: true });
+    const i0 = (await me()).hp;
+    await g(() => window.__game.hurt(10));
+    const i1 = (await me()).hp;
+    await g(() => window.__game.hurt(10));
+    const i2 = (await me()).hp;
+    await g(() => { window.__game.placeHero(0, 0, 0); window.__game.hurt(10); });
+    const i3 = (await me()).hp;
+    assert(i1 === i0 && i2 === i0 - 10 && i3 === i2, `Iron Skin once per room (${i0} ${i1} ${i2} ${i3})`);
+
+    // Spite: getting hit bursts 15 into a knight 2 m away.
+    await fresh({ spiteDmg: 15 });
+    await g(() => { window.__game.spawnAt("knight", 0, 2); window.__game.hurt(5); });
+    await page.waitForTimeout(200);
+    assert((await hpOf())[0] === 25, `Spite hits nearby enemies (${await hpOf()})`);
+
+    // Meteor Fall: landing from a jump deals 20 to a knight 1.5 m away.
+    await fresh({ meteorDmg: 20 });
+    await g(() => window.__game.spawnAt("knight", 1.5, 0));
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero().y > 0.6, null, { timeout: 5000 });
+    await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+    await page.waitForTimeout(150);
+    assert((await hpOf())[0] === 20, `Meteor Fall hits on landing (${await hpOf()})`);
+
+    // Reaper: a kill bursts 10 into a knight 1.9 m behind it, out of the swing's reach.
+    await fresh({ reaperDmg: 10 });
+    await g(() => { const G = window.__game; G.spawnAt("knight", 0, 1.2); G.spawnAt("knight", 0, 3.1); G.setEnemyHp("knight", 5); });
+    await swing();
+    const left = await hpOf();
+    assert(left.length === 1 && left[0] === 30, `Reaper's burst hits the next knight (${left})`);
+
+    // Overcharge: each skill costs 10 health.
+    await fresh({ skillHpCost: 10 });
+    const o0 = (await me()).hp;
+    await page.mouse.down({ button: "right" }); await page.waitForTimeout(80); await page.mouse.up({ button: "right" });
+    await page.waitForTimeout(200);
+    assert((await me()).hp === o0 - 10, `Overcharge costs 10 health (${o0} -> ${(await me()).hp})`);
+
+    // Rift Wings: no wings on the first jump; they unfold on the mid-air jump and are gone after landing.
+    await fresh({ jumps: 2 });
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.hero().y > 0.6, null, { timeout: 5000 });
+    assert(!(await g(() => window.__game.wings().visible)), "no wings on the first jump");
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => window.__game.wings().visible, null, { timeout: 1000 });
+    await page.waitForTimeout(60);
+    await h.shot("rift-wings");
+    await page.waitForFunction(() => window.__game.hero().y === 0, null, { timeout: 5000 });
+    assert(!(await g(() => window.__game.wings().visible)), "the wings are gone after landing");
+  },
   // The Hollow Deep's enemies: a Burrower is safe underground, warns with a ring, erupts (a jump clears it) and can
   // be hit only while up; a Shardling throws 3 shards; one bat slot is 3 bats; a full crowd stays in budget.
   async "caves-enemies"(page, h) {
@@ -1899,7 +1972,7 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne"].includes(name);
+  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
   const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);

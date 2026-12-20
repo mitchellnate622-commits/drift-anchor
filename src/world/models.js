@@ -189,6 +189,34 @@ export function makeHero() {
   lHand.position.set(0, -FORE, 0);
   joints.lFore.add(lHand);
 
+  // Rift Wings: four feathered blades a side on the back, glowing; shown only on the mid-air jump (poseWings).
+  const wingMat = (color, opacity) => withHeroDepth(new THREE.MeshBasicMaterial({
+    color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
+  }), "hero-wing-v1");
+  const wingMats = [wingMat("#e8fdff", 0.8), wingMat(CYAN, 0.35), wingMat("#ffffff", 0.9)];
+  const feather = (len, wid) => { const sh = new THREE.Shape(); sh.moveTo(0, 0);
+    sh.quadraticCurveTo(len * 0.35, wid * 1.1, len, wid * 0.25); sh.quadraticCurveTo(len * 0.55, -wid * 0.15, 0, 0); return new THREE.ShapeGeometry(sh, 6); };
+  const vein = (len) => { const sh = new THREE.Shape(); sh.moveTo(0, -0.006); sh.lineTo(len * 0.92, 0.04); sh.lineTo(len * 0.92, 0.05); sh.lineTo(0, 0.006); return new THREE.ShapeGeometry(sh); };
+  const wings = new THREE.Group();
+  wings.position.set(0, 0.36, -0.15);
+  wings.visible = false;
+  spine.add(wings);
+  const pivots = [];
+  for (const s of [1, -1]) for (const [len, wid, tilt] of [[0.95, 0.24, 0.55], [0.82, 0.22, 0.22], [0.66, 0.2, -0.1], [0.55, 0.17, -0.42]]) {
+    const p = new THREE.Object3D();
+    p.rotation.order = "YZX";
+    const g = new THREE.Group();
+    g.rotation.z = tilt;
+    g.scale.x = s;
+    const halo = new THREE.Mesh(feather(len * 1.1, wid * 1.5), wingMats[1]);
+    halo.position.set(-0.02, -0.03, -0.005);
+    g.add(new THREE.Mesh(feather(len, wid), wingMats[0]), halo, new THREE.Mesh(vein(len), wingMats[2]));
+    g.traverse((m) => { m.userData.fx = true; }); // not body: no shadow, not in the teammate model
+    p.add(g);
+    wings.add(p);
+    pivots.push([p, s]);
+  }
+
   const halo = new THREE.Sprite(withHeroDepth(new THREE.SpriteMaterial({
     map: radialTexture(), color: CYAN, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
   }), "hero-halo-v1"));
@@ -226,8 +254,19 @@ export function makeHero() {
   hand.visible = false;
   hero.add(hand);
 
-  hero.userData = { body, hand, blobR: 0.45, joints, bladeTip, grip, lHand, ghost, gear, halo };
+  hero.userData = { body, hand, blobR: 0.45, joints, bladeTip, grip, lHand, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
   return hero;
+}
+
+// Rift Wings over the mid-air jump (t: seconds since it, -1 for none): unfold in 0.08 s, beat twice, fade by 0.55 s.
+export function poseWings(hero, t) {
+  const w = hero.userData.wings;
+  w.group.visible = t >= 0 && t < 0.55;
+  if (!w.group.visible) return;
+  const open = Math.min(1, t / 0.08), fade = t < 0.35 ? 1 : Math.max(0, 1 - (t - 0.35) / 0.2);
+  const beat = Math.sin(t * 22) * 0.45 * Math.max(0, 1 - t / 0.4);
+  for (const [p, s] of w.pivots) { p.rotation.set(0.1, s * (-0.5 + 0.65 * open + beat), 0); p.scale.setScalar(0.3 + 0.7 * open); }
+  w.mats[0].opacity = 0.8 * fade; w.mats[1].opacity = 0.35 * fade; w.mats[2].opacity = 0.9 * fade;
 }
 
 // A rift to the next world: a glowing ring on the floor with a halo (the run and co-op guests both show one).
@@ -248,7 +287,7 @@ export function makeRemoteHero(tint) {
   applyHeroPose(src, pose);
   src.updateMatrixWorld(true);
   src.userData.body.traverse((m) => {
-    if (m.isMesh && m.material.side !== THREE.BackSide) { // not the ink outlines
+    if (m.isMesh && m.material.side !== THREE.BackSide && !m.userData.fx) { // not the ink outlines nor the wings
       gs.push(m.geometry.clone().applyMatrix4(m.matrixWorld));
       cs.push(m.geometry.attributes.color ? null : m.material.color); // null: keep its vertex colours
     }
@@ -270,7 +309,7 @@ export function heroShadowProxy(hero) {
   const group = new THREE.Group(), pairs = [];
   const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); // only its side and visible are read (shadow pass)
   hero.userData.body.traverse((m) => {
-    if (!m.isMesh || m.material.side === THREE.BackSide) return; // the ink outlines cast no shadow
+    if (!m.isMesh || m.material.side === THREE.BackSide || m.userData.fx) return; // the ink outlines and wings cast no shadow
     const p = new THREE.Mesh(m.geometry, mat);
     p.castShadow = true;
     p.layers.set(1);

@@ -1042,6 +1042,7 @@ function testHooks() {
       const t = Math.max(0, Math.min(1, p.clone().sub(a).dot(ab) / ab.lengthSq()));
       return p.distanceTo(a.addScaledVector(ab, t));
     },
+    wings() { const w = hero.obj.userData.wings; return { visible: w.group.visible, opacity: w.mats[0].opacity }; },
     gripGap() { const { grip, lHand } = hero.obj.userData; return grip.getWorldPosition(new THREE.Vector3()).distanceTo(lHand.getWorldPosition(new THREE.Vector3())); },
     heroTris() {
       let n = 0;

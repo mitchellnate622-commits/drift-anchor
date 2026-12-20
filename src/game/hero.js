@@ -1,4 +1,4 @@
-import { makeHero, applyHeroPose } from "../world/models.js";
+import { makeHero, applyHeroPose, poseWings } from "../world/models.js";
 import { createPose, heroPose, copyPose, crossfade, strideStep } from "../core/heroPose.js";
 import { HERO, RIFT_BLADE, JUMP, hitDamage, takeDamage, inSwing } from "../core/combat.js";
 import { pickTarget } from "../core/aim.js";
@@ -25,8 +25,10 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   // Jump: vertical speed, feet on the floor or a block, jumps left in the air (Rift Wings), air slashes left this airtime.
   let vy = 0, onGround = true, airJumps = 0, airSwing = false, airSlashes = 1, lungeT = 0;
   let shieldCd = 0; // Bulwark: ready at <= 0
+  // Newer perks and boons: Iron Skin's hit this room; Leech, Spite and Meteor Fall wait for the enemy list in update.
+  let ironReady = true, leech = 0, spite = 0, meteor = false;
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
-  const anim = { air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
+  const anim = { wingT: -1, air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
   const pose = createPose(), from = createPose(), { gear, halo } = obj.userData;
   let killed = false; // set by strike(): this hit or its arcs killed something
   let skillT = 0, px = 0, pz = 0, pf = 0, fadeT = 0, lastAction = "none"; // fade: crossfade from the pose shown at an action switch
@@ -70,6 +72,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       self.y = vy = lungeT = 0; airSwing = false; land(); // doors and resets land on the floor
       dashT = 0;
       self.target = null; // a new room's enemies are new records
+      ironReady = true; // Iron Skin: one free hit per room
       px = x; pz = z; pf = facing; // a teleport is not a run
       obj.position.set(x, 0, z);
       obj.rotation.y = facing;
@@ -108,8 +111,10 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         self.onBulwark?.();
         return;
       }
+      if (self.stats.ironSkin && ironReady && !(iT > 0 || self.god)) { ironReady = false; self.onBulwark?.(); return; } // Iron Skin
       const hp = takeDamage(self.hp, dmg, self.stats, iT > 0 || self.god);
       if (hp === self.hp) return;
+      spite += self.stats.spiteDmg; // Spite: bursts around the hero in update, where the enemies are
       self.onHeroHit?.(self.hp - hp);
       hurtT = HURT;
       anim.hurtT = 0;
@@ -131,7 +136,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       fall(dt, room); // first, so a hero downed in the air still drops
       if (self.dead || anim.victoryP >= 0) { obj.position.y = self.y; return animate(dt); } // pose only: death and victory play under the end dialog
       if (input.pressed.has("jump") && dashT <= 0 && (onGround || airJumps > 0)) {
-        if (!onGround) airJumps--; // Rift Wings: a second jump in mid-air
+        if (!onGround) { airJumps--; anim.wingT = 0; } // Rift Wings: a second jump in mid-air, on glowing wings
         vy = JUMP.v; onGround = false; self.onSound?.("dash");
       }
 
@@ -221,6 +226,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
       if (input.pressed.has("skill") && skillCd <= 0) {
         const K = RIFT_BLADE.skill;
         skillCd = K.cd * s.skillCdMul;
+        if (s.skillHpCost) self.hp = Math.max(1, self.hp - s.skillHpCost); // Overcharge
         skillT = SPIN;
         self.onSound?.("swing");
         let landed = 0;
@@ -250,6 +256,16 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
         if (landed) self.onHitLanded?.(landed, true, killed);
       }
 
+      // Leech Thread's heal, then Spite's and Meteor Fall's bursts (3 m and 2.5 m around the hero).
+      if (leech) { self.heal(leech); fx.healNumber(self.x, self.z, leech); leech = 0; }
+      const burst = (dmg, r) => {
+        const list = enemies.list();
+        for (let j = list.length - 1; j >= 0; j--) { const e = list[j]; if (e.alive && Math.hypot(e.x - self.x, e.z - self.z) <= r + e.radius) enemies.damage(e, dmg); }
+        fx.zap(self.x, self.z, r);
+      };
+      if (spite) { burst(spite, 3); spite = 0; }
+      if (meteor) { if (s.meteorDmg) { burst(s.meteorDmg, 2.5); fx.dust(self.x, self.z); } meteor = false; }
+
       obj.position.set(self.x, self.y, self.z);
       obj.rotation.y = self.facing;
       animate(dt);
@@ -258,7 +274,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
   };
 
   // Feet down: the air jumps and air slashes come back.
-  function land() { onGround = true; airJumps = self.stats.jumps - 1; airSlashes = self.stats.jumps; }
+  function land() { onGround = true; airJumps = self.stats.jumps - 1; airSlashes = self.stats.jumps; anim.wingT = -1; }
   const bladeColor = () => (self.stats.emberBlade ? EMBER : CYAN);
 
   // Gravity and landing (on the floor or on top of a low block).
@@ -271,7 +287,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     vy -= JUMP.g * dt;
     const g = groundAt(self.x, self.z, y0, room.solids); // what was under the feet before this step
     if (self.y > g) return;
-    if (vy < -3) anim.landT = 0; // a real drop, not a step off a ledge's lip
+    if (vy < -3) { anim.landT = 0; meteor = true; } // a real drop, not a step off a ledge's lip (Meteor Fall lands it)
     self.y = g; vy = 0; land();
   }
 
@@ -308,6 +324,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
     heroPose(a, pose);
     if (fadeT > 0) { fadeT -= dt; crossfade(from, pose, Math.max(fadeT, 0) / FADE); }
     applyHeroPose(obj, pose);
+    if (a.wingT >= 0) a.wingT += dt;
+    poseWings(obj, a.wingT);
     // The Anchor gear pulses; on death it flickers out.
     const life = a.deathP < 0 ? 1 : (1 - a.deathP) * (Math.sin(a.t * 47) > 0.3 ? 1 : 0.3), pulse = 0.8 + 0.2 * Math.sin(a.t * 2.4);
     gear.emissiveIntensity = 1.6 * pulse * life;
@@ -350,8 +368,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0)) {
 
   // One hit with item procs: burn from hitDamage, and an arc of 6 to up to arcTargets foes within 5 m.
   function strike(e, base, enemies, fx) {
-    const r = hitDamage(base, self.stats, rng);
+    const r = hitDamage(base, self.stats, rng, { targetFrac: e.hp / e.maxHp, heroFrac: self.hp / self.stats.maxHp });
     enemies.damage(e, r.dmg, r.burn);
+    leech += self.stats.healOnHit; // Leech Thread: per enemy hit, healed once per frame
     if (!e.alive) killed = true;
     if (!r.arc) return r.dmg;
     const list = enemies.list();

@@ -45,16 +45,16 @@ const glowMat = () => new THREE.ShaderMaterial({
 
 function digitAtlas() {
   const c = document.createElement("canvas");
-  c.width = 640; c.height = 64;
+  c.width = 704; c.height = 64; // 0-9, then "+" (heals)
   const g = c.getContext("2d");
   g.font = "bold 54px system-ui, sans-serif";
   g.textAlign = "center"; g.textBaseline = "middle";
   g.lineWidth = 8; g.strokeStyle = "#1a0f14"; g.fillStyle = "#ffffff";
-  for (let i = 0; i < 10; i++) { g.strokeText(i, i * 64 + 32, 34); g.fillText(i, i * 64 + 32, 34); }
+  for (let i = 0; i < 11; i++) { const t = i < 10 ? i : "+"; g.strokeText(t, i * 64 + 32, 34); g.fillText(t, i * 64 + 32, 34); }
   return new THREE.CanvasTexture(c);
 }
 
-// Damage digits as points into a 0-9 atlas, always drawn on top.
+// Damage digits as points into a 0-9 (and "+") atlas, always drawn on top.
 const digitMat = () => new THREE.ShaderMaterial({
   uniforms: { halfH: pointScale, atlas: { value: digitAtlas() } },
   vertexShader: `
@@ -72,7 +72,7 @@ const digitMat = () => new THREE.ShaderMaterial({
     uniform sampler2D atlas;
     varying vec3 vColor; varying float vDigit, vAlpha;
     void main() {
-      vec4 t = texture2D(atlas, vec2((vDigit + gl_PointCoord.x) / 10.0, 1.0 - gl_PointCoord.y));
+      vec4 t = texture2D(atlas, vec2((vDigit + gl_PointCoord.x) / 11.0, 1.0 - gl_PointCoord.y));
       if (t.a < 0.05) discard;
       gl_FragColor = vec4(t.rgb * vColor, t.a * vAlpha);
     }`,
@@ -98,13 +98,13 @@ function attrs(geom, n, spec) {
 export function createFx(scene, caps, ghost = null) {
   const live = [], nums = [];
   const pool = createPool(caps.effects, () => ({ kind: 0, t: 0, dur: 0, x: 0, z: 0, x1: 0, z1: 0, r: 0, e: null, seed: 0 }));
-  const numPool = createPool(caps.numbers, () => ({ x: 0, z: 0, n: 0, t: 0 }));
+  const numPool = createPool(caps.numbers, () => ({ x: 0, z: 0, n: 0, t: 0, heal: false }));
 
   const pGeom = new THREE.BufferGeometry(), P = attrs(pGeom, caps.effects * PTS_PER, [["position", 3], ["color", 3], ["size", 1], ["shape", 1]]);
   const points = new THREE.Points(pGeom, glowMat());
   const lGeom = new THREE.BufferGeometry(), L = attrs(lGeom, caps.effects * SEGS * 2, [["position", 3], ["color", 3]]);
   const lines = new THREE.LineSegments(lGeom, new THREE.LineBasicMaterial({ vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }));
-  const dGeom = new THREE.BufferGeometry(), N = attrs(dGeom, caps.numbers * 3, [["position", 3], ["color", 3], ["size", 1], ["digit", 1], ["offset", 1], ["alpha", 1]]);
+  const dGeom = new THREE.BufferGeometry(), N = attrs(dGeom, caps.numbers * 4, [["position", 3], ["color", 3], ["size", 1], ["digit", 1], ["offset", 1], ["alpha", 1]]);
   const digits = new THREE.Points(dGeom, digitMat());
   digits.renderOrder = 10;
   const rings = new THREE.InstancedMesh(
@@ -310,8 +310,13 @@ export function createFx(scene, caps, ghost = null) {
     damageNumber(x, z, n) {
       const d = numPool.acquire();
       if (!d) return;
-      d.x = x + (Math.random() - 0.5) * 0.6; d.z = z + (Math.random() - 0.5) * 0.6; d.n = Math.min(999, Math.max(0, Math.round(n))); d.t = 0;
+      d.x = x + (Math.random() - 0.5) * 0.6; d.z = z + (Math.random() - 0.5) * 0.6; d.n = Math.min(999, Math.max(0, Math.round(n))); d.t = 0; d.heal = false;
       nums.push(d);
+    },
+    healNumber(x, z, n) { // a green "+N" over the hero (Leech Thread)
+      this.damageNumber(x, z, n);
+      const d = nums[nums.length - 1];
+      if (d && d.t === 0) d.heal = true;
     },
     burn(enemy) {
       if (enemy.burnFx && enemy.burnFx.e === enemy) { enemy.burnFx.t = 0; return; } // refresh, don't stack
@@ -450,11 +455,12 @@ export function createFx(scene, caps, ghost = null) {
           numPool.release(d);
           continue;
         }
-        const count = d.n >= 100 ? 3 : d.n >= 10 ? 2 : 1, a = Math.min(1, (0.8 - d.t) * 4);
-        for (let j = 0, v = d.n; j < count; j++, v = Math.floor(v / 10)) {
+        const digitsN = d.n >= 100 ? 3 : d.n >= 10 ? 2 : 1, count = digitsN + (d.heal ? 1 : 0), a = Math.min(1, (0.8 - d.t) * 4);
+        for (let j = 0, v = d.n; j < count; j++, v = Math.floor(v / 10)) { // right to left; a heal ends with its "+"
           N.position[nd * 3] = d.x; N.position[nd * 3 + 1] = 1.9 + d.t * 1.2; N.position[nd * 3 + 2] = d.z;
-          N.color[nd * 3] = 1; N.color[nd * 3 + 1] = 0.92; N.color[nd * 3 + 2] = 0.6;
-          N.size[nd] = 0.55; N.digit[nd] = v % 10; N.offset[nd] = (count - 1) / 2 - j; N.alpha[nd++] = a;
+          if (d.heal) { N.color[nd * 3] = 0.45; N.color[nd * 3 + 1] = 1; N.color[nd * 3 + 2] = 0.55; }
+          else { N.color[nd * 3] = 1; N.color[nd * 3 + 1] = 0.92; N.color[nd * 3 + 2] = 0.6; }
+          N.size[nd] = 0.55; N.digit[nd] = j < digitsN ? v % 10 : 10; N.offset[nd] = (count - 1) / 2 - j; N.alpha[nd++] = a;
         }
       }
 
