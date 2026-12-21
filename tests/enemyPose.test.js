@@ -79,3 +79,12 @@ test("out array is reused", () => {
   const out = [0, 0, 0, 0];
   assert.equal(enemyPose(mk({}), 0, out), out);
 });
+
+test("the Deep Maw rears back before each of its spits", async () => {
+  const { enemyPose, ACTIONS } = await import("../src/core/enemyPose.js");
+  const { BOSSES } = await import("../src/core/combat.js");
+  const W = BOSSES.deep_maw, out = [0, 0, 0, 0];
+  const act = (u) => { enemyPose({ kind: "deep_maw", state: "up", t: W.up - u, alive: true, x: 0, z: 0 }, 0, out); return out[1]; };
+  for (const at of W.spit.at) assert.equal(act(at - 0.1), ACTIONS.draw, `rearing back before the spit at ${at} s`);
+  assert.equal(act(W.spit.at[0] + 0.1), ACTIONS.recover, "between spits it sits up, open to hits");
+});

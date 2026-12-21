@@ -117,6 +117,23 @@ button{-webkit-tap-highlight-color:transparent}
 .sens .val{min-width:48px;font-weight:400}
 .back,.dialog.menu .card{width:180px;min-height:46px;padding:8px}
 .menu .choices{margin-top:10px}
+.hub-btn.bestiary{left:calc(env(safe-area-inset-left) + 300px);border:2px solid #c9a0ff;background:rgba(36,27,44,.8)}
+.dialog.bestiary .bn-grid{grid-template-columns:repeat(4,1fr)}
+.bt-card{font:inherit;color:#efe6d8;cursor:pointer;touch-action:manipulation}
+.bt-card img{width:64px;height:64px}
+.bt-card:disabled{opacity:.7;cursor:default}
+.dialog.mob{display:flex;gap:16px;align-items:center;width:min(640px,100%);max-height:100%;overflow-y:auto;box-sizing:border-box;padding:0 12px;text-align:left}
+.mob-art canvas{display:block;border-radius:12px;background:radial-gradient(#3a2d48,#1b1423)}
+.mob-info{flex:1;min-width:0}
+.mob-tag{color:#9fe8ff}
+.pips{display:flex;align-items:center;gap:5px;margin:2px 0}
+.pips span{width:70px;font-size:13px}
+.pips i{width:11px;height:11px;border-radius:50%;border:2px solid #d0a548}
+.pips i.on{background:#d0a548}
+.mob-lore{font-size:13px;font-style:italic;opacity:.9}
+.mob-tip{font-size:13px}
+.mob-tip::before{content:"\2022  ";color:#d0a548}
+.mob-count{display:block;opacity:.75;margin:4px 0 8px}
 </style>
 </head>
 <body>

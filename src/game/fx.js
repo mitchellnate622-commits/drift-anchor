@@ -313,7 +313,7 @@ export function createFx(scene, caps, ghost = null) {
       rings.count = 0;
       flush(pGeom, 0); flush(lGeom, 0); flush(dGeom, 0);
     },
-    damageNumber(x, z, n) { num(x, z, n, false); },
+    damageNumber(x, z, n, grey = false) { num(x, z, n, grey ? "grey" : false); }, // grey: a hit the target's armour mostly turned
     healNumber(x, z, n) { num(x, z, n, true); }, // a green "+N" over the hero (Leech Thread)
     shared(k, ...a) { return this[k](...a); }, // co-op: the relay sends these to every player, the owner too
     burn(enemy) {
@@ -453,10 +453,11 @@ export function createFx(scene, caps, ghost = null) {
           numPool.release(d);
           continue;
         }
-        const digitsN = d.n >= 100 ? 3 : d.n >= 10 ? 2 : 1, count = digitsN + (d.heal ? 1 : 0), a = Math.min(1, (0.8 - d.t) * 4);
+        const digitsN = d.n >= 100 ? 3 : d.n >= 10 ? 2 : 1, count = digitsN + (d.heal === true ? 1 : 0), a = Math.min(1, (0.8 - d.t) * 4);
         for (let j = 0, v = d.n; j < count; j++, v = Math.floor(v / 10)) { // right to left; a heal ends with its "+"
           N.position[nd * 3] = d.x; N.position[nd * 3 + 1] = 1.9 + d.t * 1.2; N.position[nd * 3 + 2] = d.z;
-          if (d.heal) { N.color[nd * 3] = 0.45; N.color[nd * 3 + 1] = 1; N.color[nd * 3 + 2] = 0.55; }
+          if (d.heal === true) { N.color[nd * 3] = 0.45; N.color[nd * 3 + 1] = 1; N.color[nd * 3 + 2] = 0.55; }
+          else if (d.heal) { N.color[nd * 3] = N.color[nd * 3 + 1] = N.color[nd * 3 + 2] = 0.6; }
           else { N.color[nd * 3] = 1; N.color[nd * 3 + 1] = 0.92; N.color[nd * 3 + 2] = 0.6; }
           N.size[nd] = 0.55; N.digit[nd] = j < digitsN ? v % 10 : 10; N.offset[nd] = (count - 1) / 2 - j; N.alpha[nd++] = a;
         }

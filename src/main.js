@@ -29,6 +29,7 @@ import { createRun } from "./game/run.js";
 import { createHub } from "./game/hub.js";
 import { createAudio } from "./audio.js";
 import { createStore, defaultSave, migrate } from "./core/save.js";
+import { MOBS, recordKill } from "./core/bestiary.js";
 import { createDynRes, createCapDetector } from "./core/perf.js";
 import * as ui from "./ui.js";
 
@@ -431,6 +432,7 @@ function applySnapshot(s) {
   const tag = ++M.tag;
   for (const [id, k, x, y, z, f, w, a, p, fl, alive, hpF] of s.e) {
     let e = M.map.get(id);
+    if (e?.alive && !alive) noteKill(e.kind); // a guest counts the party's defeats as it sees them
     if (!e) {
       e = enemies.spawn(KINDS[k], x, z);
       Object.assign(e, { nid: id, y, facing: f, pose: new Float32Array(4) });
@@ -539,7 +541,7 @@ const hub = createHub();
 
 // States: "title" -> "hub" -> "run" -> "end" (the end dialog over the run) -> "hub".
 let state = "title", paused = false, run = null, shopOpen = false;
-ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onShop: openShop, onBoons: openBoons, onCoop: openCoop });
+ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onShop: openShop, onBoons: openBoons, onCoop: openCoop, onBestiary: openBestiary });
 ui.setMode("title");
 ui.setBoonsReady(false);
 applySettings();
@@ -601,6 +603,30 @@ function openBoons() {
     persist();
     ui.updateHub(save);
     sendBoons();
+  });
+}
+function openBestiary() {
+  if (state !== "hub" || ui.menuOpen()) return;
+  ui.showBestiary(save.bestiary, (id) => ui.showMobSheet(id, save.bestiary[id]).then((v) => { if (v === "back") openBestiary(); }));
+}
+// Mob Info sheets: every defeat counts in the Bestiary (co-op: the party's defeats, each player's own book). A new
+// kind gets a toast now and its sheet once the room is clear (or back in the hub), never over another dialog.
+const newMobs = [];
+function noteKill(kind) {
+  if (!recordKill(save.bestiary, kind)) return; // repeat counts are saved with the run's end
+  newMobs.push(kind);
+  ui.toast(`New entry: ${MOBS[kind].name}!`);
+  persist();
+}
+function showNewMobs() {
+  if (!newMobs.length || ui.dialogOpen() || ui.menuOpen() || shopOpen) return;
+  if (state !== "hub" && !(state === "run" && enemies.list().length === 0)) return;
+  const kind = newMobs.shift(), inRun = state === "run";
+  if (inRun) { paused = true; input.setPointerLock(false); }
+  ui.showMobSheet(kind, save.bestiary[kind], true).then(() => {
+    if (!inRun || state !== "run" || ui.menuOpen() || shopOpen) return;
+    paused = false;
+    input.setPointerLock(hero.shiftLock);
   });
 }
 function openShop() {
@@ -717,6 +743,7 @@ function startRun(seed, boons = [], guests = []) {
   run = me;
   run.on("room", () => { cam.yaw = hero.facing + Math.PI; cam.snap(); dashGhosts = 0; }); // look into the new room
   run.on("sound", (n) => { audio.play(n); queueEvent("host", "snd", n); });
+  run.on("kill", noteKill);
   run.on("cache", (n) => queueEvent("host", "toast", `Mote cache +${n}`));
   run.on("reward", ({ player, choices }) => { // each player's own boss reward screen, at once
     if (player !== "host") return void net?.link.send(player, { t: "reward", choices });
@@ -822,6 +849,7 @@ r.three.setAnimationLoop((t) => {
   }
   if (relayout && w) { relayout = false; buttons = layoutButtons(w, h); }
   const s = input.poll();
+  showNewMobs();
   if (run) {
     const live = !paused || run.coop; // co-op: one player's menu or shop never stops the shared world
     if (live) {

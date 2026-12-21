@@ -77,16 +77,16 @@ test("a shot leads a hero in the air: it aims where the hero will be when it arr
   assert.ok(Math.abs(aimSlope(1.2, { y: 0.2, vy: -9, floorY: 0 }, d, speed) - (1.0 - 1.2) / d) < 1e-9, "never below the ground under it");
 });
 
-test("the Deep Maw is fair: long enough up, stuck after its dive, 3 slower shards, fewer hp", async () => {
+test("the Deep Maw is hard but fair: a crowned 5-gem fan twice while up, then a long cracked window", async () => {
   const { BOSSES } = await import("../src/core/combat.js");
   const W = BOSSES.deep_maw;
   assert.equal(W.hp, 450);
-  assert.ok(W.up >= 4 && W.stuck >= 2.5, `up ${W.up} s and stuck ${W.stuck} s`);
-  assert.equal(W.spit.n, 3);
-  assert.ok(W.spit.speed <= 6 && W.erupt.warn >= 1.2);
-  // It rears back before it spits, spits right as that ends (so the rest of its time up is free hits), and never at point blank.
-  assert.ok(W.spit.tell >= 0.7 && W.spit.tell <= W.up * 0.25, `tell ${W.spit.tell} s`);
-  assert.ok(W.spit.min >= 3, `no spit inside ${W.spit.min} m`);
+  assert.ok(W.up >= 4 && W.stuck >= 3, `up ${W.up} s and stuck ${W.stuck} s`);
+  assert.deepEqual([W.spit.n, W.spit.spread, W.spit.dmg, W.spit.speed], [5, 40, 8, 10]); // the original spit
+  assert.ok(W.erupt.warn >= 1.2 && W.crown > 0 && W.crown <= 0.25, `crown takes ${W.crown}`);
+  // Each spit has its own full rear-back, inside the time up, and the two tells never overlap.
+  assert.equal(W.spit.at.length, 2);
+  for (const [i, t] of W.spit.at.entries()) assert.ok(t - W.spit.tell >= (W.spit.at[i - 1] ?? 0) && t < W.up, `spit at ${t} s`);
   // Hittable for at least a third of a full cycle (chase + warn + erupt + up + dive + ring + stuck).
   const cycle = W.chase + W.erupt.warn + 0.3 + W.up + W.dive.time + W.dive.ring / W.dive.speed + W.stuck;
   assert.ok((W.up + W.stuck) / cycle >= 0.4, `hittable ${((W.up + W.stuck) / cycle).toFixed(2)} of the cycle`);
