@@ -3,7 +3,7 @@ import { createRenderer } from "./render/renderer.js";
 import { createLightRig } from "./render/lights.js";
 import { STYLES } from "./render/styles.js";
 import { WORLDS, WORLD_IDS } from "./world/worlds.js";
-import { worldOrder } from "./core/chain.js";
+import { worldOrder, runTokensChain } from "./core/chain.js";
 import { buildRoom, CEILING_Y } from "./world/room.js";
 import { enemyTemplate, poseHero, heroShadowProxy, makeRemoteHero, makeRift } from "./world/models.js";
 import { createCamera } from "./camera.js";
@@ -11,7 +11,7 @@ import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats, PERKS } from "./core/loot.js";
-import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf, ALTAR } from "./core/meta.js";
+import { perkPrice, rerollCost, pickBoon, copiesOf, ALTAR, BOONS } from "./core/meta.js";
 import { ENEMIES, BOSSES, KIT_IDS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS, cleanName } from "./core/coop.js";
@@ -224,7 +224,7 @@ function nameTag(text, color) {
   g.font = "600 34px system-ui, sans-serif";
   g.textAlign = "center"; g.textBaseline = "middle";
   g.lineWidth = 7; g.strokeStyle = "rgba(10,8,14,.85)"; g.fillStyle = color;
-  g.strokeText(text, 128, 33); g.fillText(text, 128, 33);
+  g.strokeText(text, 128, 33, 240); g.fillText(text, 128, 33, 240); // a long name squeezes to fit
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true, fog: false }));
@@ -247,10 +247,11 @@ function addRemote(id, i, kind, name) {
 function dropRemote(id) {
   const m = remotes.get(id);
   if (!m) return;
-  m.mesh.removeFromParent(); m.shadow.removeFromParent(); m.mesh.geometry.dispose();
+  m.mesh.removeFromParent(); m.shadow.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose();
   m.tag.removeFromParent(); m.tag.material.map.dispose(); m.tag.material.dispose();
   remotes.delete(id);
-  showRing(id, 0, 0, false, 0);
+  const ring = rings.get(id); // a downed ring goes with its player
+  if (ring) { ring.removeFromParent(); ring.material.dispose(); rings.delete(id); }
 }
 const ringGeo = new THREE.RingGeometry(0.55, 0.75, 32).rotateX(-Math.PI / 2), rings = new Map();
 // The downed ring turns from red to cyan as a teammate revives them.
@@ -308,7 +309,7 @@ function openCoop() {
 }
 function refreshLobby() {
   lobby?.refresh();
-  ui.setCoopLabel(net ? `Co-op ${net.code} \u00b7 ${net.role === "host" ? net.peers.size + 1 : net.count}` : "Co-op");
+  ui.setCoopLabel(net ? `Co-op \u00b7 ${net.role === "host" ? net.peers.size + 1 : net.count}` : "Co-op"); // short: the code is in the lobby, and a long label ran under Bestiary
 }
 // Everyone's name, host first (a guest has the host's last list).
 const lobbyNames = () => (net.role === "host" ? [nameOr(save.name, 0), ...[...net.peers.values()].map((q, i) => nameOr(q.name, i + 1))] : net.names ?? []);
@@ -368,7 +369,7 @@ function onHostMsg(id, m) {
   const peer = net?.peers.get(id);
   if (!peer || !m) return;
   if (m.t === "boons") {
-    peer.boons = Array.isArray(m.b) ? m.b.filter((b) => typeof b === "string").slice(0, 2) : [];
+    peer.boons = Array.isArray(m.b) ? m.b.filter((b) => BOONS.some((q) => q.id === b)).slice(0, 2) : []; // known boons only
     peer.kind = KIT_IDS.includes(m.k) ? m.k : "wanderer";
     const name = cleanName(m.n);
     if (name !== peer.name) { peer.name = name; lobbyChanged(); }
@@ -379,6 +380,7 @@ function onHostMsg(id, m) {
   if (m.t === "i") {
     const inp = p.input ?? (p.input = { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() });
     const c = (v) => Math.max(-1, Math.min(1, Number(v) || 0));
+    p.inT = performance.now(); // a guest that stops sending (rotated, locked, app switch) goes idle: see idleStale
     inp.move.x = c(m.mx); inp.move.y = c(m.my);
     inp.held.clear();
     for (const k of Array.isArray(m.h) ? m.h : []) if (KEYS.has(k)) inp.held.add(k);
@@ -388,9 +390,14 @@ function onHostMsg(id, m) {
     p.cam.firstPerson = !!m.fp;
     p.hero.target = m.tg == null ? null : p.sim.kit.enemies.list().find((e) => e.nid === m.tg && e.alive) ?? null; // in that player's room
   } else if (m.t === "pick") run.pickReward(p, String(m.id)); // only one of the choices it was sent counts
-  else if (m.t === "buy") run.buy(Math.trunc(Number(m.slot)) || 0, p);
+  else if (m.t === "buy") { const slot = Math.trunc(Number(m.slot)) || 0; if (p.offers[slot] === m.id) run.buy(slot, p); } // the card the guest saw, or nothing
   else if (m.t === "reroll") run.reroll(p);
   else if (m.t === "pay") { if (!run.altarPay(p)) net.link.send(id, { t: "refused" }); }
+}
+// A guest heard from over 0.3 s ago lets go of the stick and every key (its last input would otherwise hold).
+function idleStale() {
+  const now = performance.now();
+  for (const p of run.players) if (p.input && now - (p.inT ?? 0) > 300) { p.input.move.x = p.input.move.y = 0; p.input.held.clear(); }
 }
 // Each guest gets the room it is in (doors, enemies, projectiles, ghosts and that room's effects and sounds), every
 // player's position and room (for the map), and the rooms the team has seen.
@@ -399,7 +406,7 @@ function sendSnapshots(dt) {
   if (snapT > 0) return;
   snapT = 1 / 30;
   const ev = events.splice(0), base = {
-    t: "s", w: run.worldIndex, cl: run.roomsCleared, vs: [...run.visited],
+    t: "s", w: run.worldIndex, cl: run.roomsCleared, bk: run.bossesKilled, vs: [...run.visited],
     h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0, p.sim.id]),
   };
   const bySim = new Map();
@@ -430,7 +437,7 @@ function startCoop() {
   startRun(seed, boons, guests);
   const kinds = ["host", ...ids].map((id) => (id === "host" ? hero.kind : net.peers.get(id).kind)); // each player's hero, in ids order
   const names = ["host", ...ids].map((id) => (id === "host" ? save.name : net.peers.get(id).name));
-  for (const id of ids) net.link.send(id, { t: "start", seed, ids: ["host", ...ids], you: id, worlds: run.worlds, kinds, names });
+  for (const id of ids) net.link.send(id, { t: "start", seed, ids: ["host", ...ids], you: id, worlds: run.worlds, kinds, names, b: net.peers.get(id).boons }); // b: the boons the host runs for them
 }
 
 function onGuestMsg(m) {
@@ -445,9 +452,12 @@ function onGuestMsg(m) {
     ui.showReward(m.choices.filter((id) => PERKS.some((q) => q.id === id))).then((id) => { if (id) net?.link.send("host", { t: "pick", id }); });
 }
 function guestStart(m) {
+  if (state === "end") goHub(); // still on the last run's end screen: the host has already gone on
   if (state !== "hub") return;
   net.you = m.you;
-  const boons = save.boons;
+  const kind = m.kinds?.[m.ids.indexOf(m.you)];
+  if (KIT_IDS.includes(kind)) swapHero(kind); // the hero the host simulates for us
+  const boons = Array.isArray(m.b) ? m.b : save.boons;
   save.boons = []; // used up, as for the host
   persist();
   ui.closeDialog();
@@ -492,6 +502,7 @@ function mirrorEnter(id, s) {
 function applySnapshot(s) {
   const M = mirror;
   if (!M || state !== "run") return;
+  const tag0 = M.tag + 1; // this snapshot: a teammate it no longer lists has left
   if (s.w !== undefined && s.w !== M.w) { // the host crossed a rift: this world's floor, look and intro
     M.w = s.w;
     M.rooms = floorRooms(M.seed, s.w);
@@ -506,6 +517,7 @@ function applySnapshot(s) {
   for (const [id, x, z, f, hp, dead, revP, y, shield, room] of s.h) {
     if (id !== net.you) {
       const m = remotes.get(id);
+      if (m) m.seen = tag0;
       if (m) { if (m.room !== room) { m.x = x; m.z = z; } Object.assign(m, { tx: x, tz: z, tf: f, ty: y, dead: !!dead, revP, room }); } // a new room: no glide across it
       continue;
     }
@@ -519,6 +531,7 @@ function applySnapshot(s) {
     if (err > 1.5) hero.place(x, z, hero.facing);
     else if (err > 0.3) { hero.x += (x - hero.x) * 0.3; hero.z += (z - hero.z) * 0.3; }
   }
+  for (const [id, m] of remotes) if (m.seen !== tag0) dropRemote(id);
   const tag = ++M.tag;
   for (const [id, k, x, y, z, f, w, a, p, fl, alive, hpF] of s.e) {
     let e = M.map.get(id);
@@ -538,8 +551,11 @@ function applySnapshot(s) {
   decoys.show(s.dc ?? []);
   for (const [owner, , k, ...a] of s.ev) if (owner !== net.you) { if (k === "snd") audio.play(a[0]); else if (k === "toast") ui.toast(a[0]); else if (RELAY.includes(k)) fx[k](...a); }
   if (s.me.pv !== M.econ.pv) hero.setStats(computeStats(s.me.pk, M.boons, hero.kind));
+  const shopStale = s.me.m !== M.econ.m || String(s.me.o) !== String(M.econ.o); // a reroll or a refilled slot
   M.econ = s.me;
+  if (shopStale) M.shopRender?.();
   M.cleared = s.cl;
+  M.bk = s.bk ?? 0;
 }
 // A guest's frame: its own hero predicted, the rest eased toward the last snapshot; input to the host at 20 Hz.
 function guestFrame(s, dt) {
@@ -566,6 +582,8 @@ function guestFrame(s, dt) {
   mapDots(M.dot);
   showRing(net.you, hero.x, hero.z, hero.dead, M.myRev);
   decoys.update(dt);
+  M.heroes.length = 1; // the guest, and teammates in this room only (rooms share coordinates)
+  for (const q of remotes.values()) if (q.room === M.roomId) M.heroes.push(q);
   enemies.update(dt, M.heroes, M.room, projectiles, fx, decoys);
   projectiles.step(dt, ENEMIES.archer.arrowSpeed);
   fx.update(dt, enemies, dt);
@@ -593,7 +611,7 @@ function guestEnd(m) {
 // The host closed the game: a run in progress is banked as a loss.
 function hostLeft() {
   if (mirror && state === "run") {
-    save.tokens += runTokens({ rooms: mirror.cleared, boss: false, won: false }).total;
+    save.tokens += runTokensChain({ rooms: mirror.cleared, bosses: mirror.bk ?? 0, won: false }).total; // as the host would have paid
     save.runs++;
     persist();
   }
@@ -642,6 +660,7 @@ function adopt(s) {
   if (state === "title" || state === "hub") swapHero(save.hero); // the cloud save's hero
   applySettings();
   ui.updateHub(save);
+  sendBoons(); // a guest's host learns the loaded hero, boons and name
 }
 
 function applySettings() {
@@ -738,7 +757,7 @@ function showNewMobs() {
 }
 function openShop() {
   if (mirror) return openGuestShop();
-  if (state !== "run" || shopOpen || ui.menuOpen() || !run.shopOpenable()) return;
+  if (state !== "run" || shopOpen || ui.menuOpen() || ui.dialogOpen() || !run.shopOpenable()) return; // never over a boss reward or altar: it would close it unanswered
   shopOpen = true;
   paused = true;
   input.setPointerLock(false);
@@ -755,7 +774,7 @@ function openShop() {
 }
 // A guest's shop: its wallet as the host last sent it; a purchase is a request the host checks, shown at once here.
 function openGuestShop() {
-  if (state !== "run" || shopOpen || ui.menuOpen()) return;
+  if (state !== "run" || shopOpen || ui.menuOpen() || ui.dialogOpen()) return;
   shopOpen = true;
   paused = true; // a guest's pause only stops its own input
   input.setPointerLock(false);
@@ -765,7 +784,7 @@ function openGuestShop() {
     onBuy: (slot) => {
       const e = E(), id = e.o[slot], price = id && perkPrice(id, e.pb, copiesOf(e.o, id));
       if (!id || e.m < price) return false;
-      net.link.send("host", { t: "buy", slot });
+      net.link.send("host", { t: "buy", slot, id });
       e.m -= price; e.pb++; e.pk = { ...e.pk, [id]: (e.pk[id] ?? 0) + 1 }; e.o = e.o.map((x, i) => (i === slot ? null : x));
       return true;
     },
@@ -776,8 +795,10 @@ function openGuestShop() {
       e.m -= cost; e.rr++;
       return true;
     },
+    bind: (fn) => { mirror.shopRender = fn; },
   }).then(() => {
     shopOpen = false;
+    if (mirror) mirror.shopRender = null;
     if (!ui.menuOpen()) paused = false;
     input.setPointerLock(hero.shiftLock && state === "run" && !ui.menuOpen());
   });
@@ -818,6 +839,7 @@ function goHub() {
   for (const id of [...remotes.keys()]) dropRemote(id);
   for (const m of rings.values()) m.visible = false;
   events.length = 0;
+  swapHero(save.hero); // a cloud save adopted mid-run may have picked another
   sendBoons();
   state = "hub";
   paused = false;
@@ -954,7 +976,8 @@ r.three.setAnimationLoop((t) => {
   last = t;
   const portrait = innerHeight > innerWidth;
   if (rotateEl.hidden === portrait) rotateEl.hidden = !portrait;
-  if (portrait) return void pause(); // nothing simulates or draws behind the rotate screen
+  if (portrait) pause(); // nothing draws behind the rotate screen
+  if (portrait && !run?.coop) return; // ... and solo, nothing simulates; a co-op host keeps the shared world going
 
   // Not fed: hitches and tab switches (> 100 ms), and a detected 30 Hz cap (Low Power Mode) that is not our load.
   // No per-frame 30 Hz guess: work time is JS only, so GPU-bound 33 ms frames must still reach dynres.
@@ -988,7 +1011,8 @@ r.three.setAnimationLoop((t) => {
       lockCamera(dt);
       const f = feel.update(dt); // real dt: the freeze counts down in wall time
       enemies.showBars = hero.stats.healthBars; // Seer's Lens
-      run.update(dt * f.simScale, paused ? IDLE : s, cam, dt);
+      if (run.coop) idleStale();
+      run.update(run.coop ? dt : dt * f.simScale, paused ? IDLE : s, cam, dt); // co-op: one hit-stop never freezes everyone
       if (run.coop) {
         for (const p of run.players) if (p.id !== "host") p.input?.pressed.clear(); // a guest's presses act once
         updateRemotes(dt);
@@ -1002,7 +1026,7 @@ r.three.setAnimationLoop((t) => {
       ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, perks: run.perks, perksRev: run.perksRev, shopOk: run.shopOpenable() });
     }
     // Paused: draw once (the frame behind the menu), then stop rendering to save battery.
-    if (live || !drawnPaused) drawRun(run.room(), paused ? 0 : dt, t);
+    if (!portrait && (live || !drawnPaused)) drawRun(run.room(), paused ? 0 : dt, t);
     drawnPaused = !live;
   } else if (mirror) {
     if (mirror.room) { // until the first snapshot names the room

@@ -160,7 +160,7 @@ export function createEnemies(scene, quality = "low") {
     barFills: () => bars.fills(),
     list: () => list,
     // Kills one outright, even a burrower underground (a boss's fall takes its summons with it).
-    kill(e) { if (!e.alive) return; e.immune = false; e.y = Math.max(e.y, 0); self.damage(e, e.hp); },
+    kill(e) { if (!e.alive) return; e.immune = false; e.y = Math.max(e.y, 0); self.damage(e, e.hp, false, true); },
     // One spawn slot: most kinds are one enemy; bats and beetles come three to a slot, goblins two.
     spawnSlot(kind, x, z) {
       const n = SLOT[kind] ?? 1;
@@ -175,7 +175,7 @@ export function createEnemies(scene, quality = "low") {
         kind, x, z, y: 0, facing: Math.PI, hp, maxHp: hp, alive: true, by: null, pose: null,
         radius: RADIUS[kind], flying: kind === "gargoyle" || kind === "bat", blobR: tpl.blobR, s0: tpl.scale,
         immune: kind === "burrower" || kind === "deep_maw", // underground: no damage, not targeted, not in the way (until it surfaces)
-        state: "move", t: 0, cd: 0.5 + Math.random() * 1.2, hitT: 0, // cd below an archer's 1.75 s "just shot" pose flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0,
+        state: "move", t: 0, cd: 0.5 + Math.random() * 1.2, hitT: 0, flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0, // cd below an archer's 1.75 s "just shot" pose
         burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, aimX: 0, aimZ: 0,
         dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0,
       };
@@ -183,7 +183,7 @@ export function createEnemies(scene, quality = "low") {
       return e;
     },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
-    damage(e, n, burn = false) {
+    damage(e, n, burn = false, sure = false) { // sure: the whole hit lands (no crown or stone front)
       if (!e.alive || e.immune || e.y < -0.5) return; // a burrower underground (a guest's copy shows it below the floor)
       if (self.puppet) { // a guest's own hit (by is its hero): feedback now, damage on the host; strips and burns are the host's to show
         if (self.by) { fx?.damageNumber(e.x, e.z, n); fx?.hitSpark(e.x, e.z, n); } // shortcut: a guest's own number skips the Maw's crown (no state on a copy), fix if guests notice
@@ -192,9 +192,9 @@ export function createEnemies(scene, quality = "low") {
 
       if (self.by) e.by = self.by;
       // The Maw's crystal crown, or a golem's stone front facing whoever hit it, turns most of a hit (grey number).
-      let crown = e.kind === "deep_maw" && e.state === "up";
+      let crown = !sure && e.kind === "deep_maw" && e.state === "up";
       if (crown) n = Math.max(1, Math.round(n * BOSSES.deep_maw.crown));
-      else if (e.kind === "golem") {
+      else if (!sure && e.kind === "golem") {
         const h = self.by ?? nearestHero(e);
         if (h && !behind(h, e) && Math.hypot(h.x - e.x, h.z - e.z) > 1e-6
           && ((h.x - e.x) * Math.sin(e.facing) + (h.z - e.z) * Math.cos(e.facing)) / Math.hypot(h.x - e.x, h.z - e.z) > 0.35) {
@@ -492,7 +492,7 @@ export function createEnemies(scene, quality = "low") {
           e.state = "erupt"; e.t = 0.2; e.x = e.cx; e.z = e.cz; e.immune = false;
           fx?.hitSpark(e.cx, e.cz, B.dmg * 2); fx?.dust(e.cx, e.cz);
           self.onSound?.("rumble"); self.onSlamLanded?.(); // heard and felt
-          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= B.radius && !clearsGround(hero, DODGE.slam)) hero.hit(B.dmg);
+          for (const h of heroes) if (!h.dead && Math.hypot(h.x - e.cx, h.z - e.cz) <= B.radius && !clearsGround(h, DODGE.slam)) h.hit(B.dmg);
         }
       } else if (e.state === "erupt") {
         e.y += -e.y * Math.min(1, dt * 20);
@@ -613,7 +613,7 @@ export function createEnemies(scene, quality = "low") {
       } else if (e.state === "windup") {
         turn(e, hero.x, hero.z);
         if (e.t <= 0) {
-          if (d < B.range + 0.4 && !clears(hero, DODGE.slam)) hero.hit(B.dmg);
+          if (d < B.range + 0.4 && !clearsGround(hero, DODGE.slam)) hero.hit(B.dmg); // height above the block it stands on
           e.state = "recover"; e.t = B.cd;
         }
       } else {
@@ -674,14 +674,14 @@ export function createEnemies(scene, quality = "low") {
         if (e.t <= 0) {
           fx?.hitSpark(e.cx, e.cz, BOSS.slam.dmg * 2); // a slam reads bigger than its damage
           self.onSlamLanded?.();
-          if (Math.hypot(hero.x - e.cx, hero.z - e.cz) <= BOSS.slam.radius && !clearsGround(hero, DODGE.slam)) hero.hit(BOSS.slam.dmg);
+          for (const h of heroes) if (!h.dead && Math.hypot(h.x - e.cx, h.z - e.cz) <= BOSS.slam.radius && !clearsGround(h, DODGE.slam)) h.hit(BOSS.slam.dmg); // everyone under it
           e.state = "recover"; e.t = 0.6; e.slamCd = BOSS.slam.cd; e.next = "sweep";
         }
       } else if (e.state === "sweep") {
         turn(e, hero.x, hero.z);
         if (e.t <= 0) {
           fx?.slash(e.x, e.z, e.facing, BOSS.sweep.range, 180, "#ff8a3d", 0.3);
-          if (inSwing(e, hero, BOSS.sweep.range, 180) && !clears(hero, DODGE.sweep)) hero.hit(BOSS.sweep.dmg);
+          for (const h of heroes) if (!h.dead && inSwing(e, h, BOSS.sweep.range, 180) && !clears(h, DODGE.sweep)) h.hit(BOSS.sweep.dmg);
           e.state = "recover"; e.t = 0.7; e.sweepCd = BOSS.sweep.cd; e.next = "slam";
         }
       } else if (e.t <= 0) e.state = "move";

@@ -79,3 +79,9 @@ test("every hero's skill lands", () => {
   assert.equal(play("archer", [[0, 6]], [[0.2, [], ["skill"]]]).hits.length, 0); // Arrow Rain is still falling
   assert.equal(play("marksman", [[0, 3]], [[0.1, [], ["skill"]]]).hits[0][1], 60);
 });
+
+test("a combo survives a pause inside its window: the finisher that starts is the one that hits", () => {
+  const tap = [[1 / 60, ["attack"]], [0.95 - 1 / 60]]; // one tap, then a pause (the window is 0.65 s after the swing)
+  const { hits } = play("wanderer", [[0, 1.3, { facing: Math.PI }]], [...tap, ...tap, ...tap]);
+  assert.deepEqual(hits.map((x) => x[1]), [12, 12, 20]);
+});
