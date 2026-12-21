@@ -302,6 +302,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     const kit = kits.find((k) => !simOfKit(k)), cur = rooms[id];
     const room = buildRoom(cur, def, createRng(seed + id * 7919 + w * 15485863)); // per-room seed: a revisit rebuilds the same layout
     kit.group.add(room.group);
+    for (const d of room.doors) d.open(); // rooms are built barred: open, unless moveTo starts a fight or a boss here
     const sim = { id, cur, room, kit, fx: fxFor("host", kit), state: "clear", players: [] };
     kit.room = id;
     sims.set(id, sim);
