@@ -1,4 +1,4 @@
-import { makeRemoteHero } from "../world/models.js";
+import { makeStillHero } from "../world/models.js";
 
 const LIFE = 2; // seconds a ghost lasts
 
@@ -8,7 +8,7 @@ const LIFE = 2; // seconds a ghost lasts
 export function createDecoys(scene, cap = 4) {
   const list = [], pool = [];
   for (let i = 0; i < cap; i++) {
-    const m = makeRemoteHero("#5ff4ff");
+    const m = makeStillHero("#5ff4ff");
     m.material.transparent = true;
     m.material.depthWrite = false;
     m.visible = false;

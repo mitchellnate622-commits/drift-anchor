@@ -722,6 +722,18 @@ const scenarios = {
     console.log("guest moved", JSON.stringify({ p0, p1, mine }));
     assert(Math.hypot(p1.x - p0.x, p1.z - p0.z) > 1, "the host saw the guest move");
     assert(Math.hypot(p1.x - mine.x, p1.z - mine.z) < 0.8, "guest and host agree where the guest is");
+    // Each sees the other's hero run and swing, not glide in one pose.
+    const mate = (pg) => pg.evaluate(() => window.__game.coop.mates()[0]);
+    const seen = async (pg, want, what) => pg.waitForFunction((w) => { const q = window.__game.coop.mates()[0]; return q && (w === "run" ? q.speed > 0.4 && Math.abs(q.thigh) > 0.15 : q.action === w && q.p > 0.1); }, want, { timeout: 4000, polling: 16 })
+      .catch(async () => assert(false, `${what} (${JSON.stringify(await mate(pg))})`));
+    await Promise.all([seen(page, "run", "the host sees the guest run"), g.evaluate(async () => { const q = window.__game; q.simulateTouch("start", 1, 150, 300); q.simulateTouch("move", 1, 150, 360); await new Promise((r) => setTimeout(r, 900)); q.simulateTouch("end", 1); })]);
+    const attack = (pg, on) => pg.evaluate((on) => { const q = window.__game, b = q.buttons().find((x) => x.id === "attack"); q.simulateTouch(on ? "start" : "end", 2, b.x, b.y); }, on);
+    await attack(g, true);
+    await seen(page, "swing", "the host sees the guest swing");
+    await attack(g, false);
+    await attack(page, true);
+    await seen(g, "swing", "the guest sees the host swing");
+    await attack(page, false);
     // The host walks too: the stale-guest check must leave its own stick and keys alone.
     const hw0 = await page.evaluate(() => window.__game.hero());
     await page.bringToFront();
@@ -738,7 +750,8 @@ const scenarios = {
     await page.evaluate((id) => window.__game.coop.hurt(id, 9999), gid);
     await g.waitForFunction(() => window.__game.coop.mirror().dead, null, { timeout: 5000 });
     await g.screenshot({ path: "test-results/coop-downed.png" });
-    await page.evaluate(([x, z]) => window.__game.placeHero(x + 0.9, z), [p1.x, p1.z]);
+    await page.waitForFunction(() => window.__game.coop.mates()[0].deathP === 1, null, { timeout: 5000 }); // the host sees the guest collapse
+    await page.evaluate((id) => { const p = window.__game.coop.players().find((q) => q.id === id); window.__game.placeHero(p.x + 0.9, p.z); }, gid);
     await page.waitForFunction((id) => !window.__game.coop.players().find((p) => p.id === id).dead, gid, { timeout: 10000 });
     await g.waitForFunction(() => !window.__game.coop.mirror().dead, null, { timeout: 5000 });
 
@@ -1230,6 +1243,35 @@ const scenarios = {
     assert(m.spear.idle.off < 40 && m.spear.run.off < 40, `the spear is carried point forward (${m.spear.idle.off}, ${m.spear.run.off} deg)`);
     assert(m.archer.hit.string < 0.06 && m.archer.hit.pull > 0.25 && m.archer.hit.arrow, `the Archer draws the string with an arrow on it: ${JSON.stringify(m.archer.hit)}`);
     assert(!m.archer.idle.arrow && m.archer.idle.pull < 0.02, "at rest the string is straight and empty");
+    // A teammate's body (one skinned mesh) is where the real hero's is, in every move; first person draws the string too.
+    const co = await page.evaluate(async () => {
+      const THREE = await import("three"), M = await import("/src/world/models.js"), P = await import("/src/core/heroPose.js"), C = await import("/src/core/coop.js"), { KITS } = await import("/src/core/combat.js");
+      const out = {}, v = new THREE.Vector3(), cam = new THREE.PerspectiveCamera(60, 2, 0.05, 50);
+      for (const kit of Object.keys(KITS)) {
+        const hero = M.makeHero(kit), pose = P.createPose(), mate = M.makeRemoteHero("#ffffff", kit), h = KITS[kit].shot ? 0.3 : 0.4;
+        let worst = 0;
+        for (const o of [{}, { speed: 1, phase: 1.2 }, { action: "swing", p: h - 0.01, ready: 1 }, { action: "swing", combo: 1, p: h + 0.1 }, { action: "skill", p: 0.5 }, { deathP: 1 }]) {
+          const a = { ...C.newAnim(kit), hitFrac: h, ...o };
+          P.heroPose(a, pose); M.applyHeroPose(hero, pose); hero.updateMatrixWorld(true);
+          mate.pose(a, 1); mate.obj.updateMatrixWorld(true);
+          const box = (each) => { const b = new THREE.Box3(); each((q) => b.expandByPoint(q)); return b; };
+          const want = box((add) => hero.userData.body.traverse((q) => { if (q.isMesh && q.material.side !== THREE.BackSide && !q.userData.fx) { const n = q.geometry.attributes.position; for (let i = 0; i < n.count; i++) add(v.fromBufferAttribute(n, i).applyMatrix4(q.matrixWorld)); } }));
+          const got = box((add) => { const n = mate.mesh.geometry.attributes.position; for (let i = 0; i < n.count; i++) if (!mate.isArrow(i)) add(mate.mesh.getVertexPosition(i, v).applyMatrix4(mate.mesh.matrixWorld)); });
+          worst = Math.max(worst, want.min.distanceTo(got.min), want.max.distanceTo(got.max));
+        }
+        out[kit] = { worst: +worst.toFixed(4), draws: 0 };
+        mate.obj.traverseVisible((q) => { if ((q.isMesh || q.isSprite) && q.layers.mask) out[kit].draws++; });
+        if (kit === "archer") {
+          const at = (o) => { const a = { ...C.newAnim(kit), hitFrac: h, ...o }; P.heroPose(a, pose); M.applyHeroPose(hero, pose); M.poseHero(hero, cam, true, a); hero.updateMatrixWorld(true);
+            const f = hero.userData.fpBow, n = f.nock.getWorldPosition(new THREE.Vector3()), g = f.halves[0].parent.localToWorld(new THREE.Vector3(0, f.at.grip, 0)); return { pull: +f.pull.toFixed(2), arrow: f.arrow.visible, back: +(n.z - g.z).toFixed(2) }; };
+          out.fp = { rest: at({}), draw: at({ action: "swing", p: h - 0.01, ready: 1 }) };
+        }
+      }
+      return out;
+    });
+    console.log("teammates", JSON.stringify(co));
+    for (const k of Object.keys(m)) assert(co[k].worst < 0.01 && co[k].draws === 1, `the ${k} teammate moves like the hero, in one draw: ${JSON.stringify(co[k])}`);
+    assert(co.fp.draw.pull > 0.15 && co.fp.draw.arrow && co.fp.draw.back > co.fp.rest.back + 0.15 && !co.fp.rest.arrow && co.fp.rest.pull < 0.02, `first person: the string comes back toward the eye: ${JSON.stringify(co.fp)}`);
     assert(m.rogue.strike.tipZ > m.rogue.idle.tipZ + 0.1, `the Rogue's dagger reaches out as it lands (${m.rogue.strike.tipZ} vs ${m.rogue.idle.tipZ})`);
   },
   // The jointed Wanderer: run, the three combo strikes, a view cycle mid-attack, death, then idle in a new run.

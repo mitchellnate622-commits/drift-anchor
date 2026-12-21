@@ -14,7 +14,7 @@ import { computeStats, PERKS } from "./core/loot.js";
 import { perkPrice, rerollCost, pickBoon, copiesOf, ALTAR, BOONS } from "./core/meta.js";
 import { ENEMIES, BOSSES, KIT_IDS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
-import { makeCode, normCode, MAX_PLAYERS, cleanName } from "./core/coop.js";
+import { makeCode, normCode, MAX_PLAYERS, cleanName, newAnim, packAnim, easeAnim } from "./core/coop.js";
 import { createLink } from "./net/link.js";
 import { DEFAULT_KEYS, rebind } from "./core/keys.js";
 import { createTouchRouter } from "./core/touchRouter.js";
@@ -232,22 +232,22 @@ function nameTag(text, color) {
   s.renderOrder = 3;
   return s;
 }
-// Teammates: one merged mesh each (and its shadow caster), a name tag, plus a ring under any downed hero. Each is
+// Teammates: one skinned mesh each (and its shadow caster), posed like the real hero, a name tag, plus a ring under any downed hero. Each is
 // drawn only while in the same room as the one watching; room is that teammate's room id.
 const remotes = new Map();
 const castMat = new THREE.MeshBasicMaterial();
 function addRemote(id, i, kind, name) {
-  const mesh = makeRemoteHero(TINTS[i % TINTS.length], kind), shadow = new THREE.Mesh(mesh.geometry, castMat), tag = nameTag(nameOr(name, i), TINTS[i % TINTS.length]);
+  const body = makeRemoteHero(TINTS[i % TINTS.length], kind), shadow = body.shadow(castMat), tag = nameTag(nameOr(name, i), TINTS[i % TINTS.length]);
   shadow.castShadow = true;
   shadow.layers.set(1); // only the sun's shadow camera sees it, as with the hero's proxy
-  heroScene.add(mesh, tag);
+  heroScene.add(body.obj, tag);
   world.add(shadow);
-  remotes.set(id, { mesh, shadow, tag, i, name: nameOr(name, i), room: -1, x: 0, y: 0, z: 0, f: 0, tx: 0, ty: 0, tz: 0, tf: 0, dead: false, revP: 0 });
+  remotes.set(id, { body, anim: newAnim(kind), next: null, shadow, tag, i, name: nameOr(name, i), room: -1, x: 0, y: 0, z: 0, f: 0, tx: 0, ty: 0, tz: 0, tf: 0, dead: false, revP: 0 });
 }
 function dropRemote(id) {
   const m = remotes.get(id);
   if (!m) return;
-  m.mesh.removeFromParent(); m.shadow.removeFromParent(); m.mesh.geometry.dispose(); m.mesh.material.dispose();
+  m.shadow.removeFromParent(); m.body.dispose();
   m.tag.removeFromParent(); m.tag.material.map.dispose(); m.tag.material.dispose();
   remotes.delete(id);
   const ring = rings.get(id); // a downed ring goes with its player
@@ -270,8 +270,8 @@ function showRing(id, x, z, dead, revP) {
   m.material.color.setRGB(1 - revP * 0.6, 0.3 + revP * 0.65, 0.3 + revP * 0.7);
   m.scale.setScalar(1 + 0.5 * (1 - revP));
 }
-// Moves teammate meshes (a guest eases them toward the last snapshot), lays the downed flat (with a toast) and
-// shows only those in the watcher's room.
+// Moves and poses teammates (a guest eases them toward the last snapshot), says who is down and shows only those in
+// the watcher's room.
 function updateRemotes(dt) {
   const k = 1 - Math.exp(-25 * dt), here = mirror ? mirror.roomId : run.roomId;
   for (const [id, m] of remotes) {
@@ -279,16 +279,20 @@ function updateRemotes(dt) {
     if (!mirror) {
       const p = run.player(id);
       if (!p) continue;
-      m.tx = m.x = p.hero.x; m.tz = m.z = p.hero.z; m.ty = m.y = p.hero.y; m.tf = m.f = p.hero.facing; m.dead = p.hero.dead; m.revP = run.reviveProgress(p); m.room = p.sim.id;
+      m.tx = m.x = p.hero.x; m.tz = m.z = p.hero.z; m.ty = m.y = p.hero.y; m.tf = m.f = p.hero.facing; m.dead = p.hero.dead; m.revP = run.reviveProgress(p); m.room = p.sim.id; m.anim = p.hero.anim;
     } else {
+      const x0 = m.x, z0 = m.z;
       m.x += (m.tx - m.x) * k; m.z += (m.tz - m.z) * k; m.y += (m.ty - m.y) * k;
       m.f += Math.atan2(Math.sin(m.tf - m.f), Math.cos(m.tf - m.f)) * k;
+      easeAnim(m.anim, m.next, dt, Math.hypot(m.x - x0, m.z - z0));
     }
     if (m.dead && !wasDead) ui.toast(`${m.name} is down`);
     const vis = m.room === here;
-    for (const o of [m.mesh, m.shadow]) { o.position.set(m.x, m.y + (m.dead ? 0.2 : 0), m.z); o.rotation.set(m.dead ? -Math.PI / 2 : 0, m.f, 0, "YXZ"); }
+    m.body.obj.position.set(m.x, m.y, m.z);
+    m.body.obj.rotation.y = m.f;
+    if (vis) m.body.pose(m.anim, dt);
     m.tag.position.set(m.x, m.y + (m.dead ? 0.9 : 2.1), m.z);
-    m.mesh.visible = m.tag.visible = vis;
+    m.body.obj.visible = m.tag.visible = vis;
     m.shadow.visible = vis && r.dynamicShadows;
     showRing(id, m.x, m.z, m.dead && vis, m.revP);
   }
@@ -408,7 +412,7 @@ function sendSnapshots(dt) {
   snapT = 1 / 30;
   const ev = events.splice(0), base = {
     t: "s", w: run.worldIndex, cl: run.roomsCleared, bk: run.bossesKilled, vs: [...run.visited],
-    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0, p.sim.id]),
+    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0, p.sim.id, packAnim(p.hero.anim)]),
   };
   const bySim = new Map();
   for (const p of run.players) {
@@ -515,11 +519,11 @@ function applySnapshot(s) {
   if (!!s.rf !== !!guestRift.parent) (s.rf ? M.room.group.add(guestRift) : guestRift.removeFromParent());
   for (const d of M.room.doors) { const open = s.dr.includes(d.dir); if (open !== d.isOpen) (open ? d.open() : d.close()); }
   if (s.vs && s.vs.length !== M.visited.size) { M.visited = new Set(s.vs); ui.drawMinimap(M.rooms, M.roomId, M.visited); } // the team's map
-  for (const [id, x, z, f, hp, dead, revP, y, shield, room] of s.h) {
+  for (const [id, x, z, f, hp, dead, revP, y, shield, room, an] of s.h) {
     if (id !== net.you) {
       const m = remotes.get(id);
       if (m) m.seen = tag0;
-      if (m) { if (m.room !== room) { m.x = x; m.z = z; } Object.assign(m, { tx: x, tz: z, tf: f, ty: y, dead: !!dead, revP, room }); } // a new room: no glide across it
+      if (m) { if (m.room !== room) { m.x = x; m.z = z; } Object.assign(m, { tx: x, tz: z, tf: f, ty: y, dead: !!dead, revP, room, next: an }); } // a new room: no glide across it
       continue;
     }
     if (hp < hero.hp && !hero.dead) { audio.play("hurt"); if (hero.hp - hp >= 15) feel.shake(1); }
@@ -1279,6 +1283,7 @@ function testHooks() {
       // Host: every player's hero; guest: its own (from its prediction) and the room it shows.
       players: () => (run ? run.players.map((p) => ({ id: p.id, x: p.hero.x, z: p.hero.z, hp: p.hero.hp, dead: p.hero.dead, motes: p.motesEarned, perks: { ...p.perks } })) : null),
       mirror: () => mirror && { w: mirror.w, rift: !!guestRift.parent, room: mirror.roomId, motes: mirror.econ.m, remotes: remotes.size, hp: hero.hp, dead: hero.dead },
+      mates: () => [...remotes.values()].map((m) => ({ action: m.anim.action, p: m.anim.p, speed: m.anim.speed, deathP: m.anim.deathP, thigh: m.body.obj.userData.joints.lThigh.rotation.x })), // teammates as this page draws them
       hurt: (id, n) => run.player(id)?.hero.hit(n),
       enterDoor: (id, d) => run.enterDoor(d, run.player(id)), // a guest's hero through a door of its own room
       pay: () => net?.link.send("host", { t: "pay" }), // a guest's altar payment, sent again by hand

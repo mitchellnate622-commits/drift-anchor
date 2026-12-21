@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { fpHand, FP_REST } from "../core/fpHand.js";
 import { heroMaterial, heroOutline, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
-import { JOINTS, createPose, heroPose } from "../core/heroPose.js";
+import { JOINTS, createPose, heroPose, copyPose, crossfade } from "../core/heroPose.js";
 import { gripWeight, twoBone } from "../core/reach.js";
 
 // Every model faces +z (Object3D.lookAt points +z at the target) and stands on y = 0.
@@ -264,6 +264,16 @@ export function makeHero(kind = "wanderer") {
     [blade, place(Box(0.035, 0.7, 0.012), 0, 0.3, -0.34, -0.8)],
   ]) hand.add(new THREE.Mesh(g, m));
   }
+  let fpBow = null;
+  if (bow) { // the first-person bow's own string, arrow and string hand, drawn with the body's (poseHero)
+    const frame = new THREE.Group();
+    frame.applyMatrix4(FP_BOW);
+    hand.add(frame);
+    fpBow = makeBow(frame, { grip: FP_GRIP, side: 0.12 }, blade, skin);
+    fpBow.hand = new THREE.Group();
+    for (const [c, g] of B.fpString()) fpBow.hand.add(new THREE.Mesh(g, heroMaterial(c)));
+    fpBow.nock.add(fpBow.hand);
+  }
   hand.rotation.set(0, 0.15, -0.15);
   hand.updateMatrix();
   hand.userData.rest = hand.matrix.clone();
@@ -271,7 +281,7 @@ export function makeHero(kind = "wanderer") {
   hand.visible = false;
   hero.add(hand);
 
-  hero.userData = { kind, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
+  hero.userData = { kind, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, fpBow, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
   return hero;
 }
 
@@ -279,7 +289,7 @@ export function makeHero(kind = "wanderer") {
 function makeBow(fore, at, glow, skin) {
   const line = Cyl(0.006, 0.006, 1, 4).translate(0, 0.5, 0), halves = [1, -1].map((s) => {
     const m = new THREE.Mesh(line, glow);
-    m.position.set(0, at.y, s * at.half);
+    m.position.set(0, at.grip + BOW_UP, s * BOW_HALF);
     m.userData.body = true;
     fore.add(m);
     return m;
@@ -301,14 +311,14 @@ const UP = new THREE.Vector3(0, 1, 0), bv = new THREE.Vector3();
 function drawBow(bow, pull, grab) {
   const { nock, halves, arrow, at } = bow;
   bow.pull = pull;
-  nock.position.set(-0.3 * pull, at.y + pull, 0.28 * pull);
+  nock.position.set(at.side * pull, at.grip + BOW_UP + pull, 0.28 * pull);
   for (const m of halves) {
     bv.subVectors(nock.position, m.position);
     m.scale.y = bv.length();
     m.quaternion.setFromUnitVectors(UP, bv.normalize());
   }
   arrow.visible = grab > 0.5;
-  arrow.quaternion.setFromUnitVectors(UP, bv.set(-0.03, -FORE, 0.02).sub(nock.position).normalize()); // over the bow hand
+  arrow.quaternion.setFromUnitVectors(UP, bv.set(at.side * 0.1, at.grip, 0.02).sub(nock.position).normalize()); // over the bow hand
 }
 
 // Rift Wings over the mid-air jump (t: seconds since it, -1 for none): unfold in 0.08 s, beat twice, fade by 0.55 s.
@@ -332,26 +342,63 @@ export function makeRift() {
   return g;
 }
 
-// A co-op teammate: the Wanderer in its idle pose merged into one vertex-coloured mesh (one draw call, plus one in
-// the shadow pass), tinted per player. It turns and moves; its actions show through the relayed effects.
-export function makeRemoteHero(tint, kind = "wanderer") {
-  const src = makeHero(kind), gs = [], cs = [], pose = createPose();
-  heroPose({ kit: kind, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 }, pose);
-  applyHeroPose(src, pose);
+// A still Wanderer at rest in one mesh (Echo Step's ghosts).
+export function makeStillHero(tint) {
+  const src = makeHero(), gs = [], cs = [];
+  applyHeroPose(src, heroPose({ t: 0, phase: 0, speed: 0 }, createPose()));
   src.updateMatrixWorld(true);
-  src.userData.body.traverse((m) => {
-    if (m.isMesh && m.material.side !== THREE.BackSide && !m.userData.fx) { // not the ink outlines nor the wings
-      gs.push(m.geometry.clone().applyMatrix4(m.matrixWorld));
-      cs.push(m.geometry.attributes.color ? null : m.material.color); // null: keep its vertex colours
-    }
-  });
+  src.userData.body.traverse((m) => { if (bodyPart(m)) addPart(gs, cs, m); });
   const mat = heroMaterial(tint);
   mat.vertexColors = true;
   const obj = new THREE.Mesh(mergeGeometries(gs, cs), mat);
   for (const g of gs) g.dispose();
-  src.traverse((m) => m.geometry?.dispose());
+  src.traverse((m) => { if (!m.isSprite) m.geometry?.dispose(); });
   return obj;
 }
+const bodyPart = (m) => m.isMesh && m.material.side !== THREE.BackSide && !m.userData.fx; // not the ink outlines nor the wings
+const addPart = (gs, cs, m) => { gs.push(m.geometry.clone().applyMatrix4(m.matrixWorld)); cs.push(m.geometry.attributes.color ? null : m.material.color); }; // null: keep its vertex colours
+
+// A co-op teammate: the hero's body merged into one vertex-coloured skinned mesh (one draw call, plus one in the shadow
+// pass), tinted per player. The hero's own joints are its bones, so every pose fits it; the string and arrow of a bow
+// are bones too. Returns { obj, mesh, shadow(material): its shadow caster, pose(anim, dt), isArrow(vertex), dispose }.
+export function makeRemoteHero(tint, kind = "wanderer") {
+  const obj = makeHero(kind), { body, hand, halo, bow } = obj.userData, gs = [], cs = [], bones = [], drop = [hand, halo];
+  obj.updateMatrixWorld(true);
+  body.traverse((m) => {
+    const arrow = m === bow?.arrow;
+    if (!arrow && !bodyPart(m)) return;
+    addPart(gs, cs, m);
+    if (arrow || bow?.halves.includes(m)) { bones.push(m); m.layers.mask = 0; } // moved by drawBow: kept, unseen
+    else { bones.push(m.parent); drop.push(m); }
+  });
+  const mat = heroMaterial(tint), geo = mergeGeometries(gs, cs, gs.map((_, k) => k)), part = geo.attributes.aPart.array;
+  mat.vertexColors = true;
+  const index = new Uint16Array(part.length * 4), weight = new Float32Array(part.length * 4);
+  for (let v = 0; v < part.length; v++) { index[v * 4] = part[v]; weight[v * 4] = 1; } // each vertex rides one joint
+  geo.setAttribute("skinIndex", new THREE.BufferAttribute(index, 4)).setAttribute("skinWeight", new THREE.BufferAttribute(weight, 4)).deleteAttribute("aPart");
+  const skeleton = new THREE.Skeleton(bones);
+  const skinned = (m) => { const q = new THREE.SkinnedMesh(geo, m); q.frustumCulled = false; q.bind(skeleton, new THREE.Matrix4()); return q; };
+  const mesh = skinned(mat), arrowAt = bow ? bones.indexOf(bow.arrow) : -1;
+  for (const g of gs) g.dispose();
+  for (const m of drop) { m.removeFromParent(); m.traverse((q) => { if (!q.isSprite) q.geometry?.dispose(); }); }
+  obj.add(mesh);
+  const pose = createPose(), from = createPose();
+  let last = "none", fade = 0;
+  return {
+    obj, mesh, shadow: skinned, isArrow: (v) => index[v * 4] === arrowAt,
+    pose(anim, dt) {
+      if (anim.action !== last) { copyPose(pose, from); fade = FADE; last = anim.action; } // as in game/hero.js: no snap between moves
+      heroPose(anim, pose);
+      if ((fade -= dt) > 0) crossfade(from, pose, fade / FADE);
+      applyHeroPose(obj, pose);
+      if (bow) bow.arrow.scale.setScalar(bow.arrow.visible ? 1 : 1e-4); // a bone can't be hidden, only shrunk
+      poseWings(obj, anim.wingT);
+      obj.updateMatrixWorld(true); // the shadow draws before the hero scene would
+    },
+    dispose() { skeleton.dispose(); obj.removeFromParent(); obj.traverse((m) => { if (!m.isSprite) { m.geometry?.dispose(); m.material?.dispose?.(); } }); },
+  };
+}
+const FADE = 0.12;
 
 // The hero's shadow in the world: the hero draws in its own scene after the style pass, but the sun's shadow map is
 // drawn from the world scene. So the body meshes again (shared geometry) in a world-scene group, on layer 1 only:
@@ -471,6 +518,11 @@ export function poseHero(hero, camera, firstPerson, anim) {
   if (!firstPerson) return;
   hero.updateMatrixWorld();
   camera.updateMatrixWorld();
+  const { bow, fpBow } = hero.userData;
+  if (fpBow) {
+    drawBow(fpBow, bow.pull * 0.6, bow.arrow.visible ? 1 : 0); // a shorter draw: a full one would reach past the eye
+    fpBow.hand.visible = fpBow.arrow.visible; // on the string only while drawing
+  }
   const f = anim ? fpHand(anim, fp) : FP_REST;
   swing.makeRotationFromEuler(swingE.set(f[3], f[4], f[5])).setPosition(f[0], f[1], f[2]);
   hand.matrix.multiplyMatrices(inv.copy(hero.matrixWorld).invert(), camera.matrixWorld).multiply(swing).multiply(hand.userData.rest);
@@ -771,6 +823,13 @@ function limbs(add, c) {
     add(side + "Shin", c.boot, place(Cyl(0.035, 0.075, 0.24, 5), 0, -0.42, 0.06, PI / 2, 0, 0, 1, 1, 0.55), true);
   }
 }
+// The Archer's bow, gripped at y = g on an axis pointing back at the archer (+y), its tips up and down z: the grip and
+// two limbs bent back. BOW_UP: how far behind the grip the tips are; BOW_HALF: how far apart from the middle.
+const LIMB = 0.52, BOW_UP = Math.cos(PI / 2 - 0.3) * LIMB, BOW_HALF = Math.sin(PI / 2 - 0.3) * LIMB;
+const bowLimbs = (g) => [place(Cyl(0.025, 0.025, 0.14, 6), 0, g, 0, PI / 2),
+  ...[1, -1].map((s) => place(Cyl(0.012, 0.02, LIMB, 5), 0, g + BOW_UP / 2, s * BOW_HALF / 2, s * (PI / 2 - 0.3)))];
+// First person holds the same bow upright: the string side (+y) toward the eye (+z), the tips (z) up and down.
+const FP_GRIP = -0.12, FP_BOW = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
 // A small Anchor gear (the device that keeps every hero whole in the falling worlds) facing +z at (x, y, z) on j.
 function anchorGear(add, gear, j, x, y, z, k = 0.7) {
   add(j, gear, place(Torus(0.075 * k, 0.022 * k, 4, 8), x, y, z));
@@ -800,16 +859,19 @@ const BODIES = {
       add("coat", CLOAK, place(new THREE.CylinderGeometry(0.19, 0.3, 0.42, 7, 1, true, 0.75, PI * 2 - 1.5), 0, -0.2), true);
       limbs(add, { upper: CLOAK, fore: LEATHER, cuff: LEATHER, fist: DARK, thigh: "#3a3128", shin: "#3a3128", boot: LEATHER, armW: 0.9, legW: 0.92 });
       // The bow in the left fist: two limbs bent back toward the archer, a glowing string.
-      const y0 = -FORE, lim = 0.52, k = 0.3, c = Math.cos(PI / 2 - k);
-      add("lFore", WOOD, place(Cyl(0.025, 0.025, 0.14, 6), 0, y0, 0, PI / 2));
-      add("lFore", WOOD, place(Cyl(0.012, 0.02, lim, 5), 0, y0 + c * lim / 2, Math.sin(PI / 2 - k) * lim / 2, PI / 2 - k), true);
-      add("lFore", WOOD, place(Cyl(0.012, 0.02, lim, 5), 0, y0 + c * lim / 2, -Math.sin(PI / 2 - k) * lim / 2, -(PI / 2 - k)), true);
-      return { tip: [0, y0 + c * lim, Math.sin(PI / 2 - k) * lim], tipJoint: "lFore", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.3, 0.16, 0.6),
-        bow: { y: y0 + c * lim, half: Math.sin(PI / 2 - k) * lim } }; // the string's height on the forearm and half its length
+      bowLimbs(-FORE).forEach((g, i) => add("lFore", WOOD, g, i > 0));
+      return { tip: [0, -FORE + BOW_UP, BOW_HALF], tipJoint: "lFore", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.3, 0.16, 0.6),
+        bow: { grip: -FORE, side: -0.3 } }; // side: the string comes back this much to its right per metre drawn, to the cheek
     },
-    fp: () => [...fpArm("#4d5a4a", "#2a2622"),
-      ["#6b4a2b", place(Cyl(0.012, 0.018, 0.45, 5), -0.06, 0.2, -0.14, 0, 0, 0.25)], ["#6b4a2b", place(Cyl(0.012, 0.018, 0.45, 5), -0.06, -0.2, -0.14, 0, 0, -0.25)],
-      [1, place(Cyl(0.004, 0.004, 0.84, 4), -0.004, 0, -0.14)]],
+    fp: () => { // the left arm, up from the lower left of the view
+      const d = new THREE.Vector3(-0.22, -0.42, 0.75).normalize();
+      return [["#2a2622", place(Box(0.07, 0.1, 0.09), 0, 0, -0.1)], ["#4d5a4a", Cyl(0.065, 0.042, 0.8, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)).translate(d.x * 0.42, d.y * 0.42, d.z * 0.42 - 0.1)],
+        ...bowLimbs(FP_GRIP).map((g) => ["#6b4a2b", g.applyMatrix4(FP_BOW)])];
+    },
+    fpString: () => { // the string hand, its sleeve going back, down and out to the right
+      const d = new THREE.Vector3(-0.75, 0.35, -0.6).normalize();
+      return [["#2a2622", Ico(0.035)], ["#4d5a4a", Cyl(0.045, 0.03, 0.3, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)).translate(d.x * 0.17, d.y * 0.17, d.z * 0.17)]];
+    },
   },
   // Small and crouched: dark plum wraps, a torn short cape, a bone-white half mask, a dagger in each hand.
   rogue: { glow: "#c77dff", mask: "#ece3d0", edge: "#f0e0ff", scale: 0.92,

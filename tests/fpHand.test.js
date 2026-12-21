@@ -45,3 +45,10 @@ test("the Rogue's slashes and the Spear's sweep cross the view; its thrusts go s
   assert.ok(travel("rogue", 0) > 0.5 && travel("rogue", 1) > 0.5 && travel("spear", 2) > 0.5);
   assert.ok(travel("spear", 0) < 0.05 && at("spear", 0, 0.3)[2] < FP_REST[2] - 0.2);
 });
+
+test("the Archer's bow comes up to the middle of the view to shoot and stays up between shots", () => {
+  const at = (o) => fpHand({ kit: "archer", action: "none", hitFrac: 0.3, ...o }, []);
+  const low = at({}), up = at({ ready: 1 }), shot = at({ ready: 1, action: "swing", p: 0.29 });
+  assert.ok(up[0] < low[0] - 0.1 && up[1] > low[1] + 0.1);
+  assert.ok(near(up, shot, 1e-6), "steady through the draw");
+});

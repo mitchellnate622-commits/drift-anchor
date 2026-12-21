@@ -23,12 +23,24 @@ const circle = (out, phi) => { // hand on a ring around the camera, blade pointi
 const ringStart = [0, 0, 0, 0, 0, 0];
 circle(ringStart, SPIN_FROM);
 
+// The Archer's bow: carried low, raised near the middle of the view while shooting (hero.anim ready).
+const BOW_REST = [0.3, -0.26, -0.62, 0.1, 0, -0.1], BOW_AIM = [0.13, -0.1, -0.66, 0, 0, 0.05];
+
 export function fpHand(a, out) {
   const p = a.p ?? 0, h = Math.min(0.85, Math.max(0.15, a.hitFrac ?? 0.4));
+  if (a.kit === "archer") {
+    const skill = a.action === "skill", hit = skill ? 0.45 : h, shot = skill || a.action === "swing";
+    const up = Math.max(a.ready ?? 0, shot ? ease(clamp01(p / 0.2)) * ease(clamp01((1 - p) / 0.3)) : 0);
+    mix(out, BOW_REST, BOW_AIM, up);
+    if (skill) out[3] += 0.5 * up; // Arrow Rain: aimed high
+    if (shot && p > hit) out[2] -= 0.05 * Math.sin(Math.min(1, (p - hit) / 0.3) * Math.PI); // the bow jumps forward as the string lets go
+    if (a.action === "dash") out[1] -= 0.1 * Math.sin(Math.PI * clamp01(p));
+    return out;
+  }
   const slashes = a.action === "swing" && (a.kit === "rogue" || (a.kit === "spear" && a.combo === 2)); // these cut across like the blade
   if (a.kit && a.kit !== "wanderer" && !slashes && (a.action === "swing" || a.action === "skill")) { // the other heroes' own weapons
     mix(out, FP_REST, FP_REST, 0);
-    if (a.kit === "archer" || a.kit === "marksman") { // draw or aim, then the shot's kick
+    if (a.kit === "marksman") { // aim, then the shot's kick
       const pull = p < h ? ease(p / h) : 0, kick = p > h ? Math.sin(Math.min(1, (p - h) / 0.3) * Math.PI) : 0;
       out[0] -= 0.2 * (1 - kick) * (p < h ? ease(p / h) : 1); out[2] += 0.06 * pull + 0.1 * kick; out[3] += 0.35 * kick;
     } else { // a thrust, a stab or a punch straight out; alternate hits come in from the left
