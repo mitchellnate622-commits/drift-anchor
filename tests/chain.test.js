@@ -1,24 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { worldOrder, worldScale, runTokensChain } from "../src/core/chain.js";
-import { createRng } from "../src/core/rng.js";
 
-test("worldOrder: a deterministic shuffle of every world, both orders turn up", () => {
-  const ids = ["medieval", "caves"], seen = new Set();
-  for (let s = 0; s < 50; s++) {
-    const o = worldOrder(createRng(s), ids);
-    assert.deepEqual([...o].sort(), [...ids].sort());
-    assert.deepEqual(worldOrder(createRng(s), ids), o);
-    seen.add(o.join());
-  }
-  assert.equal(seen.size, 2);
+test("worldOrder: every run goes Keep, Hollow Deep, Verdant Ruin", () => {
+  assert.deepEqual(worldOrder(["medieval", "caves", "ruin"]), ["medieval", "caves", "ruin"]);
+  assert.deepEqual(worldOrder(["medieval", "caves", "ruin"], null), ["medieval", "caves", "ruin"]);
 });
 
-test("worldOrder: a forced first world leads; an unknown one is ignored", () => {
-  for (let s = 0; s < 10; s++) {
-    assert.equal(worldOrder(createRng(s), ["medieval", "caves", "x"], "caves")[0], "caves");
-    assert.equal(worldOrder(createRng(s), ["medieval", "caves"], "nope").length, 2);
-  }
+test("worldOrder: a forced first world leads, the rest keep their order; an unknown one is ignored", () => {
+  assert.deepEqual(worldOrder(["medieval", "caves", "ruin"], "ruin"), ["ruin", "medieval", "caves"]);
+  assert.deepEqual(worldOrder(["medieval", "caves"], "nope"), ["medieval", "caves"]);
 });
 
 test("later worlds are harder: +1 enemy and +25% health per world after the first", () => {

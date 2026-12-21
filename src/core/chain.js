@@ -1,8 +1,9 @@
 // Chained worlds, pure: the order a run visits worlds in, how much harder each later world is, and its tokens.
 
-// A shuffle of ids from the run's rng; a valid `first` leads (test-only ?world=), the rest stay shuffled.
-export function worldOrder(rng, ids, first = null) {
-  const rest = rng.shuffle(ids.filter((id) => id !== first));
+// The worlds in their fixed order (the player's rule: Keep, Hollow Deep, Verdant Ruin, then whatever comes next);
+// a valid `first` leads instead (test-only ?world=), the rest keep their order.
+export function worldOrder(ids, first = null) {
+  const rest = ids.filter((id) => id !== first);
   return ids.includes(first) ? [first, ...rest] : rest;
 }
 

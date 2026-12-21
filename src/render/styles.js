@@ -11,7 +11,7 @@ export const STYLES = {
   // Placeholders for later worlds (unused in the slice).
   scifi: style([0.9, 1.0, 1.1], 0.02, 0.3, 8, "#0a1420", "#1c2a3a", "#cfe8ff", "#304060"),
   postapoc: style([1.05, 0.98, 0.85], 0.08, 0.45, 6, "#1e1a14", "#9a8a6a", "#ffd9a0", "#5a5040"),
-  // The Verdant Ruin: a soft green-gold grade under the canopy.
-  overgrown: style([0.95, 1.05, 0.9], 0.025, 0.38, 16, "#10200f", "#5f7a52", "#fff2c0", "#4a6a48"),
+  // The Verdant Ruin: a soft green-gold grade under open sky, hazy blue in the distance.
+  overgrown: style([0.98, 1.04, 0.94], 0.02, 0.3, 16, "#10200f", "#b0d0d8", "#fff2c0", "#5a7a58"),
   core: style([1.0, 0.95, 1.1], 0.03, 0.5, 5, "#000000", "#120e16", "#e0d0ff", "#302040"),
 };
