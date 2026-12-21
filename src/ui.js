@@ -2,7 +2,7 @@ import { heartQuarters } from "./core/hearts.js";
 import { BINDABLE, keyLabel } from "./core/keys.js";
 import { PERKS } from "./core/loot.js";
 import { BOONS, MAX_BOONS } from "./core/meta.js";
-import { MOBS, MOB_IDS } from "./core/bestiary.js";
+import { MOBS, MOB_IDS, mobHp, mobHits } from "./core/bestiary.js";
 import { spin, thumb } from "./render/preview.js";
 
 // DOM HUD and dialogs. Every string from game data goes in through textContent.
@@ -278,18 +278,18 @@ export function showBoons(getSave, onPick) {
   return p;
 }
 
-// A Mob Info sheet: the enemy turning, its pips, lore and tips. Resolves "back" from its button.
+// A Mob Info sheet: the enemy turning, its health, damage and speed in plain words, lore and tips. Resolves "back".
 export function showMobSheet(kind, count, isNew = false) {
   const m = MOBS[kind], box = el("div", "dialog mob");
   const p = openDialog("mob", box);
   const me = cur;
   hideHub(p);
   const info = el("div", "mob-info");
-  info.append(el("small", "mob-tag", isNew ? `New entry \u00b7 ${m.world}` : m.world), el("h2", "", m.name));
-  for (const [label, v] of [["Health", m.hp], ["Damage", m.dmg], ["Speed", m.spd]]) {
-    const row = el("div", "pips");
-    row.setAttribute("aria-label", `${label} ${v} of 5`);
-    row.append(el("span", "", label), ...Array.from({ length: 5 }, (_, i) => el("i", i < v ? "on" : "")));
+  info.append(el("small", "mob-tag", isNew ? `Added to Bestiary \u00b7 ${m.world}` : m.world), el("h2", "", m.name));
+  const hits = mobHits(kind);
+  for (const [label, v] of [["Health", `${mobHp(kind)}: about ${hits} ${hits === 1 ? "hit" : "hits"} of your blade`], ["Damage", m.dmg], ["Speed", m.spd]]) {
+    const row = el("div", "stat");
+    row.append(el("span", "", label), el("b", "", v));
     info.append(row);
   }
   info.append(el("p", "mob-lore", m.lore), ...m.tips.map((t) => el("p", "mob-tip", t)), el("small", "mob-count", `Defeated ${count}`),

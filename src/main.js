@@ -610,12 +610,12 @@ function openBestiary() {
   ui.showBestiary(save.bestiary, (id) => ui.showMobSheet(id, save.bestiary[id]).then((v) => { if (v === "back") openBestiary(); }));
 }
 // Mob Info sheets: every defeat counts in the Bestiary (co-op: the party's defeats, each player's own book). A new
-// kind gets a toast now and its sheet once the room is clear (or back in the hub), never over another dialog.
+// kind gets an "added to Bestiary" toast now and its sheet once the room is clear (or back in the hub), never over another dialog.
 const newMobs = [];
 function noteKill(kind) {
   if (!recordKill(save.bestiary, kind)) return; // repeat counts are saved with the run's end
   newMobs.push(kind);
-  ui.toast(`New entry: ${MOBS[kind].name}!`);
+  ui.toast(`${MOBS[kind].name} added to Bestiary`);
   persist();
 }
 function showNewMobs() {

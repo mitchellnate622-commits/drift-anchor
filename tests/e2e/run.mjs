@@ -1697,7 +1697,7 @@ const scenarios = {
     console.log("boons ok");
   },
   // Seed 7: Motes from kills and room clears, the Mote cache, the Blood altar, and each boon in play.
-  // Mob Info sheets: a new kind's toast, its sheet once the room is clear (the run paused under it), then the hub's
+  // Mob Info sheets: a new kind's "added to Bestiary" toast, its sheet once the room is clear (the run paused under it), then the hub's
   // Bestiary with the met kind by name and the rest as silhouettes.
   bestiary: async (page, h) => {
     await toHub(page, h);
@@ -1713,11 +1713,11 @@ const scenarios = {
     await enterRun(page);
     await page.waitForFunction(() => !document.querySelector("#overlay .dialog[data-kind=intro]"), null, { timeout: 8000 });
     await g(() => { const G = window.__game; G.clearAll(); G.spawn("knight", 1); G.killAll(); });
-    await page.waitForFunction(() => /New entry: Knight/.test(document.querySelector(".toast").textContent));
+    await page.waitForFunction(() => /Knight added to Bestiary/.test(document.querySelector(".toast").textContent));
     await page.waitForSelector("#overlay .dialog.mob", { timeout: 5000 });
     assert(await g(() => window.__game.paused()), "the run waits under the sheet");
     assert(await fits(".dialog.mob"), "the sheet fits the screen");
-    assert(await g(() => document.querySelectorAll(".mob .pips").length) === 3, "health, damage and speed pips");
+    assert(/Health40: about 4 hits/.test(await page.textContent(".mob .stat")), "health in plain numbers");
     await page.waitForTimeout(400);
     await h.shot("mob-sheet");
     await page.click(".mob .back");
