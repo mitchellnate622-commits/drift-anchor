@@ -10,10 +10,11 @@ export const RUIN = {
   id: "ruin",
   name: "The Verdant Ruin",
   style: "overgrown",
+  open: true, // outdoors: no rock round the rooms, no roof; low ruined walls are the barrier (world/room.js)
   palette: {
-    sky: "#1d2a1c",
+    sky: "#a8cfe0",
     floor: "#5f7a3e",
-    mortar: "#2c3a22",
+    mortar: "#5a7438", // the ground just round the room, under the grass
     wall: "#9a9784",
     stone: "#a8a48e",
     wood: "#5a3d26",
@@ -23,11 +24,12 @@ export const RUIN = {
     leaf: "#4f7a35",
     leafDark: "#355a26",
     moss: "#5f8a3a",
+    path: "#8a7350",
     banners: ["#3f5a2a"],
   },
-  ambient: { sky: "#cfe8b0", ground: "#2a3a22", intensity: 1.3 }, // green light under leaves
-  sun: { color: "#fff2c0", dir: [0.4, 1, 0.25], intensity: 2.3 }, // a warm afternoon through the canopy
-  fog: [16, 48],
+  ambient: { sky: "#d8ecff", ground: "#4a5a3a", intensity: 1.5 }, // open sky over grass
+  sun: { color: "#fff2c0", dir: [0.4, 1, 0.25], intensity: 2.8 }, // a warm afternoon
+  fog: [22, 60],
   enemies: ["goblin", "mage", "golem", "beetle"],
   boss: "troll",
   win: "The grove exhales. The Anchor holds.",
@@ -37,35 +39,53 @@ export const RUIN = {
     "The Anchor glows green to match the leaves. It is not fooled.",
   ],
 
-  // Broken temple walls: the body with a ragged, crumbled top (blocks missing) and moss along it.
-  wall({ P, BODY, rng }, x0, x1, z0, z1) {
+  // What's left of the temple walls: low broken stubs with moss, some gaps, now and then a taller stone. The wall's
+  // full height still stops everyone (an invisible barrier). A short segment (a corner tower's) is a ruined pillar.
+  wall({ P, rng }, x0, x1, z0, z1) {
     const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, alongX = w >= d, len = alongX ? w : d;
-    const low = BODY - 1.2; // the wall's broken height; a ragged row of blocks above it
-    const gs = [place(Box(w, low, d), cx, low / 2, cz)], cs = [new THREE.Color(P.wall)];
-    const stone = new THREE.Color(P.stone), moss = new THREE.Color(P.moss), dark = new THREE.Color("#7f7c6c");
-    for (let n = Math.max(2, Math.round(len / 1.1)), i = 0; i < n; i++) {
-      const o = (alongX ? x0 : z0) + ((i + 0.5) * len) / n, h = rng.next() * 1.4;
-      if (h > 0.25) { gs.push(alongX ? place(Box(len / n - 0.05, h, d), o, low + h / 2, cz) : place(Box(w, h, len / n - 0.05), cx, low + h / 2, o)); cs.push(i % 2 ? stone : dark); }
+    const stone = new THREE.Color(P.stone), wall = new THREE.Color(P.wall), moss = new THREE.Color(P.moss);
+    if (len < 3) { // a corner: a broken pillar and a fallen block
+      const h = 2.2 + rng.next() * 1.4;
+      return { gs: [place(Cyl(0.6, 0.7, h, 8), cx, h / 2, cz), place(Cyl(0.62, 0.62, 0.12, 8), cx, h, cz), place(Box(0.9, 0.5, 0.7), cx + 0.3, 0.25, cz - 0.3, 0, 0.6, 0.15)],
+        cs: [wall, moss, stone] };
     }
-    gs.push(alongX ? place(Box(w, 0.18, d + 0.12), cx, low + 0.02, cz) : place(Box(w + 0.12, 0.18, d), cx, low + 0.02, cz)); // moss on the break
-    cs.push(moss);
+    const gs = [], cs = [];
+    for (let n = Math.max(2, Math.round(len / 1.2)), i = 0; i < n; i++) {
+      const o = (alongX ? x0 : z0) + ((i + 0.5) * len) / n, seg = len / n - 0.08, r = rng.next();
+      if (r < 0.2) continue; // a gap: the stones are gone
+      const h = r > 0.92 ? 1.8 + rng.next() * 0.8 : 0.35 + rng.next() * 0.9;
+      gs.push(alongX ? place(Box(seg, h, d), o, h / 2, cz) : place(Box(w, h, seg), cx, h / 2, o));
+      cs.push(i % 2 ? stone : wall);
+      gs.push(alongX ? place(Box(seg * 0.8, 0.08, d + 0.06), o, h + 0.03, cz) : place(Box(w + 0.06, 0.08, seg * 0.8), cx, h + 0.03, o));
+      cs.push(moss);
+    }
+    if (!gs.length) { gs.push(place(Box(0.6, 0.4, 0.6), cx, 0.2, cz)); cs.push(stone); }
     return { gs, cs };
   },
-  // Grass over the dark earth, broken flagstones showing through.
-  floor({ P, W, D, rng, mat, floor }) {
+  // Grass over the dark earth, broken flagstones showing through, and a dirt path from the middle to every doorway.
+  floor({ P, W, D, rng, mat, floor, room }) {
     floor.add(mat(P.floor), place(new THREE.PlaneGeometry(2 * W, 2 * D), 0, 0.005, 0, -Math.PI / 2));
+    const dirt = mat(P.path);
+    for (const dir of Object.keys(room.doors)) {
+      const alongZ = dir === "n" || dir === "s", sgn = dir === "s" || dir === "e" ? 1 : -1, L = alongZ ? D : W;
+      floor.add(dirt, place(new THREE.PlaneGeometry(2, L), alongZ ? 0 : (sgn * L) / 2, 0.015, alongZ ? (sgn * L) / 2 : 0, -Math.PI / 2, 0, alongZ ? 0 : Math.PI / 2));
+    }
+    floor.add(dirt, place(new THREE.CircleGeometry(1.6, 14), 0, 0.016, 0, -Math.PI / 2));
     const flag = mat("#8a8674");
     for (let x = -W + 1.5; x < W; x += 2.2) for (let z = -D + 1.3; z < D; z += 2.2)
       if (rng.next() < 0.35) floor.add(flag, place(new THREE.PlaneGeometry(1.5, 1.5), x + rng.next() * 0.4 - 0.2, 0.012, z + rng.next() * 0.4 - 0.2, -Math.PI / 2, 0, rng.next() * 0.3 - 0.15));
   },
-  // Ivy hanging down the walls (fades with them).
-  mounts({ P, rng, W, D, mount }) {
-    for (let i = 0; i < 6; i++) {
-      const north = i < 3, x = (rng.next() * 2 - 1) * (W - 1.5), z = north ? -D - 0.03 : D + 0.03;
-      if (Math.abs(x) < 2) continue; // clear of a doorway gap
-      const h = 1.5 + rng.next() * 2.5;
-      mount(x, z, P.leafDark, place(Box(0.5 + rng.next() * 0.5, h, 0.06), x, 4.8 - h / 2, z));
-      mount(x, z, P.leaf, place(Box(0.35, h * 0.7, 0.07), x + 0.2, 4.8 - h * 0.35, z));
+  // A ruined stone archway over each doorway (it fades with its wall), so every way on stands out.
+  mounts({ P, room, W, D, T, mount }) {
+    const at = { n: [0, -D - T / 2, true], s: [0, D + T / 2, true], w: [-W - T / 2, 0, false], e: [W + T / 2, 0, false] };
+    for (const dir of Object.keys(room.doors)) {
+      const [x, z, alongX] = at[dir];
+      for (const s of [-1, 1]) {
+        const px = alongX ? s * 1.55 : x, pz = alongX ? z : s * 1.55;
+        mount(px, pz, P.stone, place(Box(0.7, 3.2, 0.7), px, 1.6, pz));
+        mount(px, pz, P.moss, place(Box(0.76, 0.1, 0.76), px, 3.22, pz));
+      }
+      mount(alongX ? 1.55 : x, alongX ? z : 1.55, P.wall, place(alongX ? Box(3.8, 0.45, 0.6) : Box(0.6, 0.45, 3.8), x, 3.4, z, 0, 0, alongX ? 0.04 : 0));
     }
   },
   // The room's 2 point lights (a shaft of sun and a firefly wisp), trees (too tall to jump), fallen columns and stumps
@@ -151,14 +171,29 @@ export const RUIN = {
       for (let k = 0; k < 12; k++) bare.add(petal, place(ball(0.06), Math.cos(k * 0.524) * 1.5, 0.06, Math.sin(k * 0.524) * 1.5));
     }
   },
-  // A leafy canopy overhead, with vines hanging from it.
-  ceiling({ W, D, T, BODY, rng, mat }, roof) {
-    const leaf = mat("#2e4a22"), vine = mat("#3f6a2a");
-    roof.add(leaf, place(new THREE.PlaneGeometry(2 * (W + T), 2 * (D + T)), 0, BODY, 0, Math.PI / 2));
-    for (let i = 0; i < 14; i++) {
-      const h = 0.6 + rng.next() * 1.6;
-      roof.add(vine, place(Box(0.05, h, 0.05), (rng.next() * 2 - 1) * (W - 0.6), BODY - h / 2, (rng.next() * 2 - 1) * (D - 0.6)));
+  // Open sky: no roof.
+  ceiling() {},
+  // The land round the room: grass out to the fog, a ring of trees and bushes behind the old walls, scattered stones,
+  // and each doorway's path running on out of sight.
+  surround({ P, W, D, T, rng, mat, floor, bare, room }) {
+    floor.add(mat(P.floor), place(new THREE.PlaneGeometry(140, 140), 0, -0.02, 0, -Math.PI / 2));
+    const dirt = mat(P.path), bark = mat("#5a4232"), leaf = mat(P.leaf), leafDark = mat(P.leafDark), stone = mat(P.stone);
+    const OUT = { n: [0, -1], s: [0, 1], w: [-1, 0], e: [1, 0] };
+    for (const dir of Object.keys(room.doors)) {
+      const [ox, oz] = OUT[dir], edge = (ox ? W : D) + T;
+      floor.add(dirt, place(new THREE.PlaneGeometry(2, 24), ox * (edge + 12), 0.005, oz * (edge + 12), -Math.PI / 2, 0, ox ? Math.PI / 2 : 0));
     }
-    for (let i = 0; i < 10; i++) roof.add(leaf, place(ball(0.8 + rng.next() * 0.6), (rng.next() * 2 - 1) * W, BODY - 0.2, (rng.next() * 2 - 1) * D, 0, 0, 0, 1, 0.5, 1));
+    // Clear of every doorway's path (|across| > 2 within 26 m of it), outside the walls.
+    const onPath = (x, z) => Object.keys(room.doors).some((dir) => { const [ox, oz] = OUT[dir]; return (ox ? Math.abs(z) : Math.abs(x)) < 2.2 && (ox ? x * ox : z * oz) > 0; });
+    for (let n = 0, t = 0; n < 46 && t < 400; t++) {
+      const x = (rng.next() * 2 - 1) * 26, z = (rng.next() * 2 - 1) * 20;
+      if ((Math.abs(x) < W + T + 1 && Math.abs(z) < D + T + 1) || onPath(x, z)) continue;
+      const h = 2.4 + rng.next() * 2.2, r = 1 + rng.next() * 0.8;
+      bare.add(bark, place(Cyl(0.2, 0.3, h, 6), x, h / 2, z));
+      bare.add(n % 2 ? leaf : leafDark, place(ball(r), x, h + r * 0.5, z, 0, rng.next(), 0, 1, 0.8, 1));
+      if (n % 3 === 0) bare.add(leaf, place(ball(0.6), x + 0.9, 0.4, z + 0.3, 0, 0, 0, 1, 0.6, 1)); // a bush at its foot
+      if (n % 5 === 0) bare.add(stone, place(Box(0.8, 0.5 + rng.next(), 0.6), x - 1.2, 0.4, z, 0, rng.next(), 0.2));
+      n++;
+    }
   },
 };

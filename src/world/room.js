@@ -16,8 +16,10 @@ const TOWERS = new Set(["boss", "shrine", "treasure"]);
 const GAP_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const gapTo = (b, x, z) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1));
 
+// world.open: an outdoor world. Its rooms skip the stone over the doorways and the dark door passages, and its
+// surround(ctx) hook dresses the land around the room in place of the solid rock (the walls stay as barriers).
 export function buildRoom(room, world, rng) {
-  const P = world.palette;
+  const P = world.palette, open = !!world.open;
   const ink = STYLES[world.style].outline;
   const mat = (color, emissive) => toonMaterial({ color, emissive });
   const group = new THREE.Group();
@@ -65,17 +67,19 @@ export function buildRoom(room, world, rng) {
     gap.visible = false;
     group.add(gap);
     gaps.push([gap, wallDefs.at(-2), wallDefs.at(-1)]);
-    for (const s of [-1, 1]) { // the wall above the door in two halves, each part of the wall segment beside it
+    for (const s of open ? [] : [-1, 1]) { // the wall above the door in two halves, each part of the wall segment beside it
       const hh = BODY - DOOR_H, [x, y, z] = at(s * 0.65, DOOR_H + hh / 2);
       mount(x, z, P.stone, place(alongX ? Box(1.3, hh, T + 0.1) : Box(T + 0.1, hh, 1.3), x, y, z));
     }
     // A short dark passage behind the doorway, so it opens onto stone instead of the void.
     const out = c > 0 ? 1 : -1, len = 3, mid = c + out * (T / 2 + len / 2);
     const pass = (o, y, w, h, l) => (alongX ? place(Box(w, h, l), o, y, mid) : place(Box(l, h, w), mid, y, o));
-    for (const s of [-1, 1]) hall.add(dark, pass(s * (GAP + 0.15), DOOR_H / 2, 0.3, DOOR_H, len));
-    hall.add(dark, pass(0, DOOR_H + 0.15, 2 * GAP + 0.6, 0.3, len));
-    hall.add(dark, alongX ? place(Box(2 * GAP, DOOR_H, 0.3), 0, DOOR_H / 2, c + out * (T / 2 + len)) : place(Box(0.3, DOOR_H, 2 * GAP), c + out * (T / 2 + len), DOOR_H / 2, 0));
-    hall.add(dark, pass(0, 0.005, 2 * GAP, 0.01, len));
+    if (!open) {
+      for (const s of [-1, 1]) hall.add(dark, pass(s * (GAP + 0.15), DOOR_H / 2, 0.3, DOOR_H, len));
+      hall.add(dark, pass(0, DOOR_H + 0.15, 2 * GAP + 0.6, 0.3, len));
+      hall.add(dark, alongX ? place(Box(2 * GAP, DOOR_H, 0.3), 0, DOOR_H / 2, c + out * (T / 2 + len)) : place(Box(0.3, DOOR_H, 2 * GAP), c + out * (T / 2 + len), DOOR_H / 2, 0));
+      hall.add(dark, pass(0, 0.005, 2 * GAP, 0.01, len));
+    }
     floor.add(mat(P.floor), place(new THREE.PlaneGeometry(alongX ? 2.3 : T + 0.6, alongX ? T + 0.6 : 2.3), ...at(0, 0.01), -Math.PI / 2));
     const [x, , z] = at(0, 0);
     const d = { dir, x, z, mesh, isOpen: false, open() { mesh.visible = false; d.isOpen = true; }, close() { mesh.visible = true; d.isOpen = false; } };
@@ -131,77 +135,82 @@ export function buildRoom(room, world, rng) {
   group.add(ceiling);
   // Solid rock around the room, flush with the top of the walls: from the top-down view the room reads as
   // cut into stone, not floating in the void. Each door keeps a channel for its passage, roofed above it.
-  const chunks = [], rockG = [], rockC = [], FAR = 30, PASS_END = 3.3, darks = ["#26232b", "#2e2a33", "#3a3540", "#33292a"];
-  for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
-    const out = Math.sign(c), inner = Math.abs(c) + T / 2, A = alongX ? FAR : D + T, half = GAP + 0.3;
-    const slab = (a0, a1, d0, d1, y0 = 0, y1 = BODY) => {
-      const ca = (a0 + a1) / 2, cd = out * (d0 + d1) / 2, la = a1 - a0, ld = d1 - d0, h = y1 - y0, cy = (y0 + y1) / 2;
-      rockG.push(alongX ? place(Box(la, h, ld), ca, cy, cd) : place(Box(ld, h, la), cd, cy, ca));
-      rockC.push(new THREE.Color(rng.pick(darks)));
+  // An open world dresses its own surroundings instead.
+  let rockMesh = null, rubble = null;
+  if (open) world.surround(ctx);
+  else {
+    const chunks = [], rockG = [], rockC = [], FAR = 30, PASS_END = 3.3, darks = ["#26232b", "#2e2a33", "#3a3540", "#33292a"];
+    for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
+      const out = Math.sign(c), inner = Math.abs(c) + T / 2, A = alongX ? FAR : D + T, half = GAP + 0.3;
+      const slab = (a0, a1, d0, d1, y0 = 0, y1 = BODY) => {
+        const ca = (a0 + a1) / 2, cd = out * (d0 + d1) / 2, la = a1 - a0, ld = d1 - d0, h = y1 - y0, cy = (y0 + y1) / 2;
+        rockG.push(alongX ? place(Box(la, h, ld), ca, cy, cd) : place(Box(ld, h, la), cd, cy, ca));
+        rockC.push(new THREE.Color(rng.pick(darks)));
+      };
+      // Uneven run of 3-5 chunks, each a near row (3 m deep, tops BODY - 4.1..BODY - 2.9, rubble sits here) and a far row.
+      const run = (a0, a1) => {
+        const n = rng.int(3, 5), cuts = [a0];
+        for (let i = 1; i < n; i++) cuts.push(a0 + ((i + rng.next() * 0.6 - 0.3) * (a1 - a0)) / n);
+        cuts.push(a1);
+        for (let i = 0; i < n; i++) {
+          const top = BODY - 3.5 + (rng.next() * 2 - 1) * 0.6;
+          slab(cuts[i], cuts[i + 1], inner, inner + 3, 0, top);
+          slab(cuts[i], cuts[i + 1], inner + 3, FAR, 0, BODY - 2.5 + rng.next() * 2.8);
+          chunks.push({ alongX, out, inner, a0: cuts[i], a1: cuts[i + 1], top });
+        }
+      };
+      if (room.doors[dir] === undefined) { run(-A, A); continue; }
+      run(-A, -half);
+      run(half, A);
+      slab(-half, half, inner + PASS_END, FAR, 0, BODY - 2.5 + rng.next() * 2.8);
+      slab(-half, half, inner, inner + PASS_END, DOOR_H + 0.3, DOOR_H + 0.9);
+    }
+    rockMesh = new THREE.Mesh(mergeGeometries(rockG, rockC), Object.assign(mat("#ffffff").clone(), { vertexColors: true }));
+    rockMesh.receiveShadow = true;
+    group.add(rockMesh);
+    // Rubble: boulders (jittered dodecahedra) and tilted wall chunks heaped on the rock, one merged vertex-colored mesh.
+    const rg = [], rc = [], tones = ["#2e2a33", "#3a3540", "#4a3d33", "#55493e", "#26232b", "#6a6a72", "#7a6a58"].map((c) => new THREE.Color(c));
+    // depth: metres out from the wall's outer face (kept >= r + 0.1 so nothing pokes into the room)
+    const rubbleAt = (geom, ch, a, r, color, depth, tilt = 0, lift = 0.2) => {
+      const d = ch.inner + Math.max(r + 0.1, Math.min(r + 0.1 + depth, 2.7, 3 - r)), y = ch.top + r * lift;
+      rg.push(place(geom, ...(ch.alongX ? [a, y, ch.out * d] : [ch.out * d, y, a]), tilt, rng.next() * 6.28, tilt * 0.7));
+      rc.push(color);
     };
-    // Uneven run of 3-5 chunks, each a near row (3 m deep, tops BODY - 4.1..BODY - 2.9, rubble sits here) and a far row.
-    const run = (a0, a1) => {
-      const n = rng.int(3, 5), cuts = [a0];
-      for (let i = 1; i < n; i++) cuts.push(a0 + ((i + rng.next() * 0.6 - 0.3) * (a1 - a0)) / n);
-      cuts.push(a1);
-      for (let i = 0; i < n; i++) {
-        const top = BODY - 3.5 + (rng.next() * 2 - 1) * 0.6;
-        slab(cuts[i], cuts[i + 1], inner, inner + 3, 0, top);
-        slab(cuts[i], cuts[i + 1], inner + 3, FAR, 0, BODY - 2.5 + rng.next() * 2.8);
-        chunks.push({ alongX, out, inner, a0: cuts[i], a1: cuts[i + 1], top });
+    const pickChunk = (r) => {
+      for (let t = 0; t < 20; t++) {
+        const ch = rng.pick(chunks), lo = ch.a0 + r, hi = ch.a1 - r;
+        if (hi > lo) return [ch, lo + rng.next() * (hi - lo)];
       }
     };
-    if (room.doors[dir] === undefined) { run(-A, A); continue; }
-    run(-A, -half);
-    run(half, A);
-    slab(-half, half, inner + PASS_END, FAR, 0, BODY - 2.5 + rng.next() * 2.8);
-    slab(-half, half, inner, inner + PASS_END, DOOR_H + 0.3, DOOR_H + 0.9);
-  }
-  const rockMesh = new THREE.Mesh(mergeGeometries(rockG, rockC), Object.assign(mat("#ffffff").clone(), { vertexColors: true }));
-  rockMesh.receiveShadow = true;
-  group.add(rockMesh);
-  // Rubble: boulders (jittered dodecahedra) and tilted wall chunks heaped on the rock, one merged vertex-colored mesh.
-  const rg = [], rc = [], tones = ["#2e2a33", "#3a3540", "#4a3d33", "#55493e", "#26232b", "#6a6a72", "#7a6a58"].map((c) => new THREE.Color(c));
-  // depth: metres out from the wall's outer face (kept >= r + 0.1 so nothing pokes into the room)
-  const rubbleAt = (geom, ch, a, r, color, depth, tilt = 0, lift = 0.2) => {
-    const d = ch.inner + Math.max(r + 0.1, Math.min(r + 0.1 + depth, 2.7, 3 - r)), y = ch.top + r * lift;
-    rg.push(place(geom, ...(ch.alongX ? [a, y, ch.out * d] : [ch.out * d, y, a]), tilt, rng.next() * 6.28, tilt * 0.7));
-    rc.push(color);
-  };
-  const pickChunk = (r) => {
-    for (let t = 0; t < 20; t++) {
-      const ch = rng.pick(chunks), lo = ch.a0 + r, hi = ch.a1 - r;
-      if (hi > lo) return [ch, lo + rng.next() * (hi - lo)];
+    const boulder = (r) => {
+      const g = new THREE.DodecahedronGeometry(r, 0), p = g.attributes.position, sd = rng.next() * 100;
+      for (let k = 0; k < p.count; k++) { // same jitter for coincident vertices, so faces stay joined
+        const h = Math.sin((p.getX(k) * 12.9 + p.getY(k) * 78.2 + p.getZ(k) * 37.7) * 43758.5 + sd) * 0.5 + 0.5;
+        p.setXYZ(k, p.getX(k) * (0.7 + h * 0.6), p.getY(k) * (0.55 + h * 0.4), p.getZ(k) * (0.7 + h * 0.6));
+      }
+      g.computeVertexNormals();
+      return g;
+    };
+    for (let i = rng.int(80, 120); i > 0; i--) { // boulders, mostly within ~3 m of the wall
+      const r = 0.3 + rng.next() * rng.next() * 1.1, pc = pickChunk(r);
+      if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), 0.2 + rng.next() ** 2 * 2.4);
     }
-  };
-  const boulder = (r) => {
-    const g = new THREE.DodecahedronGeometry(r, 0), p = g.attributes.position, sd = rng.next() * 100;
-    for (let k = 0; k < p.count; k++) { // same jitter for coincident vertices, so faces stay joined
-      const h = Math.sin((p.getX(k) * 12.9 + p.getY(k) * 78.2 + p.getZ(k) * 37.7) * 43758.5 + sd) * 0.5 + 0.5;
-      p.setXYZ(k, p.getX(k) * (0.7 + h * 0.6), p.getY(k) * (0.55 + h * 0.4), p.getZ(k) * (0.7 + h * 0.6));
+    for (let i = rng.int(16, 22); i > 0; i--) { // big ones piled right at the edge
+      const r = 0.8 + rng.next() * 0.8, pc = pickChunk(r);
+      if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), rng.next() * 0.8, 0, 0.1);
     }
-    g.computeVertexNormals();
-    return g;
-  };
-  for (let i = rng.int(80, 120); i > 0; i--) { // boulders, mostly within ~3 m of the wall
-    const r = 0.3 + rng.next() * rng.next() * 1.1, pc = pickChunk(r);
-    if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), 0.2 + rng.next() ** 2 * 2.4);
+    for (let i = rng.int(26, 34); i > 0; i--) { // flat slivers of rock
+      const w = 0.5 + rng.next() * 0.8, pc = pickChunk(w);
+      if (pc) rubbleAt(Box(w, 0.1 + rng.next() * 0.15, w * (0.5 + rng.next() * 0.5)), pc[0], pc[1], w, rng.pick(tones), rng.next() * 3.5, 0.05 + rng.next() * 0.2, 0.1);
+    }
+    for (let i = rng.int(12, 16); i > 0; i--) { // broken wall chunks, leaning
+      const w = 1.2 + rng.next() * 1.0, h = 0.9 + rng.next() * 0.9, pc = pickChunk(w / 2);
+      if (pc) rubbleAt(Box(w, h, 0.6), pc[0], pc[1], w / 2, rng.pick(tones), rng.next() * 3, 0.2 + rng.next() * 0.3, 0.3);
+    }
+    rubble = new THREE.Mesh(mergeGeometries(rg, rc), Object.assign(mat("#ffffff").clone(), { vertexColors: true }));
+    rubble.receiveShadow = true;
+    group.add(rubble);
   }
-  for (let i = rng.int(16, 22); i > 0; i--) { // big ones piled right at the edge
-    const r = 0.8 + rng.next() * 0.8, pc = pickChunk(r);
-    if (pc) rubbleAt(boulder(r), pc[0], pc[1], r, rng.pick(tones), rng.next() * 0.8, 0, 0.1);
-  }
-  for (let i = rng.int(26, 34); i > 0; i--) { // flat slivers of rock
-    const w = 0.5 + rng.next() * 0.8, pc = pickChunk(w);
-    if (pc) rubbleAt(Box(w, 0.1 + rng.next() * 0.15, w * (0.5 + rng.next() * 0.5)), pc[0], pc[1], w, rng.pick(tones), rng.next() * 3.5, 0.05 + rng.next() * 0.2, 0.1);
-  }
-  for (let i = rng.int(12, 16); i > 0; i--) { // broken wall chunks, leaning
-    const w = 1.2 + rng.next() * 1.0, h = 0.9 + rng.next() * 0.9, pc = pickChunk(w / 2);
-    if (pc) rubbleAt(Box(w, h, 0.6), pc[0], pc[1], w / 2, rng.pick(tones), rng.next() * 3, 0.2 + rng.next() * 0.3, 0.3);
-  }
-  const rubble = new THREE.Mesh(mergeGeometries(rg, rc), Object.assign(mat("#ffffff").clone(), { vertexColors: true }));
-  rubble.receiveShadow = true;
-  group.add(rubble);
   // Door passages: main.js shows them only while the camera is inside the room (from outside they'd block the view).
   const passages = new THREE.Group();
   hall.build(passages);
@@ -224,8 +233,8 @@ export function buildRoom(room, world, rng) {
     });
     for (const w of walls) if (w.material !== GAP_MAT) w.material.dispose();
     for (const d of doors) d.mesh.material.dispose();
-    rubble.material.dispose();
-    rockMesh.material.dispose();
+    rubble?.material.dispose();
+    rockMesh?.material.dispose();
     for (const l of lights) group.remove(l);
   };
   return { group, ceiling, passages, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids, lights, dispose };
