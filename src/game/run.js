@@ -234,7 +234,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
     emit("world", { def, index: w });
   }
 
-  const restat = (p) => p.hero.setStats(computeStats(p.perks, p.boons));
+  const restat = (p) => p.hero.setStats(computeStats(p.perks, p.boons, p.hero.kind));
   function end(won) {
     if (self.state === "victory" || self.state === "dead") return;
     self.state = won ? "victory" : "dead";

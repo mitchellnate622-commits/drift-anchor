@@ -12,7 +12,7 @@ import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats, PERKS } from "./core/loot.js";
 import { perkPrice, rerollCost, pickBoon, runTokens, copiesOf, ALTAR } from "./core/meta.js";
-import { RIFT_BLADE, ENEMIES, BOSSES } from "./core/combat.js";
+import { ENEMIES, BOSSES, KIT_IDS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS } from "./core/coop.js";
 import { createLink } from "./net/link.js";
@@ -114,13 +114,26 @@ function lockCamera(dt) {
 }
 heroScene.add(...rig.hero);
 
-const hero = createHero(heroScene, computeStats({}, []));
-const heroShadow = heroShadowProxy(hero.obj);
+const hero = createHero(heroScene, computeStats({}, [], save.hero), undefined, save.hero);
+let heroShadow = heroShadowProxy(hero.obj);
 world.add(heroShadow.group);
 const caps = CAPS[quality === "high" ? "medium" : quality];
 const fx = createFx(world, caps, hero.obj.userData.ghost);
 const enemies = createEnemies(world, quality);
 const projectiles = createProjectiles(world, caps.projectiles);
+hero.projectiles = projectiles;
+// The hub's hero picker: the body, kit and base stats change at once; the shadow caster and afterimage follow.
+function swapHero(id) {
+  if (id === hero.kind) return;
+  hero.setKind(id);
+  hero.setStats(computeStats({}, [], id));
+  hero.reset({ facing: -0.4 });
+  heroShadow.group.removeFromParent();
+  heroShadow = heroShadowProxy(hero.obj);
+  heroShadow.group.visible = r.dynamicShadows;
+  world.add(heroShadow.group);
+  fx.setGhost(hero.obj.userData.ghost);
+}
 const decoys = createDecoys(heroScene); // Echo Step ghosts (hero style, drawn in the hero scene)
 hero.onSound = audio.play;
 enemies.onSound = (n) => { audio.play(n); queueEvent("host", "snd", n); };
@@ -132,7 +145,7 @@ hero.onBulwark = () => { fx.hitSpark(hero.x, hero.z, 30); audio.play("hit"); fee
 
 // Move effects that follow the hero's actions: blade trail, dash afterimages and dust, the Spin burst.
 // None in first person, where the eye is inside the body (the hand has no blade tip to trail).
-const tipW = new THREE.Vector3(), hiltW = new THREE.Vector3(), { bladeTip } = hero.obj.userData;
+const tipW = new THREE.Vector3(), hiltW = new THREE.Vector3();
 let lastAction = "none", dashGhosts = 0, dashF = 0; // dashGhosts: afterimages still to come this dash (mid, end)
 hero.onSwing = (combo) => fx.trail.begin(combo);
 hero.onDash = (x, z, f) => {
@@ -143,10 +156,11 @@ hero.onDash = (x, z, f) => {
 };
 function moveFx() {
   const a = hero.anim;
-  if (a.action === "skill" && lastAction !== "skill") { if (hero.skillKind === "spin") fx.spinBurst(hero.x, hero.z, RIFT_BLADE.skill.radius); fx.trail.begin(3); }
+  const K = hero.kit, { bladeTip } = hero.obj.userData;
+  if (a.action === "skill" && lastAction !== "skill") { if (hero.skillKind === "spin" && K.skill.kind === "spin") fx.spinBurst(hero.x, hero.z, K.skill.radius); fx.trail.begin(3); }
   lastAction = a.action;
-  // Sampled while the action layer is strong (heroPose's envelope ramps over p < 0.2 and p > 0.7).
-  if ((a.action !== "swing" && a.action !== "skill" && a.action !== "airslash") || hero.dead) fx.trail.end();
+  // Sampled while the action layer is strong (heroPose's envelope ramps over p < 0.2 and p > 0.7). Shots draw no trail.
+  if ((a.action !== "swing" && a.action !== "skill" && a.action !== "airslash") || hero.dead || (K.shot && a.action !== "airslash")) fx.trail.end();
   else if (a.p > 0.1 && a.p < 0.85 && !cam.firstPerson) fx.trail.push(bladeTip.getWorldPosition(tipW), bladeTip.parent.getWorldPosition(hiltW));
   if (hero.dead) dashGhosts = 0;
   if (dashGhosts === 2 && (a.dashP < 0 || a.dashP >= 0.5)) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 1; }
@@ -168,7 +182,8 @@ const events = [];
 const r2 = (v) => Math.round(v * 100) / 100;
 function queueEvent(owner, k, ...a) { if (net?.role === "host" && run?.coop && events.length < 300) events.push([owner, k, ...a]); }
 // Effects calls made through this go to guests too (owner's own copy is skipped: they predicted it).
-const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "healNumber", "arc", "ring", "fireStrip", "slash", "afterimage"];
+const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "healNumber", "arc", "ring", "fireStrip", "slash", "afterimage",
+  "tracer", "backstab", "punch", "volley", "smoke", "cone"];
 function relayFx(owner) {
   const w = Object.create(fx);
   // A hit a guest's hero lands (enemies.by) is that guest's: they already drew it from their own swing.
@@ -181,8 +196,8 @@ function relayFx(owner) {
 // Teammates: one merged mesh each (and its shadow caster), plus a ring under any downed hero.
 const remotes = new Map();
 const castMat = new THREE.MeshBasicMaterial();
-function addRemote(id, i) {
-  const mesh = makeRemoteHero(TINTS[i % TINTS.length]), shadow = new THREE.Mesh(mesh.geometry, castMat);
+function addRemote(id, i, kind) {
+  const mesh = makeRemoteHero(TINTS[i % TINTS.length], kind), shadow = new THREE.Mesh(mesh.geometry, castMat);
   shadow.castShadow = true;
   shadow.layers.set(1); // only the sun's shadow camera sees it, as with the hero's proxy
   heroScene.add(mesh);
@@ -261,7 +276,7 @@ async function hostGame() {
   link.on("join", (id) => {
     if (state !== "hub") return link.refuse(id, "busy"); // no joining mid-run
     if (net.peers.size + 1 >= MAX_PLAYERS) return link.refuse(id, "full");
-    net.peers.set(id, { boons: [] });
+    net.peers.set(id, { boons: [], kind: "wanderer" });
     link.welcome(id);
     lobbyChanged();
     ui.toast("A friend joined");
@@ -291,14 +306,14 @@ async function joinGame(raw) {
   sendBoons();
   refreshLobby();
 }
-const sendBoons = () => { if (net?.role === "guest") net.link.send("host", { t: "boons", b: save.boons }); };
+const sendBoons = () => { if (net?.role === "guest") net.link.send("host", { t: "boons", b: save.boons, k: save.hero }); }; // and the picked hero
 function leaveNet() { net?.link.close(); net = null; }
 
 // Host: a guest's boons (from their own hub), inputs and shop requests. Everything is checked here.
 function onHostMsg(id, m) {
   const peer = net?.peers.get(id);
   if (!peer || !m) return;
-  if (m.t === "boons") { peer.boons = Array.isArray(m.b) ? m.b.filter((b) => typeof b === "string").slice(0, 2) : []; return; }
+  if (m.t === "boons") { peer.boons = Array.isArray(m.b) ? m.b.filter((b) => typeof b === "string").slice(0, 2) : []; peer.kind = KIT_IDS.includes(m.k) ? m.k : "wanderer"; return; }
   const p = run?.player(id);
   if (!p) return;
   if (m.t === "i") {
@@ -338,14 +353,16 @@ function startCoop() {
   persist();
   const seed = seedOf();
   const guests = ids.map((id, i) => {
-    const b = net.peers.get(id).boons, h = createHero(offstage, computeStats({}, b));
+    const { boons: b, kind } = net.peers.get(id), h = createHero(offstage, computeStats({}, b, kind), undefined, kind);
+    h.projectiles = projectiles;
     h.targetMode = "manual"; // the guest picks; its input names the target
     h.reset({ x: (i + 1) * 0.8 }); // where the guest puts itself (guestStart)
-    addRemote(id, i + 1);
+    addRemote(id, i + 1, kind);
     return { id, hero: h, boons: b };
   });
   startRun(seed, boons, guests);
-  for (const id of ids) net.link.send(id, { t: "start", seed, ids: ["host", ...ids], you: id, worlds: run.worlds });
+  const kinds = ["host", ...ids].map((id) => (id === "host" ? hero.kind : net.peers.get(id).kind)); // each player's hero, in ids order
+  for (const id of ids) net.link.send(id, { t: "start", seed, ids: ["host", ...ids], you: id, worlds: run.worlds, kinds });
 }
 
 function onGuestMsg(m) {
@@ -366,7 +383,7 @@ function guestStart(m) {
   save.boons = []; // used up, as for the host
   persist();
   ui.closeDialog();
-  hero.setStats(computeStats({}, boons));
+  hero.setStats(computeStats({}, boons, hero.kind));
   hero.reset({ x: m.ids.indexOf(m.you) * 0.8 });
   hero.anchor = 0; // the host's copy of this hero holds the save
   hero.skillKind = boons.includes("thunder_rite") ? "thunder" : "spin";
@@ -374,7 +391,7 @@ function guestStart(m) {
   cam.preset("third");
   cam.yaw = hero.facing + Math.PI;
   enemies.puppet = true;
-  m.ids.forEach((id, i) => { if (id !== m.you) addRemote(id, i); });
+  m.ids.forEach((id, i) => { if (id !== m.you) addRemote(id, i, KIT_IDS.includes(m.kinds?.[i]) ? m.kinds[i] : "wanderer"); });
   applyWorld(WORLDS[m.worlds?.[0]] ?? WORLDS.medieval);
   mirror = { seed: m.seed, boons, worlds: m.worlds ?? ["medieval"], w: 0, rooms: floorRooms(m.seed, 0), roomId: -1, room: null, visited: new Set(), map: new Map(),
     econ: { m: 0, o: [], pb: 0, rr: 0, pk: {}, pv: -1 }, cleared: 0, myRev: 0, sendT: 0, pressed: new Set(), tag: 0, heroes: [hero, ...remotes.values()] };
@@ -447,7 +464,7 @@ function applySnapshot(s) {
   projectiles.show(s.pr);
   decoys.show(s.dc ?? []);
   for (const [owner, k, ...a] of s.ev) if (owner !== net.you) { if (k === "snd") audio.play(a[0]); else if (k === "toast") ui.toast(a[0]); else if (RELAY.includes(k)) fx[k](...a); }
-  if (s.me.pv !== M.econ.pv) hero.setStats(computeStats(s.me.pk, M.boons));
+  if (s.me.pv !== M.econ.pv) hero.setStats(computeStats(s.me.pk, M.boons, hero.kind));
   M.econ = s.me;
   M.cleared = s.cl;
 }
@@ -541,13 +558,14 @@ const hub = createHub();
 
 // States: "title" -> "hub" -> "run" -> "end" (the end dialog over the run) -> "hub".
 let state = "title", paused = false, run = null, shopOpen = false;
-ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onShop: openShop, onBoons: openBoons, onCoop: openCoop, onBestiary: openBestiary });
+ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onShop: openShop, onBoons: openBoons, onCoop: openCoop, onBestiary: openBestiary, onHeroes: openHeroes });
 ui.setMode("title");
 ui.setBoonsReady(false);
 applySettings();
 
 function adopt(s) {
   save = s;
+  if (state === "title" || state === "hub") swapHero(save.hero); // the cloud save's hero
   applySettings();
   ui.updateHub(save);
 }
@@ -605,9 +623,13 @@ function openBoons() {
     sendBoons();
   });
 }
+function openHeroes() {
+  if (state !== "hub" || ui.menuOpen()) return;
+  ui.showHeroes(save.hero, (id) => { save.hero = id; persist(); swapHero(id); sendBoons(); });
+}
 function openBestiary() {
   if (state !== "hub" || ui.menuOpen()) return;
-  ui.showBestiary(save.bestiary, (id) => ui.showMobSheet(id, save.bestiary[id]).then((v) => { if (v === "back") openBestiary(); }));
+  ui.showBestiary(save.bestiary, (id) => ui.showMobSheet(id, save.bestiary[id], false, hero.kit).then((v) => { if (v === "back") openBestiary(); }));
 }
 // Mob Info sheets: every defeat counts in the Bestiary (co-op: the party's defeats, each player's own book). A new
 // kind gets an "added to Bestiary" toast now and its sheet once the room is clear (or back in the hub), never over another dialog.
@@ -623,7 +645,7 @@ function showNewMobs() {
   if (state !== "hub" && !(state === "run" && enemies.list().length === 0)) return;
   const kind = newMobs.shift(), inRun = state === "run";
   if (inRun) { paused = true; input.setPointerLock(false); }
-  ui.showMobSheet(kind, save.bestiary[kind], true).then(() => {
+  ui.showMobSheet(kind, save.bestiary[kind], true, hero.kit).then(() => {
     if (!inRun || state !== "run" || ui.menuOpen() || shopOpen) return;
     paused = false;
     input.setPointerLock(hero.shiftLock);
@@ -729,7 +751,7 @@ function enterRift() {
 function startRun(seed, boons = [], guests = []) {
   run?.dispose();
   ui.closeDialog();
-  hero.setStats(computeStats({}, boons)); // before reset, so Iron Coat and Twin Step start full
+  hero.setStats(computeStats({}, boons, hero.kind)); // before reset, so Iron Coat and Twin Step start full
   hero.reset();
   dashGhosts = 0; // no afterimage left over from a dash the last run ended in
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
@@ -791,6 +813,7 @@ function warm() {
   fx.slash(0, 0, 0, 1, 360, "#5ff4ff", 0.01); // the skill's full ring; the swing arc is built with the fx
   fx.warm(); // the blade trail and a dash afterimage
   projectiles.fire({ x: 0, z: 0, dx: 1, dz: 0, speed: 0, dmg: 0, from: "enemy" });
+  projectiles.fire({ x: 0, z: 0, dx: 1, dz: 0, speed: 0, dmg: 0, from: "enemy", kind: "bolt" }); // the Archer's arrows
   const wings = hero.obj.userData.wings.group;
   wings.visible = true; // three compiles visible objects only: warm the Rift Wings shader now, not mid-jump
   r.compileAll([world, heroScene], camera);
@@ -808,7 +831,8 @@ canvas.addEventListener("pointerup", (e) => {
   ndc.set((e.clientX / w) * 2 - 1, -(e.clientY / h) * 2 + 1);
   ray.setFromCamera(ndc, camera);
   const hit = hub.pick(ray);
-  if (hit === "portal") enterRift();
+  if (ray.intersectObject(hero.obj.userData.body, true).length) openHeroes(); // tap the hero to pick another
+  else if (hit === "portal") enterRift();
   else if (hit === "keeper") openBoons();
 });
 

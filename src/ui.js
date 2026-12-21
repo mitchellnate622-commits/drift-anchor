@@ -4,6 +4,7 @@ import { PERKS } from "./core/loot.js";
 import { BOONS, MAX_BOONS } from "./core/meta.js";
 import { MOBS, MOB_IDS, mobHp, mobHits } from "./core/bestiary.js";
 import { spin, thumb } from "./render/preview.js";
+import { KITS, KIT_IDS } from "./core/combat.js";
 
 // DOM HUD and dialogs. Every string from game data goes in through textContent.
 const el = (tag, cls = "", text) => {
@@ -115,7 +116,7 @@ export function drawMinimap(rooms, currentId, visited) {
 export function setMode(mode) { hud.dataset.mode = mode; }
 
 // The menu button (top-left, both in the hub and in a run) and the hub's own panel.
-export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary }) {
+export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary, onHeroes }) {
   const menuBtn = el("button", "menu-btn", "\u2759\u2759");
   menuBtn.setAttribute("aria-label", "Menu");
   menuBtn.addEventListener("click", onMenu);
@@ -131,7 +132,9 @@ export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary }
   coopBtn.addEventListener("click", onCoop);
   const bestiaryBtn = el("button", "hub-btn bestiary hub-only", "Bestiary");
   bestiaryBtn.addEventListener("click", onBestiary);
-  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, coopBtn, bestiaryBtn, enter);
+  const heroesBtn = el("button", "hub-btn heroes hub-only", "Heroes");
+  heroesBtn.addEventListener("click", onHeroes);
+  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, coopBtn, bestiaryBtn, heroesBtn, enter);
   hubStats = stats;
 }
 const shopMotes = el("small");
@@ -279,15 +282,15 @@ export function showBoons(getSave, onPick) {
 }
 
 // A Mob Info sheet: the enemy turning, its health, damage and speed in plain words, lore and tips. Resolves "back".
-export function showMobSheet(kind, count, isNew = false) {
+export function showMobSheet(kind, count, isNew = false, kit = KITS.wanderer) {
   const m = MOBS[kind], box = el("div", "dialog mob");
   const p = openDialog("mob", box);
   const me = cur;
   hideHub(p);
   const info = el("div", "mob-info");
   info.append(el("small", "mob-tag", isNew ? `Added to Bestiary \u00b7 ${m.world}` : m.world), el("h2", "", m.name));
-  const hits = mobHits(kind);
-  for (const [label, v] of [["Health", `${mobHp(kind)}: about ${hits} ${hits === 1 ? "hit" : "hits"} of your blade`], ["Damage", m.dmg], ["Speed", m.spd]]) {
+  const hits = mobHits(kind, kit), weapon = kit.weapon === "Rift Blade" ? "blade" : kit.weapon;
+  for (const [label, v] of [["Health", `${mobHp(kind)}: about ${hits} ${hits === 1 ? "hit" : "hits"} of your ${weapon}`], ["Damage", m.dmg], ["Speed", m.spd]]) {
     const row = el("div", "stat");
     row.append(el("span", "", label), el("b", "", v));
     info.append(row);
@@ -297,6 +300,42 @@ export function showMobSheet(kind, count, isNew = false) {
   const art = el("div", "mob-art");
   art.append(spin(kind, 180, 180));
   box.append(art, info);
+  return p;
+}
+
+// The hero picker: the heroes in a row, the shown one turning beside its health, speed, attack and skill.
+// current: the picked id; onPick(id) when the player chooses one. Resolves when closed.
+const SPEED = (m) => (m >= 1.1 ? "Fast" : m > 1 ? "A little fast" : m < 1 ? "A little slow" : "Normal");
+export function showHeroes(current, onPick) {
+  const box = el("div", "dialog heroes");
+  const p = openDialog("heroes", box);
+  const me = cur;
+  hideHub(p);
+  let shown = current;
+  const row = el("div", "hero-row"), art = el("div", "mob-art"), info = el("div", "mob-info"), body = el("div", "hero-body");
+  const cards = KIT_IDS.map((id) => {
+    const c = button("rs-card hero-card", "", () => { shown = id; draw(); });
+    c.append(el("strong", "", KITS[id].name.replace(/^The /, "")), el("small", "", KITS[id].role));
+    row.append(c);
+    return c;
+  });
+  function draw() {
+    if (cur !== me) return;
+    const k = KITS[shown];
+    cards.forEach((c, i) => { c.classList.toggle("on", KIT_IDS[i] === shown); c.classList.toggle("rare", KIT_IDS[i] === current); });
+    art.replaceChildren(spin("hero:" + shown, 150, 170));
+    info.replaceChildren(el("h2", "", k.name));
+    for (const [label, v] of [["Health", String(k.hp)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text]]) {
+      const r = el("div", "stat");
+      r.append(el("span", "", label), el("b", "", v));
+      info.append(r);
+    }
+    info.append(shown === current ? el("small", "mob-count", "Your hero") : button("buy", `Play as ${k.name.replace(/^The /, "the ")}`, () => { current = shown; onPick(shown); draw(); }),
+      button("buy back", "Back", () => me.close(null)));
+  }
+  body.append(art, info);
+  box.append(row, body);
+  draw();
   return p;
 }
 

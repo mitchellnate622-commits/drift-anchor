@@ -7,9 +7,10 @@ import { createRng } from "../core/rng.js";
 
 const EMBER = "#ff7a2a"; // Ember Weapon's glow
 const R = 0.4, HURT = 0.15, SPIN = 0.35, FADE = 0.12, TAU = Math.PI * 2, ARC_RANGE = 5, ARC_DMG = 6;
-// The swing crescent's roll about the facing (fx.slash tilt) per combo hit, by kit: flat sweeps, a rising backhand,
-// on edge for an overhead or a straight thrust.
-const TILT = { wanderer: [-0.25, 0.35, Math.PI / 2], rogue: [0.5, -0.5, 0.4, 0], spear: [Math.PI / 2, Math.PI / 2, -0.15], monk: [0.2, -0.2, 0.6, Math.PI / 2, -0.1] };
+// The swing crescent's roll about the facing (fx.slash tilt) per combo hit, by kit. Near 0: a flat sweep from the
+// right; near pi: mirrored, from the left (a backhand); -pi/2: on edge, top to bottom (an overhead or a thrust);
+// pi/2: bottom to top (a kick).
+const H = Math.PI / 2, TILT = { wanderer: [-0.25, Math.PI - 0.35, -H], rogue: [0.5, Math.PI - 0.5, 0.4, 0], spear: [-H, -H, -0.15], monk: [0.2, Math.PI - 0.2, 0.6, H, -0.1] };
 const THUNDER = { n: 3, range: 12, dmg: 30 }, ANCHOR_IFRAMES = 1;
 
 // Facing f points along (sin f, cos f); 0 is +z, as in core/combat.js.
@@ -297,7 +298,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
           chargeT = K.time;
           iT = Math.max(iT, K.time);
           chargeHit.length = 0;
-          fx.slash(self.x, self.z, self.facing, K.dist, 16, bladeColor(), K.time, self.y + 1.0, Math.PI / 2);
+          fx.slash(self.x, self.z, self.facing, K.dist, 16, bladeColor(), K.time, self.y + 1.0, -H);
         } else if (K.kind === "palm") { // Palm Burst: a shockwave cone
           fx.cone(self.x, self.z, self.facing, K.range, K.arcDeg, bladeColor());
           for (let j = list.length - 1; j >= 0; j--) {
@@ -354,6 +355,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     }
     const len = rayToWall(x0, z0, dx, dz, S.range, room.solids, y);
     let landed = 0;
+    FX.aim(self.facing);
     for (const e of rayHits(x0, z0, dx, dz, len, list, 0.3, lineHits)) {
       const far = Math.hypot(e.x - self.x, e.z - self.z) > S.far.dist ? S.far.mul : 1;
       landed = Math.max(landed, strike(e, Math.round(base * far), E, FX));
@@ -371,8 +373,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     return landed;
   }
   // An Archer's arrow meets an enemy: the hero's strike (procs, Leech), credited to this hero in co-op.
-  function arrowHit(e) {
+  function arrowHit(e, p) {
     if (!E) return;
+    FX.aim(Math.atan2(p.dx, p.dz)); // its sparks fly on along the arrow
     const by = E.by;
     E.by = self;
     killed = false;

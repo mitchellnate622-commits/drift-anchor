@@ -88,7 +88,7 @@ export function createProjectiles(scene, cap) {
         for (let j = 0; j < list.length; j++) {
           const e = list[j];
           if (!e.alive || e.immune || p.hits.includes(e) || Math.hypot(e.x - p.x, e.z - p.z) >= HIT_R + e.radius) continue;
-          if (p.hit) p.hit(e); else enemies.damage(e, p.dmg);
+          if (p.hit) p.hit(e, p); else enemies.damage(e, p.dmg);
           if (!p.pierce) { kill(i); break; }
           p.hits.push(e);
         }
