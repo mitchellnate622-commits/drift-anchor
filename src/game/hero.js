@@ -79,7 +79,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
       self.y = vy = lungeT = 0; airSwing = false; land(); // doors and resets land on the floor
-      dashT = 0;
+      dashT = chargeT = 0; rain = null; // nothing carries through a door (a dash, a charge, a pending Arrow Rain)
       self.target = null; // a new room's enemies are new records
       ironReady = true; // Iron Skin: one free hit per room
       px = x; pz = z; pf = facing; // a teleport is not a run
@@ -95,6 +95,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       charges = self.stats.dashCharges;
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
       backNext = false; flow = chargeT = shots = 0; rain = null;
+      spite = leech = 0; meteor = false; // nothing queued from the last run's final frame
       skillCd = dashT = iT = hurtT = shieldCd = 0;
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
       skillT = fadeT = 0;
@@ -115,7 +116,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       else if (shieldCd <= 0) { shieldCd = 10; self.onBulwark?.(); }
     },
     hit(dmg) {
-      if (self.dead) return;
+      if (self.dead || anim.victoryP >= 0) return; // a boulder still in the air cannot kill a winner
       if (self.bulwarkReady && !(iT > 0 || self.god)) { // Bulwark takes any one hit, before Second Anchor
         shieldCd = 10;
         self.onBulwark?.();
@@ -188,7 +189,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       }
       collide(self, R, room.solids, room.doors);
       const list = enemies.list();
-      if (sinceSwing > (M ? M.comboWindow : 0)) combo = 0;
+      if (swingT <= 0 && sinceSwing > (M ? M.comboWindow : 0)) combo = 0; // never mid-swing: the finisher that started is the one that hits
       const range = M ? perHit(M.range, combo) * s.rangeMul : S.range; // this combo hit's reach (a shot's range)
       keepLock(list, dt);
       const t = self.target;
@@ -198,7 +199,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         else if (camAim) self.facing = Math.atan2(fwd.x, fwd.z); // shift lock: the body looks where the camera does
       }
       const inAir = self.y > groundAt(self.x, self.z, self.y, room.solids) + 0.3, A = JUMP.air;
-      if (swingT <= 0 && chargeT <= 0 && input.held.has("attack") && !(inAir && airSlashes <= 0)) {
+      if (swingT <= 0 && chargeT <= 0 && input.held.has("attack") && !(inAir && M && airSlashes <= 0)) {
         // Aim: the locked target first; with shift lock (or in first person) the camera's forward, nudged to
         // the assist target; otherwise where the hero moves or faces. With no target, magnetism snaps to the
         // nearest enemy within 1.5x melee range (a shot's whole range) and +-60 degrees.
@@ -216,7 +217,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         swingDur = swingT = (S ? S.every : airSwing ? A.swing : M.swing) / (s.attackSpeedMul * flowK);
         hitAt = swingDur * (S ? 0.7 : airSwing ? 0.55 : 0.6); // a shot is loosed 30% in, after the draw
         hitDone = false;
-        if (inAir) { airSlashes--; if (M) { lungeT = A.lungeT; vy = Math.max(vy, A.lift); } } // a lunge and a moment's hang
+        if (airSwing) { airSlashes--; lungeT = A.lungeT; vy = Math.max(vy, A.lift); } // a lunge and a moment's hang (a shot in the air costs nothing)
         if (M) fx.slash(self.x, self.z, self.facing, airSwing ? A.range * s.rangeMul : range, airSwing ? A.arc : perHit(M.arcDeg, combo), bladeColor(), swingDur * 0.8,
           self.y + (kit.id === "monk" && combo === 3 ? 0.6 : 1.0), airSwing ? 0 : TILT[kit.id]?.[combo] ?? 0);
         self.onSound?.("swing");
@@ -262,7 +263,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
             let best = null, bestD = THUNDER.range;
             for (let j = 0; j < list.length; j++) {
               const e = list[j], d = dist(e);
-              if (e.alive && d <= bestD && !zapped.includes(e)) { best = e; bestD = d; }
+              if (e.alive && !e.immune && e.y >= -0.5 && d <= bestD && !zapped.includes(e)) { best = e; bestD = d; }
             }
             if (!best) break;
             zapped.push(best);
@@ -277,7 +278,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
             if (e.alive && reachY(e, self.y, false) && Math.hypot(e.x - self.x, e.z - self.z) <= K.radius + e.radius) landed = Math.max(landed, strike(e, K.dmg, enemies, fx));
           }
         } else if (K.kind === "rain") { // Arrow Rain: on the target (or the nearest in range, or 6 m ahead) after a moment
-          const e = t?.alive ? t : nearest(list).find((q) => dist(q) <= K.range);
+          const e = t?.alive && dist(t) <= K.range ? t : nearest(list).find((q) => dist(q) <= K.range);
           const x = e ? e.x : self.x + Math.sin(self.facing) * 6, z = e ? e.z : self.z + Math.cos(self.facing) * 6;
           rain = { t: K.delay, x, z };
           fx.volley(x, z, K.radius, K.delay);

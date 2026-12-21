@@ -199,10 +199,12 @@ function openDialog(kind, box, { dim = true, autoMs = 0 } = {}) {
 export function closeDialog() { cur?.close(null); }
 export const dialogOpen = () => cur !== null;
 // In the hub, its own HUD would show through the dim backdrop: hidden until no dialog is left open.
+// hubHidden: a chain of dialogs (Bestiary, a mob's sheet, the Bestiary again) brings it back once the last one closes.
+let hubHidden = false;
 function hideHub(p) {
-  if (hud.dataset.mode !== "hub") return;
-  setMode("title");
-  p.then(() => { if (!cur && hud.dataset.mode === "title") setMode("hub"); });
+  if (hud.dataset.mode === "hub") { setMode("title"); hubHidden = true; }
+  if (!hubHidden) return;
+  p.then(() => { if (!cur && hubHidden) { hubHidden = false; if (hud.dataset.mode === "title") setMode("hub"); } });
 }
 
 const button = (cls, label, onClick) => {
@@ -271,6 +273,7 @@ export function showRunShop(model) {
     box.replaceChildren(head, row, foot);
   };
   render();
+  model.bind?.(render); // a guest's shop redraws when the host's numbers change
   return p;
 }
 

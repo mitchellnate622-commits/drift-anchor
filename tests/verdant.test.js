@@ -126,3 +126,10 @@ test("at half health the troll calls goblins and throws two boulders", () => {
   run(BOSSES.troll.rock.windup + 0.05);
   assert.equal(shots.filter((s) => s.kind === "rock").length, 2);
 });
+
+test("kill() takes a golem facing the hero all the way down (its stone front turns hits, not a kill)", () => {
+  const { en, e } = setup("golem", 0, 3);
+  e.facing = Math.PI;
+  en.kill(e);
+  assert.equal(e.alive, false);
+});
