@@ -188,6 +188,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       }
       collide(self, R, room.solids, room.doors);
       const list = enemies.list();
+      if (sinceSwing > (M ? M.comboWindow : 0)) combo = 0;
       const range = M ? perHit(M.range, combo) * s.rangeMul : S.range; // this combo hit's reach (a shot's range)
       keepLock(list, dt);
       const t = self.target;
@@ -196,7 +197,6 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         if (t) self.facing = Math.atan2(t.x - self.x, t.z - self.z); // locked on: face the target, strafe around it
         else if (camAim) self.facing = Math.atan2(fwd.x, fwd.z); // shift lock: the body looks where the camera does
       }
-      if (sinceSwing > (M ? M.comboWindow : 0)) combo = 0;
       const inAir = self.y > groundAt(self.x, self.z, self.y, room.solids) + 0.3, A = JUMP.air;
       if (swingT <= 0 && chargeT <= 0 && input.held.has("attack") && !(inAir && airSlashes <= 0)) {
         // Aim: the locked target first; with shift lock (or in first person) the camera's forward, nudged to
@@ -512,7 +512,11 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   }
   // Builds the kit's body (models.js) and finds its glowing parts: the weapon's glow (Ember Weapon, the hurt flash).
   function build(k) {
-    if (obj) { scene.remove(obj); obj.traverse((m) => { m.geometry?.dispose(); if (m.material && !m.material.map) m.material.dispose?.(); }); }
+    if (obj) { // sprites share one geometry and their glow texture: kept
+      scene.remove(obj);
+      obj.traverse((m) => { if (m.isSprite) return; m.geometry?.dispose(); m.material?.dispose?.(); });
+      obj.userData.ghost.dispose();
+    }
     kit = kitOf(k);
     obj = self.obj = makeHero(kit.id);
     scene.add(obj);

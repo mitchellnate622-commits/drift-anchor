@@ -58,7 +58,7 @@ function heroGroup(id) {
   const b = new THREE.Box3().setFromObject(o), size = b.getSize(new THREE.Vector3());
   const grp = new THREE.Group();
   grp.add(o);
-  grp.userData = { cy: b.getCenter(new THREE.Vector3()).y, size: Math.max(size.x, size.y, size.z) * 0.75 };
+  grp.userData = { cy: b.getCenter(new THREE.Vector3()).y, size: size.y }; // framed by height: a spear's length would shrink the hero
   return grp;
 }
 
