@@ -195,8 +195,8 @@ export function createFx(scene, caps, ghost = null) {
     flush(tGeom, Math.max(0, tCount - 1) * 6);
   };
   const trail = {
-    begin(style) {
-      tBase.set(TRAIL_COLOR[style] ?? TRAIL_COLOR[0]);
+    begin(style, color) { // color: another hero's own glow in place of the Rift Blade's colours
+      tBase.set(color ?? TRAIL_COLOR[style] ?? TRAIL_COLOR[0]);
       tWidth = TRAIL_WIDTH[style] ?? TRAIL_WIDTH[0];
       tCount = 0; tFade = 1; tEnding = false;
       trailDraw();

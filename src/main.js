@@ -147,7 +147,8 @@ hero.onBulwark = () => { fx.hitSpark(hero.x, hero.z, 30); audio.play("hit"); fee
 // None in first person, where the eye is inside the body (the hand has no blade tip to trail).
 const tipW = new THREE.Vector3(), hiltW = new THREE.Vector3();
 let lastAction = "none", dashGhosts = 0, dashF = 0; // dashGhosts: afterimages still to come this dash (mid, end)
-hero.onSwing = (combo) => fx.trail.begin(combo);
+const trailColor = () => (hero.kind === "wanderer" ? undefined : hero.obj.userData.glow);
+hero.onSwing = (combo) => fx.trail.begin(combo, trailColor());
 hero.onDash = (x, z, f) => {
   dashGhosts = 0;
   if (cam.firstPerson) return;
@@ -157,7 +158,7 @@ hero.onDash = (x, z, f) => {
 function moveFx() {
   const a = hero.anim;
   const K = hero.kit, { bladeTip } = hero.obj.userData;
-  if (a.action === "skill" && lastAction !== "skill") { if (hero.skillKind === "spin" && K.skill.kind === "spin") fx.spinBurst(hero.x, hero.z, K.skill.radius); fx.trail.begin(3); }
+  if (a.action === "skill" && lastAction !== "skill") { if (hero.skillKind === "spin" && K.skill.kind === "spin") fx.spinBurst(hero.x, hero.z, K.skill.radius); fx.trail.begin(3, trailColor()); }
   lastAction = a.action;
   // Sampled while the action layer is strong (heroPose's envelope ramps over p < 0.2 and p > 0.7). Shots draw no trail.
   if ((a.action !== "swing" && a.action !== "skill" && a.action !== "airslash") || hero.dead || (K.shot && a.action !== "airslash")) fx.trail.end();
