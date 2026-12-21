@@ -1,32 +1,37 @@
-// Mob Info sheets: one entry per enemy kind. Pips are 1 to 5, set by hand from the combat numbers.
+import { ENEMIES, BOSSES, RIFT_BLADE } from "./combat.js";
+
+// Mob Info sheets: one entry per enemy kind. dmg and spd are plain words written from the combat numbers (the hero
+// runs 5 m/s); health comes straight from combat.js.
 const KEEP = "The Ashen Keep", DEEP = "The Hollow Deep";
 export const MOBS = {
-  knight: { name: "Knight", world: KEEP, hp: 3, dmg: 3, spd: 2,
+  knight: { name: "Knight", world: KEEP, dmg: "12 per sword swing", spd: "Slower than you",
     lore: "Ash-forged sentries still marching their rounds, long after the keep fell into the Drift.",
     tips: ["It raises its blade before it swings: dash out, then strike back.", "Jump the swing."] },
-  gargoyle: { name: "Gargoyle", world: KEEP, hp: 2, dmg: 2, spd: 4,
+  gargoyle: { name: "Gargoyle", world: KEEP, dmg: "10 per swoop", spd: "Slower than you while it circles, much faster when it swoops",
     lore: "Stone wardens that woke when the keep cracked open. They circle high, then dive.",
     tips: ["Ground swings miss it while it hovers: hit it as it swoops low, or air slash."] },
-  archer: { name: "Archer", world: KEEP, hp: 2, dmg: 2, spd: 3,
+  archer: { name: "Archer", world: KEEP, dmg: "8 per arrow", spd: "Slower than you, and it backs away to keep its distance",
     lore: "Hollow bowmen who keep their distance. A thin line shows where they aim.",
     tips: ["Sidestep when the aim line appears.", "Close the gap: it's frail up close."] },
-  burrower: { name: "Burrower", world: DEEP, hp: 2, dmg: 3, spd: 3,
+  burrower: { name: "Burrower", world: DEEP, dmg: "14 when it bursts out under you", spd: "Slower than you, even underground",
     lore: "Blind tunnelers of the Hollow Deep that hunt by the tremor of footsteps.",
     tips: ["A ring marks where it bursts out: step out of it or jump.", "It lingers a moment after it erupts: punish it then."] },
-  shardling: { name: "Shardling", world: DEEP, hp: 2, dmg: 2, spd: 2,
+  shardling: { name: "Shardling", world: DEEP, dmg: "7 per shard, 3 shards at a time", spd: "Much slower than you",
     lore: "Living crystal that flings shards of itself in a fan.",
     tips: ["Its three shards spread out: move sideways, not back."] },
-  bat: { name: "Bat", world: DEEP, hp: 1, dmg: 1, spd: 5,
+  bat: { name: "Bat", world: DEEP, dmg: "6 per swoop", spd: "Slower than you while it flutters, much faster when it swoops",
     lore: "Rift-touched bats that come in threes and never fly straight.",
     tips: ["One hit each.", "An air slash catches them high."] },
-  hollow_regent: { name: "The Hollow Regent", world: KEEP, hp: 5, dmg: 5, spd: 2,
+  hollow_regent: { name: "The Hollow Regent", world: KEEP, dmg: "20 per ground slam, 15 per sweep", spd: "Much slower than you",
     lore: "The keep's last ruler: an empty suit of armour that refuses to stop ruling. At half health it calls its knights.",
     tips: ["Jump its ground slam.", "Its sweep reaches far: back off or jump it."] },
-  deep_maw: { name: "The Deep Maw", world: DEEP, hp: 5, dmg: 4, spd: 4,
+  deep_maw: { name: "The Deep Maw", world: DEEP, dmg: "8 per gem, 22 when it erupts, 18 from its shockwave", spd: "As fast as you while it tunnels",
     lore: "A great worm crowned in rift-crystal. It spits the crown's gems, and each slam into the stone cracks that crown open for a few heartbeats.",
     tips: ["While the crown is whole, hits barely scratch it: dodge the gems instead.", "Jump the shockwave, then strike its cracked head while it's stuck."] },
 };
 export const MOB_IDS = Object.keys(MOBS);
+export const mobHp = (kind) => (BOSSES[kind] ?? ENEMIES[kind]).hp;
+export const mobHits = (kind) => Math.ceil(mobHp(kind) / RIFT_BLADE.combo[0]); // plain blade hits, no perks
 
 // Counts one defeat in book ({ kind: count }). True the first time: a new entry.
 export function recordKill(book, kind) {
