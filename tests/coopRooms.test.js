@@ -97,3 +97,14 @@ test("co-op: the rift waits for every living player in the boss room", () => {
   assert.equal(run.simOf(host), run.simOf(guest));
   assert.equal(heroes[1].dead, false);
 });
+
+test("the start room's doors are open, and so are a cleared room's when it is walked back into", () => {
+  const { run, tick } = setup(1);
+  assert.ok(run.room().doors.every((d) => d.isOpen));
+  const c = firstCombat(run);
+  run.enterDoor(doorTo(run, 0, c));
+  clearRoom(run, run.players[0], tick);
+  assert.ok(run.enterDoor(doorTo(run, c, 0)));
+  assert.ok(run.enterDoor(doorTo(run, 0, c))); // a fresh sim for the cleared room
+  assert.ok(run.room().doors.every((d) => d.isOpen));
+});
