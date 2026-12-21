@@ -281,9 +281,9 @@ export function createFx(scene, caps, ghost = null) {
     aim(facing) { aimF = facing; aimT = clock; }, // the hero's attacks call it before their hits land
     setGhost(g) { for (const m of ghosts) m.geometry = g; }, // a new hero's afterimage silhouette
     // A rifle shot: a bright line from the muzzle to where it stopped, a muzzle flash; color: a CSS colour.
-    tracer(x0, z0, x1, z1, color = "#ffd0bf") {
+    tracer(x0, z0, x1, z1, color = "#ffd0bf", y = 1.35) {
       const f = add(TRACER, 0.16, x0, z0);
-      if (f) { f.x1 = x1; f.z1 = z1; f.c.set(color); }
+      if (f) { f.x1 = x1; f.z1 = z1; f.r = y; f.c.set(color); } // r: its height
       self.aim(Math.atan2(x1 - x0, z1 - z0));
     },
     backstab(x, z) { add(MARK, 0.4, x, z); }, // a red cross on a hit from behind
@@ -434,9 +434,9 @@ export function createFx(scene, caps, ghost = null) {
           }
         } else if (f.kind === TRACER) { // a line that fades from the muzzle end, a star at the muzzle
           const c = f.c, dx = f.x1 - f.x, dz = f.z1 - f.z;
-          vtx(f.x, 1.2, f.z, 1.6 * k, c.r, c.g, c.b); vtx(f.x1, 1.2, f.z1, 0.6 * k, c.r, c.g, c.b);
-          for (let j = 1; j <= 3; j++) { const u = (j / 4) * (0.4 + 0.6 * p); put(f.x + dx * u, 1.2, f.z + dz * u, c.r * k, c.g * k, c.b * k, 0.18); }
-          if (p < 0.5) put(f.x, 1.2, f.z, 1.6 * (1 - p * 2), 1.3 * (1 - p * 2), 0.9 * (1 - p * 2), 0.9, 1);
+          vtx(f.x, f.r, f.z, 1.6 * k, c.r, c.g, c.b); vtx(f.x1, f.r, f.z1, 0.6 * k, c.r, c.g, c.b);
+          for (let j = 1; j <= 3; j++) { const u = (j / 4) * (0.4 + 0.6 * p); put(f.x + dx * u, f.r, f.z + dz * u, c.r * k, c.g * k, c.b * k, 0.18); }
+          if (p < 0.5) put(f.x, f.r, f.z, 1.6 * (1 - p * 2), 1.3 * (1 - p * 2), 0.9 * (1 - p * 2), 0.9, 1);
         } else if (f.kind === MARK) { // a red cross, growing a little as it fades
           const s = 0.25 + 0.1 * p;
           vtx(f.x - s, 1.5 + s, f.z, 1.6 * k, 1, 0.15, 0.2); vtx(f.x + s, 1.5 - s, f.z, 1.6 * k, 1, 0.15, 0.2);

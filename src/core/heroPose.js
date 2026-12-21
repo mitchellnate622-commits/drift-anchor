@@ -1,8 +1,13 @@
 // Pure hero pose math: state in, Euler angles out. No three, no DOM, no allocation.
 export const JOINTS = ["hips", "spine", "head", "lThigh", "lShin", "rThigh", "rShin", "lArm", "lFore", "rArm", "rFore", "blade", "coat", "scarf"];
 
+// The pose's plain numbers. aimX, aimY, aimW: a two-handed weapon's pitch and yaw off the hero's facing (up and left
+// are -x and +y) and how firmly it holds them, whatever the arms do; slide: how far the left hand moves along the shaft.
+// pull, grab: how far the Archer's string is drawn (m) and how firmly the right hand is on it.
+const NUMS = ["y", "lean", "tilt", "aimX", "aimY", "aimW", "slide", "pull", "grab"];
 export function createPose() {
-  const o = { y: 0, lean: 0, tilt: 0 };
+  const o = {};
+  for (const n of NUMS) o[n] = 0;
   for (const j of JOINTS) o[j] = { x: 0, y: 0, z: 0 };
   return o;
 }
@@ -22,6 +27,20 @@ function swingCurve(p, hitFrac) {
 
 const act = createPose();
 
+// Puts a fist at (x, y, z) in the spine's frame (x left, y up from the belt, z forward) by turning the arm: the elbow
+// bends below the line. Out of reach, the arm points at it. Shoulders and bones as in world/models.js.
+const SHOULDER_X = 0.26, SHOULDER_Y = 0.43, UPPER = 0.3, FORE = 0.29;
+function fist(q, side, x, y, z) {
+  const arm = q[side + "Arm"], dx = x - (side === "l" ? SHOULDER_X : -SHOULDER_X), dy = y - SHOULDER_Y;
+  const r = Math.hypot(dx, z), D = clamp(Math.hypot(r, dy), 0.05, UPPER + FORE - 1e-3), to = Math.atan2(-r, -dy);
+  const a = Math.acos(clamp((UPPER * UPPER + D * D - FORE * FORE) / (2 * UPPER * D), -1, 1));
+  const b = Math.acos(clamp((FORE * FORE + D * D - UPPER * UPPER) / (2 * FORE * D), -1, 1));
+  arm.x = to + a; arm.y = Math.atan2(dx, z); arm.z = 0;
+  q[side + "Fore"].x = -(a + b);
+}
+const aim = (q, x, y) => { q.aimX = x; q.aimY = y; q.aimW = 1; };
+const turnTo = (q, y) => { q.spine.y = y; q.head.y = -y; }; // the chest turned, the eyes ahead
+
 // Leg length (hip to sole, m) and the thigh swing at full run (rad). A planted foot sweeps from +amp to -amp under
 // the hips: one step covers 2 * LEG * sin(amp), so the phase advances pi per that distance (strideStep) and the
 // feet keep pace with the ground at any speed.
@@ -31,6 +50,7 @@ export const strideStep = (dist, speed) => (dist * Math.PI) / (2 * LEG * Math.si
 function runLayer(q, t, ph, speed, turn) {
   const amp = STRIDE_AMP * speed, sw = Math.sin(ph) * amp;
   for (let i = 0; i < JOINTS.length; i++) { const j = q[JOINTS[i]]; j.x = j.y = j.z = 0; }
+  for (let i = 0; i < NUMS.length; i++) q[NUMS[i]] = 0;
   q.y = 0.02 * Math.sin(t * 1.6) * (1 - speed) + 0.04 * Math.abs(Math.cos(ph)) * speed;
   q.lean = 0.25 * speed;
   q.tilt = clamp(turn * 0.1, -0.25, 0.25);
@@ -49,67 +69,142 @@ function runLayer(q, t, ph, speed, turn) {
 }
 
 // Each hero's stance over the run layer (the Wanderer's two-handed guard is runLayer's own); sw: the stride swing.
-function guard(kit, q, sw) {
-  if (kit === "archer") { // bow low and forward in the left hand, the right arm free
+// ready (0..1): a ranged hero who just shot keeps the weapon up, so shots in a row never drop it.
+function guard(kit, q, sw, ready) {
+  if (kit === "archer") { // the bow low in the left hand, the right arm free; ready: the bow up
     q.rArm.x = sw * 0.7; q.rArm.z = -0.05; q.rFore.x = -0.25; q.lArm.x = -0.45 + sw * 0.1; q.lArm.z = 0.05; q.lFore.x = -0.5;
+    if (ready > 0) { bowDraw(alt, 0, 0); mixUpper(q, alt, ready); }
   } else if (kit === "rogue") { // crouched, a dagger forward in each hand
     q.y -= 0.06; q.lean += 0.15; q.lThigh.x -= 0.15; q.rThigh.x -= 0.15; q.lShin.x += 0.3; q.rShin.x += 0.3;
     q.rArm.x = -0.5 + sw * 0.2; q.rArm.z = 0.15; q.rFore.x = -1.0; q.lArm.x = -0.5 - sw * 0.2; q.lArm.z = -0.15; q.lFore.x = -1.0; q.blade.x = 0;
   } else if (kit === "monk") { // fists up
     q.rArm.x = -0.75 + sw * 0.15; q.rArm.z = 0.3; q.rFore.x = -1.7; q.lArm.x = -0.85 - sw * 0.15; q.lArm.z = -0.3; q.lFore.x = -1.7; q.blade.x = 0;
-  } else if (kit === "spear") q.blade.x = -0.35; // the spear level, point forward
-  else if (kit === "marksman") { q.rArm.x = -0.35; q.rArm.z = 0.3; q.rFore.x = -1.1; q.blade.x = -0.55; } // the rifle across the body
+  } else if (kit === "spear") { // the shaft along the right hip, point forward
+    turnTo(q, -0.5 + q.spine.y * 0.5); fist(q, "r", -0.27, 0.06 - sw * 0.03, 0.14); aim(q, -0.18, 0.28);
+  } else if (kit === "marksman") { // the rifle across the chest, muzzle up and left; ready: shouldered
+    turnTo(q, -0.2 + q.spine.y * 0.5); fist(q, "r", -0.14, 0.08 - sw * 0.03, 0.3); aim(q, -0.6, 0.75);
+    if (ready > 0) { rifleAim(alt, 0); mixUpper(q, alt, ready); }
+  }
 }
+// Eases everything above the hips from q toward b.
+const UPPER_BODY = ["spine", "head", "lArm", "lFore", "rArm", "rFore", "blade"], alt = createPose();
+function mixUpper(q, b, k) {
+  for (let i = 0; i < UPPER_BODY.length; i++) {
+    const a = q[UPPER_BODY[i]], c = b[UPPER_BODY[i]];
+    a.x = lerp(a.x, c.x, k); a.y = lerp(a.y, c.y, k); a.z = lerp(a.z, c.z, k);
+  }
+  for (let i = 3; i < NUMS.length; i++) q[NUMS[i]] = lerp(q[NUMS[i]], b[NUMS[i]], k); // not y, lean, tilt
+}
+// The bow up at the target (rise: radians above level), side on. d: 0 the bow arm bent, the string hand coming to the
+// string; 1 full draw, the bow pushed out straight and the hand back at the cheek. The forearm, so the bow, stays level.
+function bowDraw(q, d, rise) {
+  turnTo(q, -0.95);
+  q.spine.x = -0.35 * rise;
+  q.lArm.x = lerp(-0.75, -1.5, d) - rise; q.lFore.x = lerp(-0.82, -0.07, d); q.lArm.y = 0.95; q.lArm.z = 0;
+  q.rArm.x = -1.0; q.rArm.y = 0.7; q.rArm.z = 0; q.rFore.x = -1.4;
+  q.pull = 0.36 * smooth((d - 0.15) / 0.85); q.grab = smooth(d / 0.3);
+}
+// The rifle at the shoulder, level at the target; r: the kick, up and back.
+function rifleAim(q, r) {
+  turnTo(q, -0.7);
+  q.spine.x = -0.12 * r; q.head.x = 0.05; q.pull = q.grab = q.slide = 0;
+  fist(q, "r", 0.08, 0.35 + 0.03 * r, 0.34 - 0.08 * r);
+  aim(q, -0.3 * r, 0);
+}
+const kick = (p, h) => (p > h ? Math.sin(Math.min(1, (p - h) / 0.3) * Math.PI) : 0);
 
-// The other heroes' attacks and skills on the action layer q (u: the swing curve, c: the combo hit). Returns false
-// for what they share with the Wanderer (the dash, the air slash, Thunder Strike's spin).
+// The other heroes' own attacks, skills and moves on the action layer q (u: the swing curve, c: the combo hit).
+// Returns false for what they share with the Wanderer.
 function kitAction(kit, q, action, p, c, h) {
-  const u = swingCurve(p, h);
-  if (action === "swing") {
-    if (kit === "archer") { // draw to the cheek, loose at the hit frame, the string hand flies back
-      const draw = p < h ? smooth(p / h) : 1 - smooth((p - h) / 0.25);
-      q.lArm.x = -1.55; q.lArm.z = 0; q.lFore.x = -0.05; q.rArm.x = -1.5; q.rArm.z = 0.35; q.rFore.x = -2.3 * draw; q.spine.y = -0.25; q.head.y = 0.2;
-    } else if (kit === "marksman") aimKick(q, p, h, 1);
-    else if (kit === "rogue") {
-      if (c === 3) { // both daggers across
-        q.rArm.x = -1.3; q.lArm.x = -1.3; q.rArm.y = lerp(-0.9, 1.0, u); q.lArm.y = lerp(0.9, -1.0, u); q.rFore.x = q.lFore.x = -0.2; q.lean = 0.35;
-      } else if (c === 1) { q.lArm.x = lerp(-0.5, -1.55, u); q.lFore.x = lerp(-1.2, -0.05, u); q.hips.y = lerp(-0.2, 0.3, u); q.lean = 0.25 + 0.1 * u; }
-      else { q.rArm.x = lerp(-0.5, -1.55, u); q.rFore.x = lerp(-1.2, -0.05, u); q.hips.y = lerp(0.2, -0.3, u); q.lean = 0.25 + 0.1 * u; }
-    } else if (kit === "spear") {
-      if (c < 2) { // a lunging thrust
-        const k = c ? -1 : 1;
-        q.lean = 0.15 + 0.3 * u; q.lThigh.x = -0.6 * Math.max(0, u); q.rThigh.x = 0.4 * Math.max(0, u); q.lShin.x = 0.3 * Math.max(0, u);
-        q.rArm.x = lerp(-0.2, -1.3, u); q.rFore.x = lerp(-1.3, -0.1, u); q.blade.x = -0.35; q.hips.y = k * lerp(0.3, -0.2, u);
-      } else { // the wide sweep
-        q.rArm.x = -1.4; q.rArm.y = lerp(-1.2, 1.7, u); q.rFore.x = -0.15; q.blade.x = 0.5; q.hips.y = lerp(-0.6, 0.7, u); q.spine.y = lerp(-0.4, 0.4, u);
-      }
-    } else if (kit === "monk") {
-      if (c === 0 || c === 1) { // jabs, right then left
-        const [arm, fore, k] = c ? [q.lArm, q.lFore, -1] : [q.rArm, q.rFore, 1];
-        arm.x = lerp(-0.8, -1.6, u); fore.x = lerp(-1.7, -0.05, u); q.hips.y = k * lerp(0.2, -0.35, u); q.lean = 0.2;
-      } else if (c === 2) { q.rArm.x = -1.35; q.rArm.y = lerp(-1.0, 0.9, u); q.rFore.x = -0.9; q.hips.y = lerp(-0.5, 0.6, u); q.spine.y = lerp(-0.3, 0.4, u); } // hook
-      else if (c === 3) { q.rThigh.x = lerp(0.2, -1.6, u); q.rShin.x = lerp(1.4, 0.05, u); q.lThigh.x = 0.15; q.lShin.x = 0.1; q.lean = -0.15; } // front kick
-      else { const k = Math.max(0, u); q.hips.y = lerp(-0.9, 1.0, u); q.lThigh.x = 0.1; q.rThigh.x = -1.4 * k; q.rThigh.z = -0.7 * k; q.rShin.x = 0.3; q.lean = -0.2; q.spine.y = lerp(0.3, -0.4, u); } // roundhouse
+  const u = swingCurve(p, h), f = Math.max(0, u);
+  if (kit === "archer") {
+    if (action !== "swing" && action !== "skill") return false;
+    const sk = action === "skill", hit = sk ? 0.45 : h, d = p < hit ? smooth(p / hit) : 0; // Arrow Rain: loosed high
+    bowDraw(q, p < hit ? d : 1 - smooth((p - hit - 0.2) / 0.3), sk ? 0.95 : 0);
+    if (p >= hit) { // the string snaps back and the hand flies past the ear
+      const k = 1 - smooth((p - hit - 0.2) / 0.3);
+      q.pull = q.grab = 0;
+      q.rArm.x = lerp(-1.0, -1.3, k); q.rArm.y = lerp(0.7, -0.4, k); q.rFore.x = lerp(-1.4, -2.0, k);
+    }
+    return true;
+  }
+  if (kit === "marksman") {
+    if (action === "swing") rifleAim(q, kick(p, h));
+    else if (action === "skill") { rifleAim(q, 1.8 * kick(p, 0.1)); q.lThigh.x = -0.45; q.rThigh.x = 0.45; q.rShin.x = 0.15; q.y = -0.06; } // braced
+    else return action === "dash" && crouchDash(q, p);
+    return true;
+  }
+  if (kit === "spear") {
+    if (action === "dash") return crouchDash(q, p);
+    if (action === "skill" || (action === "swing" && c < 2)) { // a lunging thrust; Skewer Charge holds it
+      const v = action === "skill" ? 1 : u, w = Math.max(0, v);
+      q.lean = 0.12 + (action === "skill" ? 0.4 : 0.2) * w; q.y = -0.1 * w;
+      q.lThigh.x = -0.85 * w; q.lShin.x = 0.75 * w; q.rThigh.x = 0.6 * w; q.rShin.x = 0.1 * w;
+      turnTo(q, lerp(-0.75, -0.15, w)); q.spine.x = 0; q.head.x = -q.lean * 0.7;
+      fist(q, "r", lerp(-0.3, -0.1, w), lerp(0.12, 0.2, w) + (c ? 0.08 : 0), lerp(0.02, 0.4, w));
+      q.slide = -0.34 * w; aim(q, 0.02, 0.02);
+      if (action === "skill") q.scarf.x = 1.2;
+      return true;
+    }
+    if (action !== "swing" && action !== "airslash") return false;
+    // The wide sweep, right to left, both hands close together; in the air, knees tucked.
+    turnTo(q, lerp(-0.7, 0.75, (u + 0.3) / 1.3)); q.hips.y = lerp(-0.35, 0.45, f); q.head.y *= 0.6; q.lean = 0.2;
+    fist(q, "r", -0.02, 0.2, 0.38);
+    q.slide = -0.46; aim(q, 0.05, lerp(-1.1, 1.5, (u + 0.3) / 1.3));
+    q.lThigh.x = -0.35; q.rThigh.x = 0.35; q.lShin.x = 0.25; q.coat.x += 0.3 * f;
+    if (action === "airslash") tuck(q);
+    return true;
+  }
+  if (kit === "rogue") {
+    q.lean = 0.3; q.lThigh.x = -0.5 * f - 0.1; q.rThigh.x = 0.45 * f; q.lShin.x = 0.4; q.rShin.x = 0.2;
+    if (action === "swing" && c === 0) { slashArm(q, "r", -1, u); q.lean += 0.1 * f; } // right dagger, right to left
+    else if (action === "swing" && c === 1) { slashArm(q, "l", 1, u); q.lean += 0.1 * f; } // left dagger, left to right
+    else if (action === "swing" && c === 2) { // the right one again, driven down from over the shoulder
+      q.rArm.x = lerp(-2.7, -1.0, f); q.rArm.y = lerp(-0.3, 0.5, f); q.rArm.z = 0; q.rFore.x = lerp(-1.4, -0.05, f); q.spine.y = lerp(-0.5, 0.5, f); q.lean += 0.15 * f;
+    } else if (action === "swing" || action === "airslash" || action === "skill") { // both daggers across: out wide, then crossed
+      const v = action === "skill" ? swingCurve(p, 0.5) : u, w = (v + 0.3) / 1.3;
+      q.rArm.x = q.lArm.x = -1.4; q.rArm.z = q.lArm.z = 0; q.rArm.y = lerp(-1.3, 0.95, w); q.lArm.y = lerp(1.3, -0.95, w);
+      q.rFore.x = q.lFore.x = lerp(-0.5, -0.1, w); q.spine.x = 0.25 * Math.max(0, v);
+      if (action === "skill") { q.y = -0.22; q.lean = 0.45; q.lThigh.x = -0.9; q.lShin.x = 1.1; q.rThigh.x = 0.3; q.rShin.x = 0.9; } // Smoke Step: out of the smoke in a crouch
+      if (action === "airslash") tuck(q);
     } else return false;
     return true;
   }
-  if (action !== "skill" || kit === "rogue") return false; // Smoke Step spins like the Spin slash
-  if (kit === "archer") { // Arrow Rain: loosed high
-    const draw = p < 0.45 ? smooth(p / 0.45) : 1 - smooth((p - 0.45) / 0.2);
-    q.lArm.x = -2.5; q.lFore.x = 0; q.rArm.x = -2.4; q.rArm.z = 0.3; q.rFore.x = -2.0 * draw; q.spine.x = -0.3; q.lean = -0.2;
-  } else if (kit === "marksman") aimKick(q, p, 0.4, 1.8);
-  else if (kit === "spear") { q.rArm.x = -1.35; q.rFore.x = -0.1; q.blade.x = -0.25; q.lean = 0.55; q.spine.x = 0.2; q.scarf.x = 1.2; } // Skewer Charge
-  else if (kit === "monk") { // Palm Burst: both palms out
-    const v = swingCurve(p, 0.45);
-    q.rArm.x = q.lArm.x = lerp(-0.6, -1.55, v); q.rArm.z = 0.4; q.lArm.z = -0.4; q.rFore.x = q.lFore.x = lerp(-1.6, -0.05, v);
-    q.lean = 0.3 * v; q.lThigh.x = -0.5; q.rThigh.x = 0.4;
-  } else return false;
-  return true;
+  if (kit === "monk") {
+    if (action === "swing" && c < 2) { // jabs, right then left, the other fist kept at the chin
+      const k = c ? -1 : 1, side = c ? "l" : "r";
+      q.lean = 0.2; q.spine.y = k * lerp(-0.35, 0.55, f); q.head.y = -q.spine.y;
+      fist(q, side, -k * 0.2, lerp(0.32, 0.45, f), lerp(0.18, 0.6, f));
+      q[c ? "rThigh" : "lThigh"].x = -0.4 * f; q[c ? "lThigh" : "rThigh"].x = 0.35 * f; q[c ? "rShin" : "lShin"].x = 0.35 * f;
+    } else if (action === "swing" && c === 2) { // a hook, right to left at head height
+      q.rArm.x = -1.5; q.rArm.z = 0; q.rArm.y = lerp(-1.3, 0.75, f); q.rFore.x = -0.95; q.spine.y = lerp(-0.5, 0.55, f); q.head.y = -q.spine.y; q.lean = 0.15; q.lThigh.x = -0.3; q.rThigh.x = 0.3;
+    } else if (action === "swing" && c === 3) { q.rThigh.x = lerp(0.2, -1.65, u); q.rShin.x = lerp(1.4, 0.05, u); q.lThigh.x = 0.15; q.lShin.x = 0.15; q.lean = -0.22 * f; } // front kick
+    else if (action === "swing" || action === "airslash") { // the roundhouse: the leg out to the side, swung round by the hips
+      const w = (u + 0.3) / 1.3;
+      q.hips.y = lerp(-0.7, 1.5, w); q.spine.y = lerp(0.4, -0.7, w); q.head.y = -(q.hips.y + q.spine.y); q.tilt = 0.3 * f; q.lean = 0;
+      q.rThigh.z = -1.35 * f; q.rThigh.x = lerp(0, -0.35, f); q.rShin.x = lerp(1.7, 0.05, f); q.lThigh.x = 0.1; q.lShin.x = action === "airslash" ? 1.4 : 0.15;
+    } else if (action === "skill") { // Palm Burst: both palms out from the hip
+      const v = swingCurve(p, 0.3), w = Math.max(0, v);
+      fist(q, "r", lerp(-0.2, -0.06, w), lerp(0.05, 0.36, w), lerp(0.1, 0.58, w)); fist(q, "l", lerp(-0.02, 0.06, w), lerp(0.05, 0.4, w), lerp(0.12, 0.58, w));
+      q.spine.y = lerp(-0.5, 0, w); q.head.y = -q.spine.y; q.lean = 0.3 * w; q.y = -0.12; q.lThigh.x = -0.75; q.lShin.x = 0.8; q.rThigh.x = 0.55; q.rShin.x = 0.1;
+    } else return false;
+    return true;
+  }
+  return false;
 }
-// The Marksman's aim and the kick of the shot (k: how hard).
-function aimKick(q, p, h, k) {
-  const r = p > h ? Math.sin(Math.min(1, (p - h) / 0.3) * Math.PI) * k : 0;
-  q.rArm.x = -1.25 + 0.35 * r; q.rArm.z = 0.4; q.rFore.x = -0.35; q.blade.x = -0.25 - 0.3 * r; q.spine.x = -0.25 * r; q.head.x = 0.05;
+// One dagger across at chest height: from out wide on its own side to past the middle, the chest turning with it.
+function slashArm(q, side, k, u) {
+  const w = (u + 0.3) / 1.3, a = q[side + "Arm"];
+  a.x = -1.4; a.y = k * lerp(1.35, -0.75, w); a.z = 0; q[side + "Fore"].x = lerp(-0.9, -0.05, w);
+  q.spine.y = k * lerp(0.45, -0.55, w); q.head.y = -q.spine.y;
+}
+function tuck(q) { q.lean = 0.4; q.lThigh.x = 0.25; q.lShin.x = 1.5; q.rThigh.x = -0.3; q.rShin.x = 1.25; q.coat.x = 0.9; q.scarf.x = 1.4; } // knees up in the air
+// A dash with a long weapon: low and leaning in, the weapon kept where the guard holds it.
+function crouchDash(q, p) {
+  const k = Math.sin(Math.PI * clamp(p, 0, 1));
+  q.y = -0.25 * k; q.lean = 0.6 * k; q.head.x = -0.4 * k;
+  q.lThigh.x = k; q.rThigh.x = -0.8 * k; q.lShin.x = k; q.scarf.x += 0.8 * k; q.coat.x += 0.6 * k;
+  return true;
 }
 
 // phase: caller-accumulated run phase (rad); falls back to t*8 so speed changes never jump it.
@@ -118,17 +213,18 @@ export function heroPose(s, out) {
   const hitFrac = clamp(s.hitFrac ?? 0.4, 0.1, 0.85);
   const hurtT = s.hurtT ?? Infinity, deathP = s.deathP ?? -1, victoryP = s.victoryP ?? -1;
   const action = s.action ?? "none", p = s.p ?? 0, kit = s.kit ?? "wanderer", sw = Math.sin(phase) * STRIDE_AMP * speed;
+  const ready = s.ready ?? 0;
   runLayer(out, t, phase, speed, turn);
-  guard(kit, out, sw);
+  guard(kit, out, sw, ready);
 
   let slashW = 0; // how much an air slash owns the legs
   if (action !== "none") {
     const q = act, c = s.combo | 0;
     runLayer(q, t, phase, speed, turn);
-    guard(kit, q, sw);
-    const posed = kit !== "wanderer" && kitAction(kit, q, action, p, c, hitFrac); // the hero's own move
+    guard(kit, q, sw, ready);
+    const posed = kitAction(kit, q, action, p, c, hitFrac); // the hero's own move
     // The rest start from the one-handed arm their poses were tuned on (the left hand still finds the grip).
-    if (!posed) { q.rArm.x = sw * 0.3 - 0.2; q.rArm.z = 0; q.rFore.x = -0.5; q.blade.x = 0.6; }
+    if (!posed && !q.aimW) { q.rArm.x = sw * 0.3 - 0.2; q.rArm.z = 0; q.rFore.x = -0.5; q.blade.x = 0.6; }
     if (posed) { /* done */ } else if (action === "swing") {
       const u = swingCurve(p, hitFrac);
       q.lean = 0.15 + 0.2 * u;
@@ -167,12 +263,12 @@ export function heroPose(s, out) {
     const w = smooth(p / 0.2) * smooth((1 - p) / 0.3);
     if (action === "airslash") slashW = w;
     const hipsY = q.hips.y;
-    out.y = lerp(out.y, q.y, w); out.lean = lerp(out.lean, q.lean, w); out.tilt = lerp(out.tilt, q.tilt, w);
+    for (let i = 0; i < NUMS.length; i++) out[NUMS[i]] = lerp(out[NUMS[i]], q[NUMS[i]], w);
     for (let i = 0; i < JOINTS.length; i++) {
       const a = out[JOINTS[i]], b = q[JOINTS[i]];
       a.x = lerp(a.x, b.x, w); a.y = lerp(a.y, b.y, w); a.z = lerp(a.z, b.z, w);
     }
-    if (action === "skill" && !(kit === "archer" || kit === "spear" || kit === "monk" || kit === "marksman")) out.hips.y = hipsY; // full turns: 2*pi is the same facing as 0
+    if (action === "skill" && !posed) out.hips.y = hipsY; // full turns: 2*pi is the same facing as 0
   }
 
   // Airborne (air 0..1, vy: vertical speed over the jump speed): rising, the lead knee drives up and the trail leg
@@ -185,7 +281,7 @@ export function heroPose(s, out) {
     out.rThigh.x = lerp(out.rThigh.x, 0.35 * up + 0.1 * mid - 0.15 * down, air);
     out.rShin.x = lerp(out.rShin.x, 0.5 * up + 0.6 * mid + 0.2 * down, air);
     out.lean = lerp(out.lean, 0.15 * up + 0.05 * mid - 0.05 * down, air);
-    out.lArm.z += 0.6 * air; out.lArm.x -= 0.3 * up * air;
+    out.lArm.z += 0.6 * air * (1 - ready); out.lArm.x -= 0.3 * up * air * (1 - ready); // a bow being aimed stays on target
     out.coat.x += (0.2 + 0.5 * down) * air; out.scarf.x += (0.4 + 0.6 * down) * air;
   }
   const landT = s.landT ?? Infinity; // a short squash as the feet hit the floor
@@ -200,19 +296,21 @@ export function heroPose(s, out) {
   if (deathP >= 0) {
     const e = smooth(deathP), k = 1 - e;
     for (let i = 0; i < JOINTS.length; i++) { const q = out[JOINTS[i]]; q.x *= k; q.y *= k; q.z *= k; }
-    out.y = out.y * k - 0.8 * e; out.lean = out.lean * k + 1.4 * e; out.tilt *= k;
+    for (let i = 0; i < NUMS.length; i++) out[NUMS[i]] *= k;
+    out.y -= 0.8 * e; out.lean += 1.4 * e;
     out.lThigh.x += 0.4 * e; out.rThigh.x -= 0.3 * e; out.lArm.z += 1.0 * e; out.rArm.z -= 1.0 * e;
     out.head.x += 0.3 * e;
   } else if (victoryP >= 0) {
     const v = smooth(victoryP);
-    out.rArm.x = lerp(out.rArm.x, -2.4, v); out.rArm.z = lerp(out.rArm.z, -0.2, v); out.rFore.x = lerp(out.rFore.x, -0.2, v);
+    out.rArm.x = lerp(out.rArm.x, -2.4, v); out.rArm.y = lerp(out.rArm.y, 0, v); out.aimX = lerp(out.aimX, -1.45, v); out.aimY = lerp(out.aimY, 0, v); // a long weapon held high
+    out.rArm.z = lerp(out.rArm.z, -0.2, v); out.rFore.x = lerp(out.rFore.x, -0.2, v);
     out.spine.x = lerp(out.spine.x, -0.25, v); out.head.x = lerp(out.head.x, -0.2, v); out.lean = lerp(out.lean, -0.1, v);
   }
   return out;
 }
 
 export function copyPose(src, dst) {
-  dst.y = src.y; dst.lean = src.lean; dst.tilt = src.tilt;
+  for (let i = 0; i < NUMS.length; i++) dst[NUMS[i]] = src[NUMS[i]];
   for (let i = 0; i < JOINTS.length; i++) {
     const a = src[JOINTS[i]], b = dst[JOINTS[i]];
     b.x = a.x; b.y = a.y; b.z = a.z;
@@ -224,7 +322,7 @@ export function copyPose(src, dst) {
 // hips.y takes the short way round, so the Spin slash's 2*pi never unwinds.
 export function crossfade(from, out, k) {
   const w = smooth(k);
-  out.y += w * (from.y - out.y); out.lean += w * (from.lean - out.lean); out.tilt += w * (from.tilt - out.tilt);
+  for (let i = 0; i < NUMS.length; i++) out[NUMS[i]] += w * (from[NUMS[i]] - out[NUMS[i]]);
   for (let i = 0; i < JOINTS.length; i++) {
     const a = from[JOINTS[i]], b = out[JOINTS[i]];
     let dy = a.y - b.y;

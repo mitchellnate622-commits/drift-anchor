@@ -32,7 +32,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   let backNext = false, flow = 0, chargeT = 0, rain = null, shots = 0, E = null, FX = null;
   const chargeHit = [], lineHits = [];
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
-  const anim = { wingT: -1, air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
+  const anim = { ready: 0, wingT: -1, air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1 };
   const pose = createPose(), from = createPose();
   let killed = false; // set by strike(): this hit or its arcs killed something
   let skillT = 0, px = 0, pz = 0, pf = 0, fadeT = 0, lastAction = "none"; // fade: crossfade from the pose shown at an action switch
@@ -361,7 +361,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       const far = Math.hypot(e.x - self.x, e.z - self.z) > S.far.dist ? S.far.mul : 1;
       landed = Math.max(landed, strike(e, Math.round(base * far), E, FX));
     }
-    FX.tracer(x0, z0, x0 + dx * len, z0 + dz * len, over ? EMBER : bladeColor());
+    const m = Math.min(len, 0.75); // from the muzzle, at the shouldered rifle's height
+    FX.tracer(x0 + dx * m, z0 + dz * m, x0 + dx * len, z0 + dz * len, over ? EMBER : bladeColor(), self.y + 1.35);
     if (over) { // the burst: at the last enemy it went through, else where it stopped
       const last = lineHits[lineHits.length - 1], bx = last ? last.x : x0 + dx * len, bz = last ? last.z : z0 + dz * len, K = kit.skill;
       FX.spinBurst(bx, bz, K.radius);
@@ -421,6 +422,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     const a = anim, k = 1 - Math.exp(-12 * dt);
     a.kit = kit.id;
     a.t += dt;
+    const up = kit.shot && (swingT > 0 || sinceSwing < 0.6) ? 1 : 0; // a ranged hero keeps the weapon up between shots
+    a.ready += (up - a.ready) * Math.min(1, dt * (up ? 14 : 6));
     a.air += ((self.airborne ? 1 : 0) - a.air) * Math.min(1, dt * 14);
     a.vy = vy / JUMP.v;
     a.landT += dt;

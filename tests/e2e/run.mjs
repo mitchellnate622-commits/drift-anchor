@@ -1,4 +1,4 @@
-// Run: node tests/e2e/run.mjs [scenario]   (starts its own server on :8080)
+// Run: node tests/e2e/run.mjs [scenario]   (starts its own server on :8080, or $PORT to run several at once)
 import { createRequire } from "node:module";
 import { execSync, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -450,17 +450,27 @@ const scenarios = {
     assert(after.hero.hp === after.max, "fully healed");
     assert(after.motes === 0, "the wallet is empty");
     assert(JSON.stringify(after.perks) === JSON.stringify(before.perks) && after.bought === before.bought, "perks and the price climb kept");
-    await g(() => window.__game.spawn("knight", 1));
-    const kh = await g(() => window.__game.enemies().find((e) => e.kind === "knight").hp);
-    assert(kh === Math.round(40 * 1.25), `world 2 knights have 1.25x health (${kh})`);
-    await g(() => window.__game.killAll());
+    const fight = await g(async () => { // the first fight of world 2
+      const G = window.__game, R = G.run, { ENEMIES } = await import("/src/core/combat.js"), rooms = R.rooms();
+      const [d] = Object.entries(rooms[R.roomId()].doors).find(([, n]) => rooms[n].type === "combat");
+      document.querySelector("#overlay .dialog[data-kind=intro]") && document.querySelector("#overlay").click();
+      return { entered: R.enterDoor(d), hp: G.enemies().map((e) => [e.maxHp, Math.round(ENEMIES[e.kind].hp * 1.25)]) };
+    });
+    assert(fight.entered && fight.hp.length > 0 && fight.hp.every(([got, want]) => got === want), `world 2 enemies have 1.25x health: ${JSON.stringify(fight)}`);
     const tokens0 = await g(() => window.__game.save().tokens);
+    await toBoss(); // the second boss, a rift, then the third world's
+    await g(() => { window.__game.placeHero(0, -3, 0); window.__game.killAll(); });
+    await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
+    await page.click("#overlay .dialog[data-kind=reward] .card >> nth=0");
+    await page.waitForTimeout(300);
+    await g(() => window.__game.placeHero(0, 0.4, 0));
+    await page.waitForFunction(() => window.__game.run.worldIndex() === 2, null, { timeout: 5000 });
     await toBoss();
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.state() === "victory", null, { timeout: 5000 });
     await page.waitForSelector("#overlay .dialog[data-kind=end]");
     const cleared = await g(() => window.__game.run.cleared()), tokens1 = await g(() => window.__game.save().tokens);
-    assert(tokens1 - tokens0 === cleared + 10 + 3, `tokens ${tokens1 - tokens0} = rooms ${cleared} + 2 bosses + win`);
+    assert(tokens1 - tokens0 === cleared + 15 + 3, `tokens ${tokens1 - tokens0} = rooms ${cleared} + 3 bosses + win`);
     await page.click("#overlay .card");
     await page.waitForFunction(() => window.__game.state() === "hub");
     const progs = [];
@@ -695,11 +705,8 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.state() === "run");
     await g.waitForFunction(() => window.__game.coop.mirror()?.room >= 0, null, { timeout: 10000 });
     const gid = await g.evaluate(() => window.__game.coop.net().you);
-    // +50% health with two players.
-    const base = await page.evaluate(async () => (await import("/src/core/combat.js")).ENEMIES.knight.hp);
+    // Enemies the host spawns show up for the guest (health per player in the room: tests/coopRooms.test.js).
     await page.evaluate(() => window.__game.spawn("knight", 2));
-    const hps = await page.evaluate(() => window.__game.enemies().map((e) => e.hp));
-    assert(hps.length === 2 && hps.every((x) => x === Math.round(base * 1.5)), `knight hp ${hps} is 1.5 x ${base}`);
     await g.waitForFunction(() => window.__game.enemies().length === 2, null, { timeout: 5000 });
     await page.evaluate(() => window.__game.killAll());
     await g.waitForFunction(() => window.__game.enemies().length === 0, null, { timeout: 5000 });
@@ -715,6 +722,13 @@ const scenarios = {
     console.log("guest moved", JSON.stringify({ p0, p1, mine }));
     assert(Math.hypot(p1.x - p0.x, p1.z - p0.z) > 1, "the host saw the guest move");
     assert(Math.hypot(p1.x - mine.x, p1.z - mine.z) < 0.8, "guest and host agree where the guest is");
+    // The host walks too: the stale-guest check must leave its own stick and keys alone.
+    const hw0 = await page.evaluate(() => window.__game.hero());
+    await page.bringToFront();
+    await page.keyboard.down("d"); await page.waitForTimeout(500);
+    const hw1 = await page.evaluate(() => window.__game.hero());
+    await page.keyboard.up("d");
+    assert(Math.hypot(hw1.x - hw0.x, hw1.z - hw0.z) > 0.8, `the host can move in co-op (${JSON.stringify([hw0, hw1])})`);
     await h.shot("coop-host");
     await g.screenshot({ path: "test-results/coop-guest.png" });
     const calls = (await h.info()).calls;
@@ -1185,6 +1199,39 @@ const scenarios = {
   combat: (page, h) => fight(page, h, "top"),
   // Third person: camera assist, then stick direction with melee magnetism.
   "combat-third": (page, h) => fight(page, h, "third"),
+  // Every hero's weapon does what the move says: it points at the enemy when it strikes or shoots, both hands are on a
+  // two-handed one, and the Archer's hand is on a bent string with an arrow on it.
+  async heroes(page, h) {
+    await h.waitReady();
+    const m = await page.evaluate(async () => {
+      const THREE = await import("three"), M = await import("/src/world/models.js"), P = await import("/src/core/heroPose.js"), { KITS } = await import("/src/core/combat.js");
+      const out = {}, v = () => new THREE.Vector3();
+      for (const kit of Object.keys(KITS)) {
+        const hero = M.makeHero(kit), pose = P.createPose(), u = hero.userData, shot = !!KITS[kit].shot, h = shot ? 0.3 : 0.4;
+        const at = (o) => {
+          P.heroPose({ kit, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: h, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1, ...o }, pose);
+          M.applyHeroPose(hero, pose);
+          hero.updateMatrixWorld(true);
+          const tip = u.bladeTip.getWorldPosition(v()), hand = u.bladeTip.parent.getWorldPosition(v()), d = tip.clone().sub(hand).normalize();
+          const r = { off: +(Math.acos(Math.min(1, d.z)) * 180 / Math.PI).toFixed(1), tipY: +tip.y.toFixed(2), tipZ: +tip.z.toFixed(2) }; // off: degrees between the weapon and straight ahead
+          if (u.grip) r.gap = +u.grip.getWorldPosition(v()).distanceTo(u.lHand.getWorldPosition(v())).toFixed(3);
+          if (u.bow) { r.string = +u.bow.nock.getWorldPosition(v()).distanceTo(u.joints.rFore.localToWorld(v().set(0, -0.29, 0))).toFixed(3); r.pull = +u.bow.pull.toFixed(2); r.arrow = u.bow.arrow.visible; }
+          return r;
+        };
+        const peak = h + 0.1;
+        out[kit] = { idle: at({}), run: at({ speed: 1, phase: 1.2 }), hit: at({ action: "swing", p: shot ? h - 0.01 : peak, ready: 1 }), hit2: at({ action: "swing", combo: 1, p: peak }), skill: at({ action: "skill", p: 0.5 }), dash: at({ action: "dash", p: 0.5 }), between: at({ ready: 1 }), strike: at({ action: "swing", p: h }) };
+      }
+      return out;
+    });
+    for (const [k, r] of Object.entries(m)) console.log(k, JSON.stringify(r));
+    for (const [n, r] of [["thrust", m.spear.hit], ["second thrust", m.spear.hit2], ["charge", m.spear.skill], ["shot", m.marksman.hit], ["aim between shots", m.marksman.between]])
+      assert(r.off < 12 && r.gap < 0.06, `${n}: the weapon points ahead, both hands on it: ${JSON.stringify(r)}`);
+    for (const k of ["spear", "marksman"]) for (const n of ["idle", "run", "dash"]) assert(m[k][n].gap < 0.06, `${k} ${n}: both hands on the weapon (${m[k][n].gap} m off)`);
+    assert(m.spear.idle.off < 40 && m.spear.run.off < 40, `the spear is carried point forward (${m.spear.idle.off}, ${m.spear.run.off} deg)`);
+    assert(m.archer.hit.string < 0.06 && m.archer.hit.pull > 0.25 && m.archer.hit.arrow, `the Archer draws the string with an arrow on it: ${JSON.stringify(m.archer.hit)}`);
+    assert(!m.archer.idle.arrow && m.archer.idle.pull < 0.02, "at rest the string is straight and empty");
+    assert(m.rogue.strike.tipZ > m.rogue.idle.tipZ + 0.1, `the Rogue's dagger reaches out as it lands (${m.rogue.strike.tipZ} vs ${m.rogue.idle.tipZ})`);
+  },
   // The jointed Wanderer: run, the three combo strikes, a view cycle mid-attack, death, then idle in a new run.
   "hero-anim": async (page, h) => {
     await h.waitReady();
@@ -1708,10 +1755,11 @@ const scenarios = {
     await toHub(page, h);
     const g = (f, ...a) => page.evaluate(f, ...a);
     const fits = (sel) => g((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return r.top >= 0 && r.bottom <= 414 && r.left >= 0 && r.right <= 896; }, sel);
+    const MOB_N = await g(async () => Object.keys((await import("/src/core/bestiary.js")).MOBS).length);
     await page.waitForFunction(() => window.__game.saveLoaded());
     await page.click(".hub-btn.bestiary");
     await page.waitForSelector(".bestiary .bt-card");
-    assert(await g(() => document.querySelectorAll(".bestiary .bt-card.unknown").length) === 8, "all 8 start as silhouettes");
+    assert(await g(() => document.querySelectorAll(".bestiary .bt-card.unknown").length) === MOB_N, `all ${MOB_N} start as silhouettes`);
     assert(await fits(".bestiary"), "the Bestiary fits the screen");
     await h.shot("bestiary-empty");
     await page.click(".bestiary .back");
@@ -1735,7 +1783,7 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.state() === "hub");
     await page.click(".hub-btn.bestiary");
     await page.waitForSelector(".bestiary .bt-card");
-    assert(/Found 1\/8/.test(await page.textContent(".bestiary .bn-count")), "Found 1/8");
+    assert((await page.textContent(".bestiary .bn-count")).includes(`Found 1/${MOB_N}`), `Found 1/${MOB_N}`);
     await h.shot("bestiary-one");
     await page.click(".bestiary .bt-card:not(.unknown)");
     await page.waitForSelector(".dialog.mob");
@@ -2019,13 +2067,14 @@ const scenarios = {
 const name = process.argv[2] ?? "smoke";
 if (!scenarios[name]) { console.error(`Unknown scenario "${name}". Known: ${Object.keys(scenarios).join(", ")}`); process.exit(2); }
 
-const server = spawn("python3", ["-m", "http.server", "8080"], { cwd: root, stdio: "ignore" });
+const port = process.env.PORT ?? "8080";
+const server = spawn("python3", ["-m", "http.server", port], { cwd: root, stdio: "ignore" });
 let browser, failed = false;
 const errs = [];
 try {
   for (let i = 0; ; i++) {
-    if (server.exitCode !== null) throw new Error("http.server exited (is port 8080 already in use?)");
-    try { if ((await fetch("http://localhost:8080/")).ok) break; } catch {}
+    if (server.exitCode !== null) throw new Error("http.server exited (is its port already in use?)");
+    try { if ((await fetch(`http://localhost:${port}/`)).ok) break; } catch {}
     if (i > 50) throw new Error("http.server did not answer");
     await new Promise((r) => setTimeout(r, 100));
   }
@@ -2046,7 +2095,7 @@ try {
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
   const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);
-  await page.goto(`http://localhost:8080/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "bestiary", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
+  await page.goto(`http://localhost:${port}/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "bestiary", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain", "coop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}${name === "bestiary" ? "" : "&sheets=0"}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

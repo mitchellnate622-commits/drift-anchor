@@ -394,10 +394,11 @@ function onHostMsg(id, m) {
   else if (m.t === "reroll") run.reroll(p);
   else if (m.t === "pay") { if (!run.altarPay(p)) net.link.send(id, { t: "refused" }); }
 }
-// A guest heard from over 0.3 s ago lets go of the stick and every key (its last input would otherwise hold).
+// A guest heard from over 0.3 s ago lets go of the stick and every key (its last input would otherwise hold). Never the
+// host: its input is this page's own live one, with no arrival time.
 function idleStale() {
   const now = performance.now();
-  for (const p of run.players) if (p.input && now - (p.inT ?? 0) > 300) { p.input.move.x = p.input.move.y = 0; p.input.held.clear(); }
+  for (const p of run.players) if (p.id !== "host" && p.input && now - (p.inT ?? 0) > 300) { p.input.move.x = p.input.move.y = 0; p.input.held.clear(); }
 }
 // Each guest gets the room it is in (doors, enemies, projectiles, ghosts and that room's effects and sounds), every
 // player's position and room (for the map), and the rooms the team has seen.
@@ -739,6 +740,7 @@ function openBestiary() {
 // kind gets an "added to Bestiary" toast now and its sheet once the room is clear (or back in the hub), never over another dialog.
 const newMobs = [];
 function noteKill(kind) {
+  if (test && params.get("sheets") === "0") return; // e2e: a first defeat's sheet would pause the run under the test
   if (!recordKill(save.bestiary, kind)) return; // repeat counts are saved with the run's end
   newMobs.push(kind);
   ui.toast(`${MOBS[kind].name} added to Bestiary`);
@@ -1231,6 +1233,7 @@ function testHooks() {
       return p.distanceTo(a.addScaledVector(ab, t));
     },
     wings() { const w = hero.obj.userData.wings; return { visible: w.group.visible, opacity: w.mats[0].opacity }; },
+    swapHero,
     gripGap() { const { grip, lHand } = hero.obj.userData; return grip.getWorldPosition(new THREE.Vector3()).distanceTo(lHand.getWorldPosition(new THREE.Vector3())); },
     heroTris() {
       let n = 0;

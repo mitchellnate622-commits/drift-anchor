@@ -112,9 +112,9 @@ export function makeHero(kind = "wanderer") {
 
   const parts = []; // [joint, colour or glow material, geometry, in the afterimage silhouette]
   const add = (j, c, g, ghost = false) => parts.push([joints[j], c, g, ghost]);
-  let tip = [0, 0, BLADE_LEN], tipJoint = "blade", gripAt = [0, 0, GRIP_Z], rest = BLADE_REST, haloAt = ["spine", 0, 0.3, 0.24];
+  let tip = [0, 0, BLADE_LEN], tipJoint = "blade", gripAt = [0, 0, GRIP_Z], rest = BLADE_REST, haloAt = ["spine", 0, 0.3, 0.24], bowAt = null;
   if (kind !== "wanderer" && BODIES[kind]) {
-    ({ tip, tipJoint, gripAt, rest, haloAt } = B.build({ add, gear, mask, blade }));
+    ({ tip, tipJoint, gripAt, rest, haloAt, bow: bowAt } = B.build({ add, gear, mask, blade }));
   } else {
   // Torso: a faceted chest wider at the shoulders, a darker chest plate, lapels, belt, buckle, pouch, the Anchor gear.
   add("spine", COAT, place(Cyl(0.235, 0.165, 0.5, 6), 0, 0.25, 0, 0, Math.PI / 6, 0, 1, 1, 0.72), true);
@@ -201,6 +201,8 @@ export function makeHero(kind = "wanderer") {
   lHand.position.set(0, -FORE, 0);
   joints.lFore.add(lHand);
 
+  const bow = bowAt && makeBow(joints.lFore, bowAt, blade, skin);
+
   // Rift Wings: four feathered blades a side on the back, glowing; shown only on the mid-air jump (poseWings).
   const wingMat = (color, opacity) => withHeroDepth(new THREE.MeshBasicMaterial({
     color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -230,7 +232,7 @@ export function makeHero(kind = "wanderer") {
   }
 
   const halo = new THREE.Sprite(withHeroDepth(new THREE.SpriteMaterial({
-    map: radialTexture(), color: CYAN, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
+    map: radialTexture(), color: GLOW, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true,
   }), "hero-halo-v1"));
   halo.scale.setScalar(0.55);
   halo.position.set(haloAt[1], haloAt[2], haloAt[3]); // over the Anchor gear
@@ -269,8 +271,44 @@ export function makeHero(kind = "wanderer") {
   hand.visible = false;
   hero.add(hand);
 
-  hero.userData = { kind, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, lHand, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
+  hero.userData = { kind, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
   return hero;
+}
+
+// The Archer's string: two halves from the bow's tips to a nock that the right hand draws back, and the arrow on it.
+function makeBow(fore, at, glow, skin) {
+  const line = Cyl(0.006, 0.006, 1, 4).translate(0, 0.5, 0), halves = [1, -1].map((s) => {
+    const m = new THREE.Mesh(line, glow);
+    m.position.set(0, at.y, s * at.half);
+    m.userData.body = true;
+    fore.add(m);
+    return m;
+  });
+  const nock = new THREE.Object3D();
+  fore.add(nock);
+  const gs = [place(Cyl(0.009, 0.009, 0.6, 4), 0, 0.3, 0), place(Cone(0.022, 0.08, 4), 0, 0.64, 0), place(Box(0.05, 0.1, 0.004), 0, 0.07, 0), place(Box(0.004, 0.1, 0.05), 0, 0.07, 0)];
+  const arrow = new THREE.Mesh(mergeGeometries(gs, ["#8a6a45", "#dfe6ea", "#e6dcc8", "#e6dcc8"].map((c) => new THREE.Color(c))), skin);
+  for (const g of gs) g.dispose();
+  arrow.userData.fx = true; // not in the teammate model or the shadow
+  arrow.visible = false;
+  nock.add(arrow);
+  const bow = { nock, halves, arrow, at, pull: 0 };
+  drawBow(bow, 0, 0);
+  return bow;
+}
+const UP = new THREE.Vector3(0, 1, 0), bv = new THREE.Vector3();
+// pull m back toward the cheek (up the forearm, a little up and inward, clear of the bow arm); an arrow while a hand holds it.
+function drawBow(bow, pull, grab) {
+  const { nock, halves, arrow, at } = bow;
+  bow.pull = pull;
+  nock.position.set(-0.3 * pull, at.y + pull, 0.28 * pull);
+  for (const m of halves) {
+    bv.subVectors(nock.position, m.position);
+    m.scale.y = bv.length();
+    m.quaternion.setFromUnitVectors(UP, bv.normalize());
+  }
+  arrow.visible = grab > 0.5;
+  arrow.quaternion.setFromUnitVectors(UP, bv.set(-0.03, -FORE, 0.02).sub(nock.position).normalize()); // over the bow hand
 }
 
 // Rift Wings over the mid-air jump (t: seconds since it, -1 for none): unfold in 0.08 s, beat twice, fade by 0.55 s.
@@ -365,8 +403,18 @@ export function applyHeroPose(hero, pose) {
   // Keep the blade tip above the floor (the overhead follow-through, the dash and death would bury it):
   // Newton steps on the blade's x rotation, then its z (x barely lifts it when the arm is swept back),
   // so the correction is smooth rather than stepped.
-  const b = j.blade.rotation, tip = hero.userData.bladeTip;
-  if (tip.parent !== j.blade) return; // no weapon on the blade joint (the Martial Artist's fists)
+  const { bladeTip: tip, bow, grip, gripZ } = hero.userData, b = j.blade.rotation;
+  if (bow) {
+    drawBow(bow, pose.pull, pose.grab);
+    if (pose.grab > 0) reachFor(j, "r", bow.nock, STRING_POLE, pose.grab);
+  }
+  if (tip.parent !== j.blade) return; // no weapon on the blade joint (the bow, the Martial Artist's fists)
+  // A long weapon points where the pose aims it, off the hero's facing: the wrist undoes whatever the arm did.
+  if (pose.aimW > 0) {
+    aimQ.setFromEuler(aimE.set(pose.aimX, pose.aimY, 0)).premultiply(hero.userData.body.getWorldQuaternion(iq)).premultiply(j.rFore.getWorldQuaternion(iq).invert());
+    j.blade.quaternion.slerp(aimQ, pose.aimW);
+    grip.position.z = gripZ + pose.slide;
+  }
   let y = tipY(j.blade, tip);
   for (let k = 0; k < 6 && y < TIP_MIN; k++) {
     const ax = k < 3 ? "x" : "z", a = b[ax];
@@ -378,26 +426,30 @@ export function applyHeroPose(hero, pose) {
   gripLeft(hero);
 }
 
-// Both hands on the sword: the left arm reaches (core/reach twoBone, in the spine's frame) so its fist lands on the
-// grip. Out of reach (the Spin slash's spread arms) or folded against the shoulder it eases back to the pose's own
-// arm (gripWeight). The elbow bends POLE-ward.
-const SHOULDER = [ARM_X, ARM_Y, 0], POLE = [0.6, -0.6, -0.5], DOWN = new THREE.Vector3(0, -1, 0);
-const target = [0, 0, 0], reach = [0, 0, 0, 0, 0, 0], gv = new THREE.Vector3(), dv = new THREE.Vector3();
-const iq = new THREE.Quaternion(), armQ = new THREE.Quaternion(), foreQ = new THREE.Quaternion();
+// Both hands on a two-handed weapon: the left arm reaches (core/reach twoBone, in the spine's frame) so its fist lands
+// on the grip. Out of reach (the Spin slash's spread arms) or folded against the shoulder it eases back to the pose's
+// own arm (gripWeight). The elbow bends pole-ward.
+const POLE = [0.6, -0.6, -0.5], STRING_POLE = [-0.7, 0.15, -0.7], DOWN = new THREE.Vector3(0, -1, 0); // the string arm's elbow: out and back, level
+const shoulder = [0, ARM_Y, 0], target = [0, 0, 0], reach = [0, 0, 0, 0, 0, 0], gv = new THREE.Vector3(), dv = new THREE.Vector3();
+const iq = new THREE.Quaternion(), armQ = new THREE.Quaternion(), foreQ = new THREE.Quaternion(), aimQ = new THREE.Quaternion(), aimE = new THREE.Euler(0, 0, 0, "YXZ");
 function gripLeft(hero) {
   const { joints: j, grip } = hero.userData;
-  if (!grip) return; // one-handed weapons: the left arm keeps its pose
+  if (grip) reachFor(j, "l", grip, POLE, 1); // one-handed weapons: the left arm keeps its pose
+}
+function reachFor(j, side, at, pole, k) {
+  const arm = j[side + "Arm"], fore = j[side + "Fore"];
   j.spine.updateMatrixWorld(true);
-  j.spine.worldToLocal(grip.getWorldPosition(gv)).toArray(target);
-  const w = gripWeight(gv.distanceTo(j.lArm.position), UPPER, FORE);
+  j.spine.worldToLocal(at.getWorldPosition(gv)).toArray(target);
+  const w = k * gripWeight(gv.distanceTo(arm.position), UPPER, FORE);
   if (w === 0) return; // the pose's own arm
-  twoBone(SHOULDER, target, UPPER, FORE, POLE, reach);
-  armQ.setFromUnitVectors(DOWN, dv.set(reach[0] - ARM_X, reach[1] - ARM_Y, reach[2]).normalize());
+  shoulder[0] = arm.position.x;
+  twoBone(shoulder, target, UPPER, FORE, pole, reach);
+  armQ.setFromUnitVectors(DOWN, dv.set(reach[0] - shoulder[0], reach[1] - ARM_Y, reach[2]).normalize());
   dv.set(reach[3] - reach[0], reach[4] - reach[1], reach[5] - reach[2]).normalize().applyQuaternion(iq.copy(armQ).invert());
   foreQ.setFromUnitVectors(DOWN, dv);
-  j.lArm.quaternion.slerp(armQ, w);
-  j.lFore.quaternion.slerp(foreQ, w);
-  j.lArm.updateMatrixWorld(true);
+  arm.quaternion.slerp(armQ, w);
+  fore.quaternion.slerp(foreQ, w);
+  arm.updateMatrixWorld(true);
 }
 
 const TIP_MIN = 0.05; // the tip point; the blade's flat edges sit a few cm lower
@@ -702,7 +754,6 @@ export function enemyTemplate(kind) {
 // glow material, geometry, in the afterimage) and returns where its weapon's tip, two-handed grip and gear halo are.
 // The Wanderer's own body is built inline in makeHero.
 const PI = Math.PI, ID = new THREE.Matrix4();
-const restOf = (x, y) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(x, y, 0, "YXZ"));
 
 // Arms, legs and boots. c: colours (upper, fore, cuff, fist, thigh, shin, cuffLeg, boot, pauldron) and widths.
 function limbs(add, c) {
@@ -753,8 +804,8 @@ const BODIES = {
       add("lFore", WOOD, place(Cyl(0.025, 0.025, 0.14, 6), 0, y0, 0, PI / 2));
       add("lFore", WOOD, place(Cyl(0.012, 0.02, lim, 5), 0, y0 + c * lim / 2, Math.sin(PI / 2 - k) * lim / 2, PI / 2 - k), true);
       add("lFore", WOOD, place(Cyl(0.012, 0.02, lim, 5), 0, y0 + c * lim / 2, -Math.sin(PI / 2 - k) * lim / 2, -(PI / 2 - k)), true);
-      add("lFore", blade, place(Cyl(0.005, 0.005, 2 * Math.sin(PI / 2 - k) * lim, 4), 0, y0 + c * lim, 0, PI / 2));
-      return { tip: [0, y0 + c * lim, Math.sin(PI / 2 - k) * lim], tipJoint: "lFore", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.3, 0.16, 0.6) };
+      return { tip: [0, y0 + c * lim, Math.sin(PI / 2 - k) * lim], tipJoint: "lFore", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.3, 0.16, 0.6),
+        bow: { y: y0 + c * lim, half: Math.sin(PI / 2 - k) * lim } }; // the string's height on the forearm and half its length
     },
     fp: () => [...fpArm("#4d5a4a", "#2a2622"),
       ["#6b4a2b", place(Cyl(0.012, 0.018, 0.45, 5), -0.06, 0.2, -0.14, 0, 0, 0.25)], ["#6b4a2b", place(Cyl(0.012, 0.018, 0.45, 5), -0.06, -0.2, -0.14, 0, 0, -0.25)],
@@ -800,7 +851,6 @@ const BODIES = {
       add("coat", STEEL2, place(new THREE.CylinderGeometry(0.21, 0.33, 0.42, 8, 1, true), 0, -0.2), true);
       add("coat", RED, place(Box(0.17, 0.4, 0.02), 0, -0.22, 0.29, -0.2));
       limbs(add, { upper: STEEL2, fore: DARK, cuff: STEEL, fist: DARK, fistS: 1.2, thigh: DARK, shin: STEEL, cuffLeg: STEEL2, boot: DARK, pauldron: STEEL, pauldronS: 1.4, armW: 1.15, legW: 1.12 });
-      const rest = restOf(0.25, -0.15); // held lower and longer than the blade
       for (const [c, g, ghost] of [
         [WOOD, place(Cyl(0.022, 0.022, 2.2, 6), 0, 0, 0.2, PI / 2), true],
         [STEEL2, place(Cyl(0.03, 0.026, 0.08, 6), 0, 0, -0.92, PI / 2)],
@@ -808,8 +858,8 @@ const BODIES = {
         [STEEL, place(Cone(0.06, 0.32, 4), 0, 0, 1.49, PI / 2, 0, 0, 1, 1, 0.35), true],
         [blade, place(Box(0.01, 0.014, 0.26), 0, 0, 1.45)],
         [RED, place(Box(0.012, 0.24, 0.3), 0, -0.14, 1.12)], // the banner
-      ]) add("blade", c, g.applyMatrix4(rest), ghost);
-      return { tip: [0, 0, 1.64], tipJoint: "blade", gripAt: [0, 0, -0.35], rest, haloAt: anchorGear(add, gear, "spine", 0, 0.32, 0.2, 0.7) };
+      ]) add("blade", c, g, ghost);
+      return { tip: [0, 0, 1.64], tipJoint: "blade", gripAt: [0, 0, 0.38], rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.32, 0.2, 0.7) };
     },
     fp: () => [...fpArm("#6b7486", "#2c2f3a"), ["#5a3d26", place(Cyl(0.02, 0.02, 1.4, 6), 0, 0.02, -0.55, PI / 2)],
       ["#8d97a8", place(Cone(0.05, 0.28, 4), 0, 0.02, -1.38, -PI / 2, 0, 0, 1, 1, 0.35)], [1, place(Box(0.008, 0.012, 0.24), 0, 0.02, -1.36)]],
@@ -854,7 +904,6 @@ const BODIES = {
       add("head", HAT, place(Cyl(0.14, 0.17, 0.16, 10), 0, 0.33, 0), true);
       add("head", LEATHER, place(Cyl(0.172, 0.172, 0.035, 10, true), 0, 0.27, 0));
       limbs(add, { upper: COAT, fore: COAT, cuff: LEATHER, fist: DARK, thigh: DARK, shin: DARK, boot: LEATHER });
-      const rest = restOf(0.15, -0.1);
       for (const [c, g, ghost] of [
         [WOOD, place(Box(0.05, 0.1, 0.3), 0, -0.02, -0.2), true],
         [METAL, place(Box(0.06, 0.08, 0.32), 0, 0, 0.12)],
@@ -862,8 +911,8 @@ const BODIES = {
         [DARK, place(Cyl(0.02, 0.02, 0.18, 6), 0, 0.07, 0.14, PI / 2)], // scope
         [METAL, place(Cyl(0.03, 0.026, 0.06, 6), 0, 0.01, 0.88, PI / 2)],
         ...[0.38, 0.48, 0.58].map((z) => [blade, place(Torus(0.034, 0.01, 4, 10), 0, 0.01, z)]), // the coil
-      ]) add("blade", c, g.applyMatrix4(rest), ghost);
-      return { tip: [0, 0.01, 0.92], tipJoint: "blade", gripAt: [0, 0, 0.32], rest, haloAt: anchorGear(add, gear, "head", 0, 0.27, 0.17, 0.45) };
+      ]) add("blade", c, g, ghost);
+      return { tip: [0, 0.01, 0.92], tipJoint: "blade", gripAt: [0, -0.02, 0.28], rest: ID, haloAt: anchorGear(add, gear, "head", 0, 0.27, 0.17, 0.45) };
     },
     fp: () => [...fpArm("#5a4632", "#2a2420"), ["#5c6470", place(Box(0.06, 0.08, 0.42), 0, 0.04, -0.2)],
       ["#5c6470", place(Cyl(0.02, 0.02, 0.55, 6), 0, 0.05, -0.62, PI / 2)], [1, place(Torus(0.034, 0.01, 4, 10), 0, 0.05, -0.5)], [1, place(Torus(0.034, 0.01, 4, 10), 0, 0.05, -0.62)]],

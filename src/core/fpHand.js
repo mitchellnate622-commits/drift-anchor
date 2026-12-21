@@ -25,7 +25,8 @@ circle(ringStart, SPIN_FROM);
 
 export function fpHand(a, out) {
   const p = a.p ?? 0, h = Math.min(0.85, Math.max(0.15, a.hitFrac ?? 0.4));
-  if (a.kit && a.kit !== "wanderer" && (a.action === "swing" || a.action === "skill")) { // the other heroes' own weapons
+  const slashes = a.action === "swing" && (a.kit === "rogue" || (a.kit === "spear" && a.combo === 2)); // these cut across like the blade
+  if (a.kit && a.kit !== "wanderer" && !slashes && (a.action === "swing" || a.action === "skill")) { // the other heroes' own weapons
     mix(out, FP_REST, FP_REST, 0);
     if (a.kit === "archer" || a.kit === "marksman") { // draw or aim, then the shot's kick
       const pull = p < h ? ease(p / h) : 0, kick = p > h ? Math.sin(Math.min(1, (p - h) / 0.3) * Math.PI) : 0;
@@ -43,7 +44,7 @@ export function fpHand(a, out) {
     return mix(out, ringStart, FP_REST, ease(clamp01((p - 0.85) / 0.15)));
   }
   if (a.action === "swing" || a.action === "airslash") {
-    const [start, end] = MOVES[(a.combo ?? 0) % 3];
+    const [start, end] = MOVES[a.kit === "spear" ? 0 : (a.combo ?? 0) % 3]; // the spear's sweep goes right to left
     const s0 = h - 0.14, s1 = h + 0.08; // the fast sweep brackets the hit frame
     if (p < s0) return mix(out, FP_REST, start, ease(clamp01(p / s0)));
     if (p < s1) {

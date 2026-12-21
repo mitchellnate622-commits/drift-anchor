@@ -38,3 +38,10 @@ test("the first-person spin carries the blade all the way round the camera", () 
   for (let p = 0.15; p <= 0.85; p += 0.01) { const [, , z] = at(p); if (z > 0.4) behind = true; if (z < -0.4) front = true; }
   assert.ok(behind && front, "passes in front and behind");
 });
+
+test("the Rogue's slashes and the Spear's sweep cross the view; its thrusts go straight out", () => {
+  const at = (kit, combo, p) => fpHand({ kit, action: "swing", combo, p, hitFrac: 0.4 }, []);
+  const travel = (kit, combo) => Math.abs(at(kit, combo, 0.27)[0] - at(kit, combo, 0.47)[0]);
+  assert.ok(travel("rogue", 0) > 0.5 && travel("rogue", 1) > 0.5 && travel("spear", 2) > 0.5);
+  assert.ok(travel("spear", 0) < 0.05 && at("spear", 0, 0.3)[2] < FP_REST[2] - 0.2);
+});
