@@ -13,7 +13,7 @@ export const BOONS = [
   { id: "thunder_rite", name: "Thunder Rite", cost: 10, text: "Your skill strikes the 3 nearest enemies for 30." },
   { id: "lucky_coin", name: "Lucky Coin", cost: 10, text: "Each perk you buy has a 1 in 3 chance to be free. Your first reroll each visit is free." },
   { id: "rift_wings", name: "Rift Wings", cost: 10, text: "Jump again in mid-air, with a second air slash." },
-  { id: "ember_blade", name: "Ember Blade", cost: 10, text: "Your blade burns: every hit sets the enemy alight." },
+  { id: "ember_blade", name: "Ember Weapon", cost: 10, text: "Your weapon burns: every hit sets the enemy alight." },
   { id: "echo_step", name: "Echo Step", cost: 10, text: "Each dash leaves a ghost that enemies chase for 2 s." },
   { id: "bulwark", name: "Bulwark", cost: 10, text: "A shimmer blocks one hit, and returns 10 s after it breaks." },
   { id: "glass_cannon", name: "Glass Cannon", cost: 10, text: "Double damage, half max health." },

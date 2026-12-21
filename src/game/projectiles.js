@@ -18,17 +18,23 @@ function arrowGeometry() {
   return g;
 }
 
-const HIT_R = 0.45, LIFE = 3;
+const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt"], BOLT_SPEED = 26; // a guest flies the Archer's bolts at their own speed
 
 // All projectiles (arrows) in one instanced draw, capped by the quality preset.
 export function createProjectiles(scene, cap) {
   // y: height; slope: rise per metre flown (enemies aim it at the hero's chest, mid-air too).
-  const pool = createPool(cap, () => ({ x: 0, y: SHOT_Y, z: 0, dx: 0, dz: 0, slope: 0, speed: 0, dmg: 0, from: "enemy", t: 0, kind: "arrow" }));
+  // Hero shots (the Archer's) carry hit(e), the hero's strike with its procs, and pierce: fly on, each enemy hit once.
+  const pool = createPool(cap, () => ({ x: 0, y: SHOT_Y, z: 0, dx: 0, dz: 0, slope: 0, speed: 0, dmg: 0, from: "enemy", t: 0, kind: "arrow", hit: null, pierce: false, hits: [] }));
   // Crystal shards (Shardlings): a glowing stretched crystal, their own instanced draw.
   const shards = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09, 0).scale(0.8, 0.8, 3), toonMaterial({ color: "#7fe6ff", emissive: "#2a9fff" }), cap);
   shards.frustumCulled = false;
   shards.count = 0;
   scene.add(shards);
+  // Hero arrows (bolts): a long amber streak with a bright head, their own instanced draw.
+  const bolts = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.07, 0).scale(0.7, 0.7, 7), toonMaterial({ color: "#ffd27a", emissive: "#ff9a2a" }), cap);
+  bolts.frustumCulled = false;
+  bolts.count = 0;
+  scene.add(bolts);
   const live = [];
   const mat = toonMaterial({ color: "#ffffff" }).clone();
   mat.vertexColors = true;
@@ -39,6 +45,7 @@ export function createProjectiles(scene, cap) {
   const eul = new THREE.Euler(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
 
   const kill = (i) => {
+    live[i].hit = null; live[i].hits.length = 0; // no hero closure or enemy records held by a free slot
     pool.release(live[i]);
     live[i] = live[live.length - 1];
     live.pop();
@@ -52,11 +59,12 @@ export function createProjectiles(scene, cap) {
   const self = {
     get active() { return pool.active; },
     // Returns false when the cap refuses it.
-    fire({ x, z, dx, dz, speed, dmg, from, kind = "arrow", y = SHOT_Y, slope = 0 }) {
+    fire({ x, z, dx, dz, speed, dmg, from, kind = "arrow", y = SHOT_Y, slope = 0, hit = null, pierce = false }) {
       const p = pool.acquire();
       if (!p) return false;
       const l = Math.hypot(dx, dz) || 1;
-      Object.assign(p, { x, y, z, dx: dx / l, dz: dz / l, slope: Math.max(-1.5, Math.min(1.5, slope)), speed, dmg, from, t: 0, kind });
+      Object.assign(p, { x, y, z, dx: dx / l, dz: dz / l, slope: Math.max(-1.5, Math.min(1.5, slope)), speed, dmg, from, t: 0, kind, hit, pierce });
+      p.hits.length = 0;
       live.push(p);
       return true;
     },
@@ -79,37 +87,40 @@ export function createProjectiles(scene, cap) {
         const list = enemies.list();
         for (let j = 0; j < list.length; j++) {
           const e = list[j];
-          if (e.alive && Math.hypot(e.x - p.x, e.z - p.z) < HIT_R + e.radius) { enemies.damage(e, p.dmg); kill(i); break; }
+          if (!e.alive || e.immune || p.hits.includes(e) || Math.hypot(e.x - p.x, e.z - p.z) >= HIT_R + e.radius) continue;
+          if (p.hit) p.hit(e); else enemies.damage(e, p.dmg);
+          if (!p.pierce) { kill(i); break; }
+          p.hits.push(e);
         }
       }
       draw();
     },
     // Live projectiles as a flat [x, z, dx, dz, ...] array (host snapshots).
-    pack(out) { out.length = 0; for (const p of live) out.push(+p.x.toFixed(2), +p.z.toFixed(2), +p.dx.toFixed(2), +p.dz.toFixed(2), p.kind === "shard" ? 1 : 0, +p.y.toFixed(2), +p.slope.toFixed(3)); return out; },
+    pack(out) { out.length = 0; for (const p of live) out.push(+p.x.toFixed(2), +p.z.toFixed(2), +p.dx.toFixed(2), +p.dz.toFixed(2), Math.max(0, KINDS.indexOf(p.kind)), +p.y.toFixed(2), +p.slope.toFixed(3)); return out; },
     // A guest draws the host's projectiles from pack()'s array; they fly on between snapshots (step(dt)).
     show(a) {
       for (let i = live.length - 1; i >= 0; i--) kill(i);
       for (let i = 0; i + 6 < a.length; i += 7) {
         const p = pool.acquire();
         if (!p) break;
-        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0, kind: a[i + 4] ? "shard" : "arrow", y: a[i + 5], slope: a[i + 6] });
+        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0, kind: KINDS[a[i + 4]] ?? "arrow", y: a[i + 5], slope: a[i + 6], hit: null, pierce: false });
         live.push(p);
       }
       draw();
     },
-    step(dt, speed) { for (const p of live) { p.x += p.dx * speed * dt; p.z += p.dz * speed * dt; p.y += p.slope * speed * dt; } draw(); },
+    step(dt, speed) { for (const p of live) { const v = p.kind === "bolt" ? BOLT_SPEED : speed; p.x += p.dx * v * dt; p.z += p.dz * v * dt; p.y += p.slope * v * dt; } draw(); },
     clear() { for (let i = live.length - 1; i >= 0; i--) kill(i); },
   };
   return self;
   function draw() {
-    let na = 0, ns = 0;
+    let na = 0, ns = 0, nb = 0;
     for (let i = 0; i < live.length; i++) {
       const p = live[i];
       q.setFromEuler(eul.set(-Math.atan(p.slope), Math.atan2(p.dx, p.dz), 0, "YXZ")); // turned to its heading, tipped to its climb
       m4.compose(pos.set(p.x, p.y, p.z), q, one);
-      if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else mesh.setMatrixAt(na++, m4);
+      if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else if (p.kind === "bolt") bolts.setMatrixAt(nb++, m4); else mesh.setMatrixAt(na++, m4);
     }
-    mesh.count = na; shards.count = ns;
-    mesh.instanceMatrix.needsUpdate = shards.instanceMatrix.needsUpdate = true;
+    mesh.count = na; shards.count = ns; bolts.count = nb;
+    mesh.instanceMatrix.needsUpdate = shards.instanceMatrix.needsUpdate = bolts.instanceMatrix.needsUpdate = true;
   }
 }

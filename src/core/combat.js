@@ -23,6 +23,41 @@ export function aimSlope(fromY, target, dist, speed = 0) {
   return (feet + 1.0 - fromY) / dist;
 }
 export const RIFT_BLADE = { combo: [10, 10, 18], swing: 0.45, comboWindow: 0.65, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
+// The playable heroes. hp and move (x the base move speed) set the run's base stats (loot.js computeStats). A melee kit
+// swings like the Rift Blade (range and arcDeg per combo hit when arrays); a shot kit looses one shot per `every` s
+// at its aim (hitscan: instant, pierces a line to range, stopped by walls). skill.kind picks the skill in hero.js.
+export const KITS = {
+  wanderer: { id: "wanderer", name: "The Wanderer", role: "Balanced blade", weapon: "Rift Blade", hp: 100, move: 1, melee: RIFT_BLADE,
+    skill: { kind: "spin", ...RIFT_BLADE.skill, text: "Spin slash: 25 to everything within 3 m." }, text: "Three heavy two-handed slashes, the last one hardest." },
+  archer: { id: "archer", name: "The Archer", role: "Ranged, keep moving", weapon: "bow", hp: 85, move: 1,
+    shot: { dmg: 9, every: 0.35, range: 14, speed: 26, pierceEvery: 3 },
+    skill: { kind: "rain", name: "Arrow Rain", dmg: 30, radius: 3, delay: 0.35, range: 14, cd: 7, text: "Arrow Rain: 30 to everything in a 3 m circle at your target." },
+    text: "An arrow at your target every 0.35 s, up to 14 m away. Every third one goes through." },
+  rogue: { id: "rogue", name: "The Rogue", role: "Fast and fragile", weapon: "daggers", hp: 80, move: 1.15,
+    melee: { combo: [6, 6, 6, 14], swing: 0.25, comboWindow: 0.5, range: 1.6, arcDeg: 110, backstab: 2 },
+    skill: { kind: "smoke", name: "Smoke Step", range: 8, iframes: 0.5, cd: 6, text: "Smoke Step: vanish and appear behind the nearest enemy. Your next hit counts from behind." },
+    text: "A quick four-hit dagger combo. Hits from behind deal double." },
+  spear: { id: "spear", name: "The Spear", role: "Long reach", weapon: "spear", hp: 110, move: 0.95,
+    melee: { combo: [12, 12, 22], swing: 0.5, comboWindow: 0.7, range: [3.2, 3.2, 2.6], arcDeg: [40, 40, 200] },
+    skill: { kind: "charge", name: "Skewer Charge", dmg: 25, dist: 6, time: 0.3, width: 1.1, cd: 6, text: "Skewer Charge: lunge 6 m, 25 to every enemy on the way." },
+    text: "Two long thrusts that reach 3.2 m, then a wide sweep." },
+  monk: { id: "monk", name: "The Martial Artist", role: "Up close, gets faster", weapon: "fists", hp: 100, move: 1.05,
+    melee: { combo: [7, 7, 8, 8, 16], swing: 0.3, comboWindow: 0.55, range: 1.7, arcDeg: 110, flow: { per: 0.05, max: 5 } },
+    skill: { kind: "palm", name: "Palm Burst", dmg: 30, range: 4, arcDeg: 70, cd: 6, text: "Palm Burst: a shockwave, 30 to everything in a 4 m cone." },
+    text: "A five-hit combo of punches and kicks. Each hit adds Flow: +5% attack and move speed, up to 5, lost when you're hit." },
+  marksman: { id: "marksman", name: "The Marksman", role: "Slow, heavy shots", weapon: "rifle", hp: 90, move: 0.95,
+    shot: { dmg: 28, every: 0.9, range: 18, hitscan: true, far: { dist: 8, mul: 1.5 } },
+    skill: { kind: "round", name: "Overcharged Round", dmg: 60, burst: 30, radius: 2.5, cd: 7, text: "Overcharged Round: 60 through a whole line, bursting for 30 where it stops." },
+    text: "A heavy shot every 0.9 s that goes through every enemy in a line. +50% damage past 8 m." },
+};
+export const KIT_IDS = Object.keys(KITS);
+export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
+export const perHit = (v, i) => (Array.isArray(v) ? v[i] : v); // a melee number for combo hit i
+// Rogue: the hero stands behind the enemy (more than ~70 degrees off its facing, which points along (sin f, cos f)).
+export function behind(hero, e) {
+  const dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
+  return d > 1e-6 && (dx * Math.sin(e.facing ?? 0) + dz * Math.cos(e.facing ?? 0)) / d < -0.35;
+}
 export const ENEMIES = {
   knight: { hp: 40, dmg: 12, speed: 2.6, range: 1.6, windup: 0.5 },
   gargoyle: { hp: 25, dmg: 10, speed: 5, swoopCd: 2.5 },
