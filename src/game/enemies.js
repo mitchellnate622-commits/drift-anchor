@@ -180,15 +180,17 @@ export function createEnemies(scene, quality = "low") {
     damage(e, n, burn = false) {
       if (!e.alive || e.immune || e.y < -0.5) return; // a burrower underground (a guest's copy shows it below the floor)
       if (self.puppet) { // a guest's own hit (by is its hero): feedback now, damage on the host; strips and burns are the host's to show
-        if (self.by) { fx?.damageNumber(e.x, e.z, n); fx?.hitSpark(e.x, e.z, n); }
+        if (self.by) { fx?.damageNumber(e.x, e.z, n); fx?.hitSpark(e.x, e.z, n); } // shortcut: a guest's own number skips the Maw's crown (no state on a copy), fix if guests notice
         return;
       }
 
       if (self.by) e.by = self.by;
+      const crown = e.kind === "deep_maw" && e.state === "up"; // its crystal crown turns most of a hit (grey number)
+      if (crown) n = Math.max(1, Math.round(n * BOSSES.deep_maw.crown));
       e.hp -= n;
       e.flashT = FLASH;
       e.squashT = SQUASH;
-      fx?.damageNumber(e.x, e.z, n);
+      fx?.damageNumber(e.x, e.z, n, crown);
       fx?.hitSpark(e.x, e.z, n);
       self.onSound?.("hit");
       if (burn) { e.burnT = 3; fx?.burn(e); }
@@ -394,20 +396,19 @@ export function createEnemies(scene, quality = "low") {
         }
       } else if (e.state === "erupt") {
         e.y += (1.6 - e.y) * Math.min(1, dt * 14);
-        if (e.t <= 0) { e.state = "up"; e.t = W.up; e.spat = false; }
+        if (e.t <= 0) { e.state = "up"; e.t = W.up; e.spits = 0; }
       } else if (e.state === "up") {
         turn(e, hero.x, hero.z);
         e.y = 1.6 + Math.sin(simT * 3) * 0.1;
-        // It rears back (the tell), then spits once, and only at a target 3 m+ away: in its face you get free hits.
-        if (!e.spat && W.up - e.t >= W.spit.tell) {
-          e.spat = true;
-          if (Math.hypot(hero.x - e.x, hero.z - e.z) >= W.spit.min) {
-            const a0 = Math.atan2(hero.x - e.x, hero.z - e.z);
-            for (let k = 0; k < W.spit.n; k++) {
-              const a = a0 + ((k / (W.spit.n - 1) - 0.5) * W.spit.spread * Math.PI) / 180;
-              projectiles.fire({ x: e.x + Math.sin(a) * 1.2, z: e.z + Math.cos(a) * 1.2, dx: Math.sin(a), dz: Math.cos(a), speed: W.spit.speed, dmg: W.spit.dmg, from: "enemy", kind: "shard",
-                slope: aimSlope(SHOT_Y, hero, Math.hypot(hero.x - e.x, hero.z - e.z)) }); // where the hero is (no lead): a sidestep or a jump beats it
-            }
+        // It rears back (the tell), then spits a fan of crown gems, at each time in spit.at. The gems leave its mouth
+        // short of a hero standing in its face, so up close they hit too.
+        if (e.spits < W.spit.at.length && W.up - e.t >= W.spit.at[e.spits]) {
+          e.spits++;
+          const d = Math.hypot(hero.x - e.x, hero.z - e.z), a0 = Math.atan2(hero.x - e.x, hero.z - e.z), r = Math.min(1.2, d * 0.5);
+          for (let k = 0; k < W.spit.n; k++) {
+            const a = a0 + ((k / (W.spit.n - 1) - 0.5) * W.spit.spread * Math.PI) / 180;
+            projectiles.fire({ x: e.x + Math.sin(a) * r, z: e.z + Math.cos(a) * r, dx: Math.sin(a), dz: Math.cos(a), speed: W.spit.speed, dmg: W.spit.dmg, from: "enemy", kind: "shard",
+              slope: aimSlope(SHOT_Y, hero, Math.max(0.5, d - r)) }); // where the hero is (no lead): a sidestep, dash or jump beats it
           }
         }
         if (e.t <= 0) {

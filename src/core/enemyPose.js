@@ -38,9 +38,10 @@ export function enemyPose(e, t, out) {
     else if (e.cd > rec) { a = A.recover; p = 1 - (e.cd - rec) / SHOT_REC; }
   } else if (e.kind === "deep_maw") {
     const W = BOSSES.deep_maw;
+    let spitAt;
     if (s === "warn") { a = A.windup; p = 1 - e.t / W.erupt.warn; }
     else if (s === "erupt") { a = A.strike; p = 1 - e.t / 0.3; }
-    else if (s === "up" && W.up - e.t < W.spit.tell) { a = A.draw; p = (W.up - e.t) / W.spit.tell; } // rearing back to spit
+    else if (s === "up" && (spitAt = W.spit.at.find((t) => W.up - e.t < t && W.up - e.t >= t - W.spit.tell)) !== undefined) { a = A.draw; p = (W.up - e.t - spitAt + W.spit.tell) / W.spit.tell; } // rearing back to spit
     else if (s === "up") { a = A.recover; p = 1 - e.t / W.up; }
     else if (s === "stuck") { a = A.recover; p = 1 - e.t / W.stuck; }
     else if (s === "dive") { a = A.swoop; p = 1 - e.t / W.dive.time; }

@@ -210,17 +210,17 @@ const scenarios = {
     await st("draw", 4000); // up, rearing back to spit
     const hp1 = (await g(() => window.__game.hero())).hp;
     assert(hp1 < hp0, `the eruption hits a standing hero (${hp0} -> ${hp1})`);
-    // At range it rears back, then spits a fair 3 shards, not 5, while it stays up 4 s.
+    // At range it rears back, then spits its crown's 5 gems (twice while up, so count the first fan).
     await g(([x, z]) => window.__game.placeHero(x, z - 5, 0), [(await maw()).x, (await maw()).z]);
     await page.waitForTimeout(300);
     await h.shot("maw-up");
     await page.waitForFunction(() => window.__game.projectilesActive() > 0, null, { timeout: 5000 });
     const shards = await g(() => window.__game.projectilesActive());
-    assert(shards === 3, `the Maw spits 3 shards (${shards})`);
+    assert(shards === 5, `the Maw spits 5 gems (${shards})`);
     const up = await maw();
     await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [up.x, up.z]);
     await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
-    assert((await maw()).hp < up.hp, "hittable while up");
+    assert((await maw()).hp < up.hp, "hittable while up (its crown turns most of it)");
     await page.waitForTimeout(1200); // hurt i-frames over
     const hpD = (await g(() => window.__game.hero())).hp;
     await st("swoop", 8000);
@@ -1697,6 +1697,46 @@ const scenarios = {
     console.log("boons ok");
   },
   // Seed 7: Motes from kills and room clears, the Mote cache, the Blood altar, and each boon in play.
+  // Mob Info sheets: a new kind's toast, its sheet once the room is clear (the run paused under it), then the hub's
+  // Bestiary with the met kind by name and the rest as silhouettes.
+  bestiary: async (page, h) => {
+    await toHub(page, h);
+    const g = (f, ...a) => page.evaluate(f, ...a);
+    const fits = (sel) => g((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return r.top >= 0 && r.bottom <= 414 && r.left >= 0 && r.right <= 896; }, sel);
+    await page.waitForFunction(() => window.__game.saveLoaded());
+    await page.click(".hub-btn.bestiary");
+    await page.waitForSelector(".bestiary .bt-card");
+    assert(await g(() => document.querySelectorAll(".bestiary .bt-card.unknown").length) === 8, "all 8 start as silhouettes");
+    assert(await fits(".bestiary"), "the Bestiary fits the screen");
+    await h.shot("bestiary-empty");
+    await page.click(".bestiary .back");
+    await enterRun(page);
+    await page.waitForFunction(() => !document.querySelector("#overlay .dialog[data-kind=intro]"), null, { timeout: 8000 });
+    await g(() => { const G = window.__game; G.clearAll(); G.spawn("knight", 1); G.killAll(); });
+    await page.waitForFunction(() => /New entry: Knight/.test(document.querySelector(".toast").textContent));
+    await page.waitForSelector("#overlay .dialog.mob", { timeout: 5000 });
+    assert(await g(() => window.__game.paused()), "the run waits under the sheet");
+    assert(await fits(".dialog.mob"), "the sheet fits the screen");
+    assert(await g(() => document.querySelectorAll(".mob .pips").length) === 3, "health, damage and speed pips");
+    await page.waitForTimeout(400);
+    await h.shot("mob-sheet");
+    await page.click(".mob .back");
+    await page.waitForFunction(() => !document.querySelector(".dialog.mob") && !window.__game.paused());
+    assert((await g(() => window.__game.save())).bestiary.knight === 1, "one knight defeated, saved");
+    await page.click(".menu-btn");
+    await page.click("#menu .abandon");
+    await page.waitForSelector("#overlay .dialog[data-kind=end]");
+    await page.click("#overlay .card");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    await page.click(".hub-btn.bestiary");
+    await page.waitForSelector(".bestiary .bt-card");
+    assert(/Found 1\/8/.test(await page.textContent(".bestiary .bn-count")), "Found 1/8");
+    await h.shot("bestiary-one");
+    await page.click(".bestiary .bt-card:not(.unknown)");
+    await page.waitForSelector(".dialog.mob");
+    await page.click(".mob .back");
+    await page.waitForSelector(".bestiary .bt-card"); // back to the Bestiary
+  },
   economy: async (page, h) => {
     await h.waitReady();
     const g = (f, ...a) => page.evaluate(f, ...a);
@@ -2001,7 +2041,7 @@ try {
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
   const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);
-  await page.goto(`http://localhost:8080/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
+  await page.goto(`http://localhost:8080/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "bestiary", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

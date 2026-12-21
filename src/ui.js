@@ -2,6 +2,8 @@ import { heartQuarters } from "./core/hearts.js";
 import { BINDABLE, keyLabel } from "./core/keys.js";
 import { PERKS } from "./core/loot.js";
 import { BOONS, MAX_BOONS } from "./core/meta.js";
+import { MOBS, MOB_IDS } from "./core/bestiary.js";
+import { spin, thumb } from "./render/preview.js";
 
 // DOM HUD and dialogs. Every string from game data goes in through textContent.
 const el = (tag, cls = "", text) => {
@@ -113,7 +115,7 @@ export function drawMinimap(rooms, currentId, visited) {
 export function setMode(mode) { hud.dataset.mode = mode; }
 
 // The menu button (top-left, both in the hub and in a run) and the hub's own panel.
-export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop }) {
+export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary }) {
   const menuBtn = el("button", "menu-btn", "\u2759\u2759");
   menuBtn.setAttribute("aria-label", "Menu");
   menuBtn.addEventListener("click", onMenu);
@@ -127,7 +129,9 @@ export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop }) {
   nextEl = el("div", "hub-next hub-only");
   coopBtn = el("button", "hub-btn coop hub-only", "Co-op");
   coopBtn.addEventListener("click", onCoop);
-  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, coopBtn, enter);
+  const bestiaryBtn = el("button", "hub-btn bestiary hub-only", "Bestiary");
+  bestiaryBtn.addEventListener("click", onBestiary);
+  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, coopBtn, bestiaryBtn, enter);
   hubStats = stats;
 }
 const shopMotes = el("small");
@@ -169,6 +173,13 @@ function openDialog(kind, box, { dim = true, autoMs = 0 } = {}) {
 }
 // Resolves the open modal (Echo, shrine, shop...) with null and clears #overlay.
 export function closeDialog() { cur?.close(null); }
+export const dialogOpen = () => cur !== null;
+// In the hub, its own HUD would show through the dim backdrop: hidden until no dialog is left open.
+function hideHub(p) {
+  if (hud.dataset.mode !== "hub") return;
+  setMode("title");
+  p.then(() => { if (!cur && hud.dataset.mode === "title") setMode("hub"); });
+}
 
 const button = (cls, label, onClick) => {
   const b = el("button", cls, label);
@@ -264,6 +275,52 @@ export function showBoons(getSave, onPick) {
     box.replaceChildren(head, grid, foot);
   };
   render();
+  return p;
+}
+
+// A Mob Info sheet: the enemy turning, its pips, lore and tips. Resolves "back" from its button.
+export function showMobSheet(kind, count, isNew = false) {
+  const m = MOBS[kind], box = el("div", "dialog mob");
+  const p = openDialog("mob", box);
+  const me = cur;
+  hideHub(p);
+  const info = el("div", "mob-info");
+  info.append(el("small", "mob-tag", isNew ? `New entry \u00b7 ${m.world}` : m.world), el("h2", "", m.name));
+  for (const [label, v] of [["Health", m.hp], ["Damage", m.dmg], ["Speed", m.spd]]) {
+    const row = el("div", "pips");
+    row.setAttribute("aria-label", `${label} ${v} of 5`);
+    row.append(el("span", "", label), ...Array.from({ length: 5 }, (_, i) => el("i", i < v ? "on" : "")));
+    info.append(row);
+  }
+  info.append(el("p", "mob-lore", m.lore), ...m.tips.map((t) => el("p", "mob-tip", t)), el("small", "mob-count", `Defeated ${count}`),
+    button("buy back", "Got it", () => me.close("back")));
+  const art = el("div", "mob-art");
+  art.append(spin(kind, 180, 180));
+  box.append(art, info);
+  return p;
+}
+
+// The Bestiary: every enemy, met ones by name (tap for its sheet), the rest as dark silhouettes.
+// book: { kind: times defeated }. onOpen(kind) for a met one; resolves on "Back".
+export function showBestiary(book, onOpen) {
+  const box = el("div", "dialog boons bestiary");
+  const p = openDialog("bestiary", box);
+  const me = cur;
+  hideHub(p);
+  const head = el("div", "rs-head"), grid = el("div", "bn-grid");
+  head.append(el("h2", "", "Bestiary"), el("span", "bn-count", `Found ${MOB_IDS.filter((id) => book[id] > 0).length}/${MOB_IDS.length}`));
+  for (const id of MOB_IDS) {
+    const n = book[id] ?? 0, c = button(`rs-card bn-card bt-card${n ? "" : " unknown"}`, "", () => onOpen(id));
+    const img = el("img");
+    img.alt = "";
+    img.src = thumb(id, !n);
+    c.disabled = !n;
+    c.append(img, el("strong", "", n ? MOBS[id].name : "???"), el("small", "", n ? `Defeated ${n}` : "Not met yet"));
+    grid.append(c);
+  }
+  const foot = el("div", "rs-foot");
+  foot.append(button("buy back", "Back", () => me.close(null)));
+  box.append(head, grid, foot);
   return p;
 }
 

@@ -16,7 +16,7 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 
 // One floor of one world. Owns the current room; hero, enemies, projectiles and fx are shared systems.
 // state: "fight" | "clear" | "choose" (the Blood altar dialog is open, the simulation pauses) | "boss" | "victory" | "dead".
-// Events: "room" (room def), "end" ({ won, motesEarned, tokens }), "kill" (no data), "sound" (name: "door" | "pickup" | "boss").
+// Events: "room" (room def), "end" ({ won, motesEarned, tokens }), "kill" (the kind), "sound" (name: "door" | "pickup" | "boss").
 // Motes (motesEarned) are the run's wallet: drops, room clears, the Mote cache and the altar fill it, the shop spends it.
 // Co-op (host): guests [{ id, hero, boons }] join the host's hero as players, each with their own wallet, shop and
 // boons (run.players; the run's own motesEarned, perks, offers... are the host's). setInput(id, input, cam) feeds a
@@ -197,7 +197,7 @@ export function createRun({ seed, def, worlds = [def], scene, renderer, hero, en
       fx.shared("zap", x, z, 2.5);
       for (const o of [...enemies.list()]) if (o.alive && Math.hypot(o.x - x, o.z - z) <= 2.5 + o.radius) enemies.damage(o, R);
     }
-    emit("kill");
+    emit("kill", kind);
   };
   enemies.onBossDead = () => {
     for (const e of [...enemies.list()]) enemies.kill(e); // the boss's summons fall with it, underground or not
