@@ -109,14 +109,32 @@ export function drawMinimap(rooms, currentId, visited) {
   }
   map.style.width = `${Math.max(...shown.map(px)) + CW}px`;
   map.style.height = `${Math.max(...shown.map(py)) + CH}px`;
-  map.replaceChildren(...parts);
+  cellAt = new Map(shown.map((r) => [r.id, [px(r), py(r)]]));
+  map.replaceChildren(...parts, ...dotEls);
+}
+// Players on the map: [room, x, z, facing, colour index, own] each, placed inside their room's cell (a room is
+// 18 x 12 m); colours[i] is a player's colour. Your own is an arrow pointing the way you face.
+let cellAt = new Map();
+const dotEls = [];
+export function mapDots(dots, colours) {
+  dots.forEach(([room, x, z, f, ci, own], i) => {
+    const e = dotEls[i] ?? (dotEls[i] = map.appendChild(el("div")));
+    const c = cellAt.get(room);
+    e.hidden = !c;
+    if (!c) return;
+    const k = `${own ? "dot me" : "dot"} ${colours[ci % colours.length]}`;
+    if (e._k !== k) { e._k = k; e.className = own ? "dot me" : "dot"; e.style.setProperty("--c", colours[ci % colours.length]); }
+    const t = `translate(${(c[0] + ((x + 9) / 18) * CW).toFixed(1)}px,${(c[1] + ((z + 6) / 12) * CH).toFixed(1)}px)${own ? ` rotate(${(Math.PI - f).toFixed(2)}rad)` : ""}`;
+    if (e._tf !== t) { e._tf = t; e.style.transform = t; }
+  });
+  for (let i = dots.length; i < dotEls.length; i++) dotEls[i].hidden = true;
 }
 
 // "title" | "hub" | "run": which HUD parts show (CSS keys off data-mode).
 export function setMode(mode) { hud.dataset.mode = mode; }
 
 // The menu button (top-left, both in the hub and in a run) and the hub's own panel.
-export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary, onHeroes }) {
+export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary, onHeroes, onName }) {
   const menuBtn = el("button", "menu-btn", "\u2759\u2759");
   menuBtn.setAttribute("aria-label", "Menu");
   menuBtn.addEventListener("click", onMenu);
@@ -134,15 +152,18 @@ export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary, 
   bestiaryBtn.addEventListener("click", onBestiary);
   const heroesBtn = el("button", "hub-btn heroes hub-only", "Heroes");
   heroesBtn.addEventListener("click", onHeroes);
-  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, coopBtn, bestiaryBtn, heroesBtn, enter);
+  nameBtn = el("button", "hub-btn name hub-only");
+  nameBtn.addEventListener("click", onName);
+  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, coopBtn, bestiaryBtn, heroesBtn, nameBtn, enter);
   hubStats = stats;
 }
 const shopMotes = el("small");
 const shopBtn = el("button", "menu-btn shop-btn run-only");
-let hubStats = null, nextEl = null, boonsBtn = null, coopBtn = null;
+let hubStats = null, nextEl = null, boonsBtn = null, coopBtn = null, nameBtn = null;
 export const setCoopLabel = (t) => set(coopBtn, t);
-export function updateHub({ tokens, runs, wins, boons }) {
+export function updateHub({ tokens, runs, wins, boons, name }) {
   if (!hubStats) return;
+  set(nameBtn, name ? `\u270e ${name}` : "\u270e Your name");
   set(hubStats, `Rift Tokens ${tokens}  \u00b7  Runs ${runs}  \u00b7  Wins ${wins}`);
   set(nextEl, boons.length ? `Next run: ${boons.map((id) => BOONS.find((b) => b.id === id)?.name ?? id).join(", ")}` : "");
 }
@@ -372,7 +393,7 @@ export function showLobby(model) {
   const me = cur;
   const refresh = () => {
     if (cur !== me) return;
-    const { role, code, players, status } = model.info();
+    const { role, code, players, status, names } = model.info();
     box.replaceChildren(el("h2", "", "Co-op"));
     if (!role) {
       const input = el("input", "code-in");
@@ -382,6 +403,7 @@ export function showLobby(model) {
       box.append(el("p", "", "Play with up to 3 friends. Create a game and share its code, or type a friend's code."), row);
     } else {
       box.append(el("p", "code", code), el("p", "", `${players} / 4 players \u00b7 ${role === "host" ? "you are the host: Enter the rift when ready" : "waiting for the host to enter the rift"}`));
+      if (names.length) box.append(el("p", "names", names.join("  \u00b7  ")));
       const row = el("div", "choices");
       row.append(button("card", "Leave", model.onLeave), button("card", "Done", () => me.close(null)));
       box.append(row);
@@ -391,6 +413,21 @@ export function showLobby(model) {
   };
   refresh();
   return { done, refresh };
+}
+
+// The player's name: resolves with what was typed (Save) or null (Back).
+export function showName(current) {
+  const box = el("div", "dialog name");
+  const done = openDialog("name", box);
+  const me = cur;
+  hideHub(done);
+  const input = el("input", "name-in");
+  Object.assign(input, { value: current, maxLength: 12, placeholder: "Name", autocomplete: "off", spellcheck: false });
+  const row = el("div", "choices");
+  row.append(button("card", "Save", () => me.close(input.value)), button("card", "Back", () => me.close(null)));
+  box.append(el("h2", "", "Your name"), el("p", "", "Co-op teammates see it over your head and in the lobby. Up to 12 letters."), input, row);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") me.close(input.value); });
+  return done;
 }
 
 // A boss's reward: 3 free perks; resolves with the picked id (null if it was closed by something else).

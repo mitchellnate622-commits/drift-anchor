@@ -4,6 +4,9 @@ export const MAX_PLAYERS = 4;
 export const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no I, L, O, 0 or 1
 export const REVIVE = { range: 1.5, time: 2, hp: 0.3 };
 
+// A typed player name: no control characters, trimmed, at most 12 characters ("" when none).
+export const cleanName = (s) => (typeof s === "string" ? s.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 12) : "");
+
 export const makeCode = (rand = Math.random) => Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(rand() * CODE_CHARS.length)]).join("");
 
 // A typed code, upper-cased with separators and spaces dropped; null unless it is exactly 4 code characters.

@@ -17,7 +17,10 @@ const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)]; // main.js inde
 // instance matrices. Slots are refilled in list order every frame; only the changed slot range is uploaded.
 // Past cap, an enemy still simulates but isn't drawn.
 function createCrowd(scene, kind, cap) {
-  const geom = enemyTemplate(kind).geometry;
+  // Its own geometry object over the template's buffers: each crowd (one per co-op room kit) needs its own aPose.
+  const src = enemyTemplate(kind).geometry, geom = new THREE.BufferGeometry();
+  for (const k in src.attributes) geom.setAttribute(k, src.attributes[k]);
+  geom.setIndex(src.index);
   const pose = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
   geom.setAttribute("aPose", pose);
   const body = new THREE.InstancedMesh(geom, createActorMaterial(kind), cap);
