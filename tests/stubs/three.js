@@ -6,4 +6,4 @@ const any = new Proxy(function () {}, {
   apply: () => any,
   construct: () => any,
 });
-export const InstancedBufferAttribute = any, InstancedMesh = any, ShaderMaterial = any, PlaneGeometry = any, DynamicDrawUsage = 0;
+export const BufferGeometry = any, InstancedBufferAttribute = any, InstancedMesh = any, ShaderMaterial = any, PlaneGeometry = any, DynamicDrawUsage = 0;

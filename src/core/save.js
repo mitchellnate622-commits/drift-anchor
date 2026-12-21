@@ -2,6 +2,7 @@ import { cleanKeys, DEFAULT_KEYS } from "./keys.js";
 import { BOONS, MAX_BOONS } from "./meta.js";
 import { MOB_IDS } from "./bestiary.js";
 import { KIT_IDS } from "./combat.js";
+import { cleanName } from "./coop.js";
 
 // Boons taken out of the game, with the tokens a save that had picked one gets back.
 export const REMOVED_BOONS = { head_start: 3, iron_coat: 4 };
@@ -15,6 +16,7 @@ export const defaultSave = () => ({
   version: SAVE_VERSION, rev: 0, tokens: 0, boons: [], runs: 0, wins: 0, // rev: bumped by every save, orders saves
   bestiary: {}, // enemy kind -> times defeated (Mob Info sheets)
   hero: "wanderer", // the picked hero (core/combat KITS)
+  name: "", // the player's name, shown to co-op teammates
   settings: { quality: null, sens: 1, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: { ...DEFAULT_KEYS } },
 });
 
@@ -41,6 +43,7 @@ export function migrate(raw) {
     out.boons = picked.filter((id) => BOONS.some((b) => b.id === id)).slice(0, MAX_BOONS);
   }
   if (KIT_IDS.includes(raw.hero)) out.hero = raw.hero;
+  out.name = cleanName(raw.name);
   if (isObj(raw.bestiary)) for (const id of MOB_IDS) { const n = nonNegInt(raw.bestiary[id]); if (n) out.bestiary[id] = n; }
   const s = isObj(raw.settings) ? raw.settings : {};
   const o = out.settings;

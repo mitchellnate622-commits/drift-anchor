@@ -728,10 +728,14 @@ const scenarios = {
     await page.waitForFunction((id) => !window.__game.coop.players().find((p) => p.id === id).dead, gid, { timeout: 10000 });
     await g.waitForFunction(() => !window.__game.coop.mirror().dead, null, { timeout: 5000 });
 
-    // Through a door: the whole team moves, and the guest's room follows.
+    // Through a door: only the host moves; the guest stays until it walks through too (into the fight, shut in).
+    const startRoom = await page.evaluate(() => window.__game.run.roomId());
     const dir = await page.evaluate(() => { const q = window.__game; return Object.keys(q.run.rooms()[q.run.roomId()].doors)[0]; });
     assert(await page.evaluate((d) => window.__game.run.enterDoor(d), dir), "the start room's door opens");
     const roomId = await page.evaluate(() => window.__game.run.roomId());
+    await page.waitForTimeout(400);
+    assert((await g.evaluate(() => window.__game.coop.mirror().room)) === startRoom, "the guest is not pulled along");
+    assert(await page.evaluate(([id, d]) => window.__game.coop.enterDoor(id, d), [gid, dir]), "the guest follows through the same door");
     await g.waitForFunction((r) => window.__game.coop.mirror().room === r, roomId, { timeout: 5000 });
     await page.waitForTimeout(600);
     const [nh, ng] = [await page.evaluate(() => window.__game.enemies().length), await g.evaluate(() => window.__game.enemies().length)];
@@ -783,6 +787,7 @@ const scenarios = {
         }
         await page.evaluate(() => document.querySelector("#overlay .dialog[data-kind=altar] .card:last-child")?.click()); // the host leaves its own altar
         assert(await page.evaluate((dd) => window.__game.run.enterDoor(dd), d), `door ${d} from ${here}`);
+        assert(await page.evaluate(([id, dd]) => window.__game.coop.enterDoor(id, dd), [gid, d]), `the guest follows: door ${d} from ${here}`);
         here = rooms[here].doors[d];
         await page.waitForTimeout(200);
       }
