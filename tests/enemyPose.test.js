@@ -60,19 +60,46 @@ test("flash follows flashT", () => {
   assert.equal(pose({ flashT: -0.1 })[3], 0);
 });
 
-test("walk advances only while moving", () => {
-  const e = mk({});
+test("a walker's legs follow the ground it covers, not the clock", () => {
+  const e = mk({ x: 0, z: 0 });
+  const out = [0, 0, 0, 0];
+  enemyPose(e, 0, out);
+  e.x = 0.2;
+  enemyPose(e, 0.5, out);
+  const w = out[0];
+  near(w, 0.2 * 2.5);
+  enemyPose(e, 1, out); // standing still (in place, or winding up): the legs stay put
+  assert.equal(out[0], w);
+  e.x = 0.3; // a slow sidestep moves them a little
+  enemyPose(e, 1.1, out);
+  near(out[0], w + 0.1 * 2.5);
+  e.x = 5; // a blink is no step
+  enemyPose(e, 1.2, out);
+  near(out[0], w + 0.1 * 2.5);
+});
+
+test("a flier flaps while it moves, hovering in place too", () => {
+  const e = mk({ kind: "bat", x: 0, z: 0 });
   const out = [0, 0, 0, 0];
   enemyPose(e, 0, out);
   enemyPose(e, 0.5, out);
-  const w = out[0];
-  assert.ok(w > 0);
-  e.state = "windup"; e.t = 0.3;
-  enemyPose(e, 1, out);
-  assert.equal(out[0], w);
-  e.state = "move";
-  enemyPose(e, 1.1, out);
-  assert.ok(out[0] > w);
+  assert.ok(out[0] > 0);
+});
+
+test("the Verdant Ruin's poses", () => {
+  let o = pose({ kind: "goblin", state: "windup", t: 0.175 });
+  assert.equal(o[1], A.windup); near(o[2], 0.5);
+  assert.equal(pose({ kind: "goblin", state: "recover", t: 0.125 })[1], A.strike);
+  assert.equal(pose({ kind: "goblin", state: "flee", t: 1 })[1], A.none);
+  o = pose({ kind: "golem", state: "windup", t: 0.45 });
+  assert.equal(o[1], A.slam); near(o[2], 0.5);
+  assert.equal(pose({ kind: "mage", cd: 0.3 })[1], A.draw);
+  assert.equal(pose({ kind: "beetle", state: "recover", t: 1.1 })[1], A.strike);
+  assert.equal(pose({ kind: "beetle", state: "recover", t: 0.5 })[1], A.none);
+  assert.equal(pose({ kind: "troll", state: "sweep", t: 0.35 })[1], A.sweep);
+  assert.equal(pose({ kind: "troll", state: "throw", t: 0.3 })[1], A.draw);
+  assert.equal(pose({ kind: "troll", state: "recover", t: 0.4, threw: true })[1], A.strike);
+  assert.equal(pose({ kind: "troll", state: "recover", t: 0.4 })[1], A.recover);
 });
 
 test("out array is reused", () => {

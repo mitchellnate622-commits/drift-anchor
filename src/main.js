@@ -515,7 +515,7 @@ function guestEnd(m) {
   if (m.won) { save.wins++; hero.setVictory(true); }
   persist();
   state = "end";
-  ui.showEnd({ won: m.won, motesEarned: mirror.econ.m, tokens: m.tokens }).then(() => { if (state === "end" && mirror) goHub(); });
+  ui.showEnd({ won: m.won, motesEarned: mirror.econ.m, tokens: m.tokens, win: def.win }).then(() => { if (state === "end" && mirror) goHub(); });
 }
 // The host closed the game: a run in progress is banked as a loss.
 function hostLeft() {
@@ -786,7 +786,7 @@ function startRun(seed, boons = [], guests = []) {
     if (res.won) { save.wins++; hero.setVictory(true); }
     persist();
     state = "end";
-    ui.showEnd(res).then(() => { if (run === me) goHub(); });
+    ui.showEnd({ ...res, win: def.win }).then(() => { if (run === me) goHub(); });
   });
   state = "run";
   paused = false;

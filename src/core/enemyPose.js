@@ -2,19 +2,24 @@ import { ENEMIES, BOSS, BOSSES } from "./combat.js";
 
 export const ACTIONS = { none: 0, windup: 1, strike: 2, recover: 3, swoop: 4, draw: 5, slam: 6, sweep: 7, stagger: 8, die: 9 };
 const A = ACTIONS, DIE = 0.35, STAGGER = 0.6, DRAW = 0.6, SHOT_REC = 0.25, STRIKE = 0.15, KREC = 0.7;
-const SPEED = { knight: ENEMIES.knight.speed, gargoyle: ENEMIES.gargoyle.speed * 0.6, archer: 2.4, [BOSS.id]: 1.5,
-  burrower: ENEMIES.burrower.speed, shardling: 2.2, bat: ENEMIES.bat.speed * 0.6, deep_maw: 0 };
-const STRIDE = 2.5; // walk radians per world unit travelled
+// Fliers flap at a set pace while they move (hovering too); walkers' legs follow the ground they actually cover.
+const FLAP = { gargoyle: ENEMIES.gargoyle.speed * 0.6, bat: ENEMIES.bat.speed * 0.6 };
+const STRIDE = 2.5, STEP_MAX = 0.5; // walk radians per world unit travelled; a jump past STEP_MAX (spawn, blink) is no step
+export const GOBLIN_STAB = 0.25, BEETLE_NIP = 0.2, GOLEM_REC = 1.0, TROLL_REC = 0.8;
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 // Writes [walk, action, p, flash] into out. Mutates the enemy record (owned by the game) only for
-// bookkeeping: e.walkPh / e.lastT (walk phase advances by (t - lastT) * speed only while state is "move")
+// bookkeeping: e.walkPh / e.lastT / e.lastX / e.lastZ (a walker's phase advances with the distance it moved, a flier's
+// by (t - lastT) * its flap pace while state is "move")
 // and e.actState / e.actT0 (timer at entry to the current state, for gargoyle swoop progress).
 export function enemyPose(e, t, out) {
   const dt = e.lastT === undefined ? 0 : Math.max(0, t - e.lastT);
   e.lastT = t;
   if (e.state !== e.actState) { e.actState = e.state; e.actT0 = e.t; }
-  if (e.alive !== false && e.state === "move") e.walkPh = (e.walkPh || 0) + dt * (SPEED[e.kind] || 0) * STRIDE;
+  const moved = e.lastX === undefined ? 0 : Math.hypot(e.x - e.lastX, e.z - e.lastZ);
+  e.lastX = e.x; e.lastZ = e.z;
+  if (e.alive !== false && FLAP[e.kind] !== undefined) { if (e.state === "move") e.walkPh = (e.walkPh || 0) + dt * FLAP[e.kind] * STRIDE; }
+  else if (e.alive !== false && moved < STEP_MAX) e.walkPh = (e.walkPh || 0) + moved * STRIDE;
   let a = A.none, p = 0;
   const s = e.state;
   if (e.dieT > 0) { a = A.die; p = 1 - e.dieT / DIE; }
@@ -46,6 +51,25 @@ export function enemyPose(e, t, out) {
     else if (s === "stuck") { a = A.recover; p = 1 - e.t / W.stuck; }
     else if (s === "dive") { a = A.swoop; p = 1 - e.t / W.dive.time; }
     else if (s === "shock") { a = A.sweep; p = e.ringR / W.dive.ring; }
+  } else if (e.kind === "goblin") {
+    if (s === "windup") { a = A.windup; p = 1 - e.t / ENEMIES.goblin.windup; }
+    else if (s === "recover") { a = A.strike; p = 1 - e.t / GOBLIN_STAB; }
+  } else if (e.kind === "beetle") {
+    if (s === "windup") { a = A.windup; p = 1 - e.t / ENEMIES.beetle.windup; }
+    else if (s === "recover" && e.t > ENEMIES.beetle.cd - BEETLE_NIP) { a = A.strike; p = 1 - (e.t - ENEMIES.beetle.cd + BEETLE_NIP) / BEETLE_NIP; }
+  } else if (e.kind === "mage") {
+    const M = ENEMIES.mage, rec = M.fireCd - SHOT_REC;
+    if (e.cd <= DRAW) { a = A.draw; p = 1 - e.cd / DRAW; }
+    else if (e.cd > rec) { a = A.recover; p = 1 - (e.cd - rec) / SHOT_REC; }
+  } else if (e.kind === "golem") {
+    if (s === "windup") { a = A.slam; p = 1 - e.t / ENEMIES.golem.windup; }
+    else if (s === "recover") { a = A.recover; p = 1 - e.t / GOLEM_REC; }
+  } else if (e.kind === "troll") {
+    const T = BOSSES.troll;
+    if (s === "sweep") { a = A.sweep; p = 1 - e.t / T.sweep.windup; }
+    else if (s === "throw") { a = A.draw; p = 1 - e.t / T.rock.windup; }
+    else if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
+    else if (s === "recover") { a = e.threw ? A.strike : A.recover; p = 1 - e.t / TROLL_REC; } // after a throw: the arm comes down
   } else if (e.kind === BOSS.id) {
     if (s === "slam") { a = A.slam; p = 1 - e.t / 0.8; }
     else if (s === "sweep") { a = A.sweep; p = 1 - e.t / 0.6; }

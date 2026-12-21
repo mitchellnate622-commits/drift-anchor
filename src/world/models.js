@@ -527,6 +527,99 @@ const BUILDERS = {
     for (const x of [-1, 1]) k.add(glow, place(new THREE.OctahedronGeometry(0.12, 0), 0.34 * x, 1.42, 0.5));
     for (const [x, z, r] of [[0, -0.2, 0], [-0.3, -0.4, -0.3], [0.3, -0.4, 0.3], [0, -0.6, 0]]) k.add(glow, place(Cone(0.09, 0.42, 5), x, 1.55, z, -0.4, 0, r));
   },
+  // A small green raider with big ears and a rusty knife (3); legs 1, 2, free arm 4.
+  goblin(k) {
+    const skin = mat("#6e9a3c"), cloth = mat("#5a3d26"), dark = mat("#1e1a1c"), steel = mat("#b9bcc4"), eye = mat("#ffd23f", true);
+    for (const x of [-1, 1]) {
+      k.add(cloth, place(Box(0.11, 0.4, 0.12), 0.1 * x, 0.2), x < 0 ? 1 : 2);
+      k.add(dark, place(Box(0.12, 0.05, 0.2), 0.1 * x, 0.03, 0.04), x < 0 ? 1 : 2);
+      k.add(skin, place(Cone(0.06, 0.32, 4), 0.24 * x, 1.02, 0, 0, 0, -x * Math.PI / 2)); // ears
+      k.add(eye, place(Box(0.05, 0.03, 0.02), 0.07 * x, 1.02, 0.2));
+      k.add(skin, place(Box(0.08, 0.36, 0.08), 0.27 * x, 0.62, 0.04), x > 0 ? 3 : 4);
+    }
+    k.add(skin, place(Ico(0.26), 0, 0.64, 0, 0, 0, 0, 1, 1.05, 0.9));
+    k.add(cloth, place(Cyl(0.22, 0.26, 0.2, 7, true), 0, 0.45));
+    k.add(skin, place(Ico(0.2), 0, 0.98, 0.04));
+    k.add(skin, place(Cone(0.04, 0.14, 4), 0, 0.96, 0.24, Math.PI / 2));
+    k.add(dark, place(Box(0.04, 0.1, 0.04), 0.27, 0.42, 0.1), 3);
+    k.add(steel, place(Box(0.03, 0.04, 0.3), 0.27, 0.42, 0.28), 3);
+  },
+  // A hooded caster in a moss-grey robe; the staff arm (1) raises its glowing orb, the free hand (2) reaches out.
+  mage(k) {
+    const robe = mat("#4a5a48"), trim = mat("#c9b27a"), hood = mat("#2f3a30"), dark = mat("#141616"), wood = mat("#6b4a2b"), glow = mat("#9dff6a", true);
+    k.add(robe, place(Cyl(0.18, 0.34, 1.1, 8, true), 0, 0.55));
+    k.add(trim, place(Cyl(0.345, 0.35, 0.06, 8, true), 0, 0.04));
+    k.add(robe, place(Cyl(0.16, 0.19, 0.45, 8, true), 0, 1.32));
+    k.add(hood, place(Cone(0.21, 0.5, 8), 0, 1.8, -0.02));
+    k.add(dark, place(Ico(0.12), 0, 1.64, 0.05));
+    k.add(trim, place(Box(0.06, 0.8, 0.02), 0, 1.0, 0.27, 0.15));
+    for (const x of [-1, 1]) {
+      k.add(glow, place(Box(0.04, 0.02, 0.02), 0.045 * x, 1.66, 0.16));
+      k.add(robe, place(Box(0.1, 0.5, 0.1), 0.24 * x, 1.22, 0.08, -0.3), x > 0 ? 1 : 2);
+    }
+    k.add(wood, place(Cyl(0.025, 0.025, 1.7, 6), 0.3, 0.95, 0.22), 1);
+    k.add(glow, place(Ico(0.1), 0.3, 1.84, 0.22), 1);
+  },
+  // A walking ruin: stone blocks under moss, a glowing rune on its front plate (the shell). Legs 1, 2; arms 3, 4.
+  golem(k) {
+    const stone = mat("#8a8a7e"), stone2 = mat("#6f7066"), moss = mat("#4f7a35"), glow = mat("#7dffb2", true);
+    for (const x of [-1, 1]) {
+      k.add(stone2, place(Box(0.3, 0.6, 0.32), 0.22 * x, 0.3), x < 0 ? 1 : 2);
+      k.add(stone, place(Ico(0.24), 0.6 * x, 1.5));
+      k.add(moss, place(Box(0.3, 0.1, 0.3), 0.6 * x, 1.68, -0.02));
+      k.add(stone, place(Box(0.26, 0.7, 0.26), 0.62 * x, 1.05, 0.04), x > 0 ? 3 : 4);
+      k.add(stone2, place(Box(0.34, 0.3, 0.34), 0.62 * x, 0.6, 0.06), x > 0 ? 3 : 4);
+      k.add(glow, place(Box(0.08, 0.04, 0.02), 0.08 * x, 1.8, 0.3));
+    }
+    k.add(stone2, place(Box(0.7, 0.3, 0.45), 0, 0.72));
+    k.add(stone, place(Box(0.95, 0.75, 0.6), 0, 1.25));
+    k.add(moss, place(Box(0.9, 0.14, 0.52), 0, 1.66, -0.06));
+    k.add(moss, place(Box(0.7, 0.5, 0.06), 0, 1.3, -0.32));
+    k.add(stone2, place(Box(0.8, 0.6, 0.08), 0, 1.25, 0.32));
+    k.add(glow, place(Box(0.18, 0.18, 0.02), 0, 1.3, 0.37, 0, 0, Math.PI / 4));
+    k.add(stone, place(Box(0.36, 0.3, 0.34), 0, 1.78, 0.12));
+  },
+  // A thorn beetle: a low glossy shell with a few thorns and glowing spots, three legs a side (1, 2).
+  beetle(k) {
+    const shell = mat("#2f5a4a"), belly = mat("#1c2a22"), dark = mat("#151a16"), thorn = mat("#a8b86a"), glow = mat("#d8ff5a", true);
+    k.add(shell, place(Sphere(0.28, 10, 7), 0, 0.22, 0, 0, 0, 0, 1, 0.55, 1.35));
+    k.add(belly, place(Sphere(0.14, 8, 6), 0, 0.2, 0.36));
+    k.add(dark, place(Box(0.012, 0.03, 0.6), 0, 0.37, -0.02));
+    for (const [x, z] of [[0, 0.05], [-0.1, -0.15], [0.1, -0.15], [0, -0.3]]) k.add(thorn, place(Cone(0.04, 0.16, 4), x, 0.4, z));
+    for (const x of [-1, 1]) {
+      k.add(glow, place(Box(0.06, 0.02, 0.06), 0.12 * x, 0.35, 0.12));
+      k.add(glow, place(Box(0.03, 0.02, 0.02), 0.06 * x, 0.24, 0.49));
+      k.add(dark, place(Cone(0.03, 0.14, 4), 0.06 * x, 0.17, 0.52, Math.PI / 2, 0, 0.3 * x));
+      for (const z of [-0.18, 0, 0.18]) k.add(dark, place(Box(0.3, 0.025, 0.025), 0.24 * x, 0.12, z, 0, 0, 0.45 * x), x < 0 ? 1 : 2);
+    }
+  },
+  // The Mossback Troll: hunched, a mossy hump, long arms; a stone-bound club dragged in the right hand (3), the left
+  // (4) throws. Authored at 1x, scaled up.
+  troll(k) {
+    const skin = mat("#6f8a6a"), moss = mat("#3f6a2a"), hide = mat("#5a4632"), dark = mat("#1a1612"), ivory = mat("#e8dcc4"), wood = mat("#5a3d26"), stone = mat("#8a8a7e"), eye = mat("#ffb347", true);
+    for (const x of [-1, 1]) {
+      k.add(skin, place(Cyl(0.13, 0.11, 0.55, 8), 0.2 * x, 0.28), x < 0 ? 1 : 2);
+      k.add(dark, place(Box(0.24, 0.1, 0.32), 0.2 * x, 0.05, 0.06), x < 0 ? 1 : 2);
+      k.add(skin, place(Ico(0.2), 0.5 * x, 1.45));
+      const arm = x > 0 ? 3 : 4;
+      k.add(skin, place(Cyl(0.12, 0.1, 0.55, 8), 0.55 * x, 1.15, 0.05), arm);
+      k.add(skin, place(Cyl(0.11, 0.13, 0.5, 8), 0.58 * x, 0.7, 0.1), arm);
+      k.add(skin, place(Ico(0.13), 0.58 * x, 0.42, 0.12), arm);
+      k.add(ivory, place(Cone(0.03, 0.12, 4), 0.09 * x, 1.47, 0.55));
+      k.add(eye, place(Box(0.05, 0.03, 0.02), 0.08 * x, 1.58, 0.55));
+    }
+    k.add(hide, place(Cyl(0.32, 0.4, 0.3, 8, true), 0, 0.68));
+    k.add(skin, place(Sphere(0.45, 10, 8), 0, 0.95, 0.05, 0, 0, 0, 1, 0.9, 0.9));
+    k.add(skin, place(Sphere(0.48, 10, 8), 0, 1.32, -0.08));
+    k.add(moss, place(new THREE.SphereGeometry(0.52, 10, 6, 0, Math.PI * 2, 0, 1.2), 0, 1.36, -0.16, -0.5));
+    for (const [x, z] of [[-0.2, -0.45], [0.15, -0.5], [0, -0.3], [0.3, -0.25]]) k.add(moss, place(Cone(0.08, 0.25, 5), x, 1.78, z, -0.4));
+    k.add(skin, place(Ico(0.22), 0, 1.52, 0.38));
+    k.add(skin, place(Box(0.3, 0.1, 0.2), 0, 1.38, 0.45));
+    k.add(skin, place(Cone(0.06, 0.14, 5), 0, 1.52, 0.62, Math.PI / 2));
+    // The club, from the right fist forward and down to the floor (dir (0, -0.3, 0.95)).
+    k.add(wood, place(Cyl(0.05, 0.12, 1.1, 7), 0.58, 0.26, 0.64, 1.875), 3);
+    k.add(stone, place(Ico(0.16), 0.58, 0.1, 1.12), 3);
+  },
   // A giant animated suit of armor with nothing inside but embers. Authored at 1x, scaled up.
   hollow_regent(k) {
     const steel = mat("#686f92"), gold = mat("#d0a548"), cape = mat("#5a2742"), dark = mat("#141218"), ember = mat("#ff8a3d", true);
@@ -564,8 +657,9 @@ const BUILDERS = {
     k.add(gold, place(Ico(0.05), 0, 1.38, 0.42), 5);
   },
 };
-const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5 };
-const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75, deep_maw: 0.9 };
+const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5, golem: 1.25, troll: 1.8 };
+const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75, deep_maw: 0.9,
+  goblin: 0.38, mage: 0.42, golem: 0.62, beetle: 0.32, troll: 0.62 };
 
 // Joint pivots per kind, in the model's own (unscaled) space, indexed by part id; [0] is the root the whole
 // body leans and sinks about. Knight [5] is the sword hand (the wrist turns the blade inside the arm's swing).
@@ -578,6 +672,11 @@ export const ENEMY_PIVOTS = {
   shardling: [[0, 0, 0], [0.34, 0.8, 0.02]],
   bat: [[0, 0.2, 0], [-0.06, 0.22, 0], [0.06, 0.22, 0]],
   deep_maw: [[0, 0.82, 0]],
+  goblin: [[0, 0, 0], [-0.1, 0.4, 0], [0.1, 0.4, 0], [0.27, 0.8, 0.04], [-0.27, 0.8, 0.04]],
+  mage: [[0, 0, 0], [0.24, 1.45, 0.08], [-0.24, 1.45, 0.08]],
+  golem: [[0, 0, 0], [-0.22, 0.6, 0], [0.22, 0.6, 0], [0.6, 1.5, 0], [-0.6, 1.5, 0]],
+  beetle: [[0, 0, 0], [-0.12, 0.16, 0], [0.12, 0.16, 0]],
+  troll: [[0, 0, 0], [-0.2, 0.55, 0], [0.2, 0.55, 0], [0.5, 1.45, 0], [-0.5, 1.45, 0]],
 };
 export const GLOW_PART = 16; // added to a glowing piece's part id
 

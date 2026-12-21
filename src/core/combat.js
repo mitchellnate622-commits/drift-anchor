@@ -22,7 +22,7 @@ export function aimSlope(fromY, target, dist, speed = 0) {
   const feet = vy || y0 > (target.floorY ?? 0) ? Math.max(target.floorY ?? 0, y0 + vy * t - 0.5 * JUMP.g * t * t) : y0;
   return (feet + 1.0 - fromY) / dist;
 }
-export const RIFT_BLADE = { combo: [10, 10, 18], swing: 0.45, comboWindow: 0.65, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
+export const RIFT_BLADE = { combo: [12, 12, 20], swing: 0.45, comboWindow: 0.65, range: 2.2, arcDeg: 100, skill: { name: "Spin slash", dmg: 25, radius: 3, cd: 6 } };
 // The playable heroes. hp and move (x the base move speed) set the run's base stats (loot.js computeStats). A melee kit
 // swings like the Rift Blade (range and arcDeg per combo hit when arrays); a shot kit looses one shot per `every` s
 // at its aim (hitscan: instant, pierces a line to range, stopped by walls). skill.kind picks the skill in hero.js.
@@ -30,7 +30,7 @@ export const KITS = {
   wanderer: { id: "wanderer", name: "The Wanderer", role: "Balanced blade", weapon: "Rift Blade", hp: 100, move: 1, melee: RIFT_BLADE,
     skill: { kind: "spin", ...RIFT_BLADE.skill, text: "Spin slash: 25 to everything within 3 m." }, text: "Three heavy two-handed slashes, the last one hardest." },
   archer: { id: "archer", name: "The Archer", role: "Ranged, keep moving", weapon: "bow", hp: 85, move: 1,
-    shot: { dmg: 9, every: 0.35, range: 14, speed: 26, pierceEvery: 3 },
+    shot: { dmg: 8, every: 0.35, range: 14, speed: 26, pierceEvery: 3 },
     skill: { kind: "rain", name: "Arrow Rain", dmg: 30, radius: 3, delay: 0.35, range: 14, cd: 7, text: "Arrow Rain: 30 to everything in a 3 m circle at your target." },
     text: "An arrow at your target every 0.35 s, up to 14 m away. Every third one goes through." },
   rogue: { id: "rogue", name: "The Rogue", role: "Fast and fragile", weapon: "daggers", hp: 80, move: 1.15,
@@ -38,7 +38,7 @@ export const KITS = {
     skill: { kind: "smoke", name: "Smoke Step", range: 8, iframes: 0.5, cd: 6, text: "Smoke Step: vanish and appear behind the nearest enemy. Your next hit counts from behind." },
     text: "A quick four-hit dagger combo. Hits from behind deal double." },
   spear: { id: "spear", name: "The Spear", role: "Long reach", weapon: "spear", hp: 110, move: 0.95,
-    melee: { combo: [12, 12, 22], swing: 0.5, comboWindow: 0.7, range: [3.2, 3.2, 2.6], arcDeg: [40, 40, 200] },
+    melee: { combo: [12, 12, 22], swing: 0.55, comboWindow: 0.7, range: [3.2, 3.2, 2.6], arcDeg: [40, 40, 200] },
     skill: { kind: "charge", name: "Skewer Charge", dmg: 25, dist: 6, time: 0.3, width: 1.1, cd: 6, text: "Skewer Charge: lunge 6 m, 25 to every enemy on the way." },
     text: "Two long thrusts that reach 3.2 m, then a wide sweep." },
   monk: { id: "monk", name: "The Martial Artist", role: "Up close, gets faster", weapon: "fists", hp: 100, move: 1.05,
@@ -46,9 +46,9 @@ export const KITS = {
     skill: { kind: "palm", name: "Palm Burst", dmg: 30, range: 4, arcDeg: 70, cd: 6, text: "Palm Burst: a shockwave, 30 to everything in a 4 m cone." },
     text: "A five-hit combo of punches and kicks. Each hit adds Flow: +5% attack and move speed, up to 5, lost when you're hit." },
   marksman: { id: "marksman", name: "The Marksman", role: "Slow, heavy shots", weapon: "rifle", hp: 90, move: 0.95,
-    shot: { dmg: 28, every: 0.9, range: 18, hitscan: true, far: { dist: 8, mul: 1.5 } },
+    shot: { dmg: 24, every: 0.9, range: 18, hitscan: true, far: { dist: 8, mul: 1.25 } },
     skill: { kind: "round", name: "Overcharged Round", dmg: 60, burst: 30, radius: 2.5, cd: 7, text: "Overcharged Round: 60 through a whole line, bursting for 30 where it stops." },
-    text: "A heavy shot every 0.9 s that goes through every enemy in a line. +50% damage past 8 m." },
+    text: "A heavy shot every 0.9 s that goes through every enemy in a line. +25% damage past 8 m." },
 };
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
@@ -67,6 +67,14 @@ export const ENEMIES = {
   burrower: { hp: 30, dmg: 14, speed: 3.4, warn: 0.8, radius: 1.0, up: 1.0, rest: 1.5 },
   shardling: { hp: 22, dmg: 7, shardSpeed: 10, fireCd: 2.4, keepDist: 6, spread: 15 },
   bat: { hp: 8, dmg: 6, speed: 6, swoopCd: 2.2 },
+  // The Verdant Ruin. Goblins come 2 to a slot: dart in, stab after `windup` s, run off for `flee` s. A ruin mage keeps
+  // its distance and looses a slow orb that turns toward its target (`home` rad/s); a hero within `blinkAt` m makes it
+  // blink `blink` m away. A stone golem's front (its shell) takes `shell` of each hit; it slams a ring of `radius`
+  // round itself after a `windup` s ring (jump it). Beetles come 3 to a slot, zigzag in and nip after a `windup` s rear.
+  goblin: { hp: 18, dmg: 8, speed: 4.4, range: 1.3, windup: 0.35, flee: 1.4 },
+  mage: { hp: 24, dmg: 10, orbSpeed: 5, home: 1.2, fireCd: 3, keepDist: 7, blinkAt: 2.5, blink: 6, blinkCd: 4 },
+  golem: { hp: 70, dmg: 16, speed: 1.8, radius: 2.2, windup: 0.9, cd: 2.5, shell: 0.5 },
+  beetle: { hp: 10, dmg: 5, speed: 4.6, range: 0.9, windup: 0.25, cd: 1.2 },
 };
 // Each world's boss. At summonAt of its health a boss calls `summon` slots of summonKind (a bat slot is 3 bats).
 // The Deep Maw: burrows (chase s), erupts under a hero after a ring (warn s), stays up (up s) and spits 5 gems from
@@ -77,6 +85,10 @@ export const BOSSES = {
   hollow_regent: { id: "hollow_regent", name: "The Hollow Regent", hp: 600, slam: { dmg: 20, radius: 3.5, cd: 4 }, sweep: { dmg: 15, range: 5, cd: 6 }, summonAt: 0.5, summon: 2, summonKind: "knight" },
   deep_maw: { id: "deep_maw", name: "The Deep Maw", hp: 450, chase: 2.2, speed: 5, erupt: { dmg: 22, radius: 1.6, warn: 1.2 }, up: 4,
     spit: { n: 5, spread: 40, dmg: 8, speed: 10, tell: 0.8, at: [0.8, 2.4] }, crown: 0.25, dive: { time: 1.3, height: 4, dmg: 18, ring: 6, speed: 7 }, stuck: 3, summonAt: 0.5, summon: 2, summonKind: "bat" },
+  // The Mossback Troll: sweeps its club (wind-up `windup` s, jump it) when close, else throws a boulder that lands where
+  // its ring was after `flight` s (two at once after it calls its goblins). Unhit for `regen.after` s, it heals `per`/s.
+  troll: { id: "troll", name: "The Mossback Troll", hp: 650, speed: 2, sweep: { dmg: 18, range: 3.2, arc: 160, windup: 0.7, cd: 3.5 },
+    rock: { dmg: 20, radius: 1.8, windup: 0.6, flight: 1.1, cd: 4.5 }, regen: { after: 3, per: 6 }, summonAt: 0.5, summon: 2, summonKind: "goblin" },
 };
 export const BOSS = BOSSES.hollow_regent; // the keep's (older callers)
 export const isBoss = (kind) => kind in BOSSES;

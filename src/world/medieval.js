@@ -111,6 +111,7 @@ export const MEDIEVAL = {
     roof.add(wood, place(new THREE.PlaneGeometry(2 * (W + T), 2 * (D + T)), 0, BODY, 0, Math.PI / 2));
     for (let x = -W + 1.5; x < W; x += 3) roof.add(dark, place(Box(0.35, 0.35, 2 * D + 2 * T), x, BODY - 0.18, 0));
   },
+  win: "The keep falls quiet. The Anchor holds.",
   intro: [
     "A storybook keep, half burned, half remembered.",
     "Its armor still stands guard long after its people left.",
