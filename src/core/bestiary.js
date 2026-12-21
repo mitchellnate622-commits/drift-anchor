@@ -1,4 +1,4 @@
-import { ENEMIES, BOSSES, RIFT_BLADE } from "./combat.js";
+import { ENEMIES, BOSSES, KITS } from "./combat.js";
 
 // Mob Info sheets: one entry per enemy kind. dmg and spd are plain words written from the combat numbers (the hero
 // runs 5 m/s); health comes straight from combat.js.
@@ -31,7 +31,7 @@ export const MOBS = {
 };
 export const MOB_IDS = Object.keys(MOBS);
 export const mobHp = (kind) => (BOSSES[kind] ?? ENEMIES[kind]).hp;
-export const mobHits = (kind) => Math.ceil(mobHp(kind) / RIFT_BLADE.combo[0]); // plain blade hits, no perks
+export const mobHits = (kind, kit = KITS.wanderer) => Math.ceil(mobHp(kind) / (kit.melee?.combo[0] ?? kit.shot.dmg)); // the hero's plain first hits, no perks
 
 // Counts one defeat in book ({ kind: count }). True the first time: a new entry.
 export function recordKill(book, kind) {

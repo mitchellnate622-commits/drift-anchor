@@ -157,3 +157,17 @@ test("air pose: knee up rising, legs reaching down falling, an air slash tucks b
   const land = heroPose({ landT: 0.09 }, createPose());
   assert.ok(land.y < -0.1 && land.lThigh.x < -0.3 && land.lShin.x > 0.5, "landing: a crouch, knees forward");
 });
+
+test("every hero's stance, attacks and skill pose finite and settle back to the stance", () => {
+  const kits = ["archer", "rogue", "spear", "monk", "marksman"], combos = { archer: 1, rogue: 4, spear: 3, monk: 5, marksman: 1 };
+  for (const kit of kits) {
+    const still = at({ kit });
+    for (const action of ["swing", "skill", "dash", "airslash"]) for (let combo = 0; combo < combos[kit]; combo++) for (let p = 0; p <= 1.0001; p += 0.05) {
+      const o = at({ kit, action, combo, p });
+      for (const j of JOINTS) for (const ax of "xyz") assert.ok(Number.isFinite(o[j][ax]), `${kit} ${action} ${combo} ${p} ${j}`);
+    }
+    const end = at({ kit, action: "swing", combo: 0, p: 1 }); // the envelope is 0 at p = 1
+    for (const j of JOINTS) assert.ok(Math.abs(end[j].x - still[j].x) < 1e-9, `${kit} ${j}`);
+  }
+  assert.notDeepEqual(at({ kit: "monk" }).rFore, at({}).rFore); // fists up, not the blade guard
+});

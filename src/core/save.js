@@ -1,6 +1,7 @@
 import { cleanKeys, DEFAULT_KEYS } from "./keys.js";
 import { BOONS, MAX_BOONS } from "./meta.js";
 import { MOB_IDS } from "./bestiary.js";
+import { KIT_IDS } from "./combat.js";
 
 // Boons taken out of the game, with the tokens a save that had picked one gets back.
 export const REMOVED_BOONS = { head_start: 3, iron_coat: 4 };
@@ -13,6 +14,7 @@ const KEY = "drift-anchor-save";
 export const defaultSave = () => ({
   version: SAVE_VERSION, rev: 0, tokens: 0, boons: [], runs: 0, wins: 0, // rev: bumped by every save, orders saves
   bestiary: {}, // enemy kind -> times defeated (Mob Info sheets)
+  hero: "wanderer", // the picked hero (core/combat KITS)
   settings: { quality: null, sens: 1, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: { ...DEFAULT_KEYS } },
 });
 
@@ -38,6 +40,7 @@ export function migrate(raw) {
     for (const id of picked) out.tokens += REMOVED_BOONS[id] ?? 0; // refunded once: the ids are dropped just below
     out.boons = picked.filter((id) => BOONS.some((b) => b.id === id)).slice(0, MAX_BOONS);
   }
+  if (KIT_IDS.includes(raw.hero)) out.hero = raw.hero;
   if (isObj(raw.bestiary)) for (const id of MOB_IDS) { const n = nonNegInt(raw.bestiary[id]); if (n) out.bestiary[id] = n; }
   const s = isObj(raw.settings) ? raw.settings : {};
   const o = out.settings;

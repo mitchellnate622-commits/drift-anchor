@@ -1,3 +1,4 @@
+import { kitOf } from "./combat.js";
 export const BASE_STATS = {
   maxHp: 100, moveSpeed: 5, damageMul: 1, attackSpeedMul: 1, damageTakenMul: 1, rangeMul: 1,
   skillCdMul: 1, burnChance: 0, arcChance: 0, arcTargets: 0, healOnHit: 0, dashTrail: false, dashCharges: 1,
@@ -36,14 +37,14 @@ const BOON_STATS = {
   ember_blade: (s) => { s.burnChance = 1; s.emberBlade = true; },
   bulwark: (s) => { s.bulwark = true; },
   echo_step: (s) => { s.echoStep = true; },
-  glass_cannon: (s) => { s.damageMul = 2; s.maxHp = 50; }, // before the perks: Whetstone and Ward add on top
+  glass_cannon: (s) => { s.damageMul = 2; s.maxHp = Math.round(s.maxHp / 2); }, // before the perks: Whetstone and Ward add on top
   meteor_fall: (s) => { s.meteorDmg = 20; },
   reaper: (s) => { s.reaperDmg = 10; },
   overcharge: (s) => { s.skillCdMul *= 0.5; s.skillHpCost = 10; },
 };
 
-export function computeStats(perks = {}, boons = []) {
-  const s = { ...BASE_STATS };
+export function computeStats(perks = {}, boons = [], kit = "wanderer") {
+  const k = kitOf(kit), s = { ...BASE_STATS, maxHp: k.hp, moveSpeed: BASE_STATS.moveSpeed * k.move }; // the hero's own base
   for (const b of boons) BOON_STATS[b]?.(s);
   for (const p of PERKS) if (perks[p.id] > 0) p.apply(s, perks[p.id]);
   s.burnChance = Math.min(1, s.burnChance);

@@ -7,6 +7,8 @@ export const CAPS = {
 };
 
 const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9, ZAP = 10;
+// The heroes' own: a rifle tracer, a backstab mark, a punch's shock ring, Arrow Rain's volley, a smoke puff.
+const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15;
 const MOTE_MAX = 12; // particles in one burst
 const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16;
 // Blade trail: one ribbon of TRAIL_N segments; a sample lives TRAIL_LIFE s, the ribbon fades over TRAIL_FADE s after end().
@@ -97,7 +99,7 @@ function attrs(geom, n, spec) {
 // ghost: the hero's afterimage geometry (models.js userData.ghost); without it afterimage() does nothing.
 export function createFx(scene, caps, ghost = null) {
   const live = [], nums = [];
-  const pool = createPool(caps.effects, () => ({ kind: 0, t: 0, dur: 0, x: 0, z: 0, x1: 0, z1: 0, r: 0, e: null, seed: 0 }));
+  const pool = createPool(caps.effects, () => ({ kind: 0, t: 0, dur: 0, x: 0, z: 0, x1: 0, z1: 0, r: 0, e: null, seed: 0, aim: false, c: new THREE.Color() }));
   const numPool = createPool(caps.numbers, () => ({ x: 0, z: 0, n: 0, t: 0, heal: false }));
   const num = (x, z, n, heal) => {
     const d = numPool.acquire();
@@ -122,23 +124,52 @@ export function createFx(scene, caps, ghost = null) {
   rings.count = 0;
   for (const o of [points, lines, digits, rings]) { o.frustumCulled = false; scene.add(o); }
 
-  // Swing arcs: a few meshes reused round-robin, one geometry per arc width.
+  // Swing arcs: crescents a few meshes reused round-robin, one geometry per arc width. Each vertex knows how far
+  // along the swing it is (a: 0 where the swing starts, on the hero's right, 1 where it ends) and across the crescent (w: 0 inside, 1 at
+  // the edge); the shader reveals it behind a moving head, brightest at the head and the outer edge.
   const arcGeoms = new Map();
   const arcGeom = (deg) => {
     if (!arcGeoms.has(deg)) {
-      const len = (Math.min(deg, 360) * Math.PI) / 180;
-      arcGeoms.set(deg, new THREE.RingGeometry(0.3, 1, 24, 1, -Math.PI / 2 - len / 2, len).rotateX(-Math.PI / 2));
+      const len = (Math.min(deg, 360) * Math.PI) / 180, N = 28, pos = [], aw = [], idx = [];
+      for (let i = 0; i <= N; i++) {
+        const a = i / N, ang = -len / 2 + len * a, inner = 1 - (0.12 + 0.3 * Math.sin(Math.PI * Math.min(1, a * 1.15))); // thickest just past the middle
+        for (const w of [0, 1]) { const r = w ? 1 : inner; pos.push(Math.sin(ang) * r, 0, Math.cos(ang) * r); aw.push(a, w); }
+        if (i < N) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute("aw", new THREE.Float32BufferAttribute(aw, 2));
+      g.setIndex(idx);
+      arcGeoms.set(deg, g);
     }
     return arcGeoms.get(deg);
   };
+  const crescentMat = () => new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color() }, head: { value: 0 }, fade: { value: 1 } },
+    vertexShader: `attribute vec2 aw; varying vec2 vAw;
+      void main() { vAw = aw; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 color; uniform float head, fade; varying vec2 vAw;
+      void main() {
+        float behind = head - vAw.x;
+        if (behind < 0.0) discard;
+        float tail = clamp(1.0 - behind / 0.75, 0.0, 1.0), edge = pow(vAw.y, 3.0);
+        float i = tail * tail * (0.3 + 0.7 * edge) * fade;
+        gl_FragColor = vec4(mix(color, vec3(1.0), 0.6 * pow(tail, 6.0) * edge) * i, 1.0);
+      }`,
+    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  });
   const slashes = [];
   for (let i = 0; i < SLASHES; i++) {
-    const m = new THREE.Mesh(arcGeom(100), new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    const m = new THREE.Mesh(arcGeom(100), crescentMat());
+    m.rotation.order = "YXZ"; // turn to the facing, then roll about it (tilt)
     m.visible = false;
-    m.userData = { t: 0, dur: 0, r: 1, base: new THREE.Color() };
+    m.userData = { t: 0, dur: 0, r: 1 };
     scene.add(m);
     slashes.push(m);
   }
+  // The latest attack's direction, for the hit sparks it throws (aim()); old after AIM_LIFE s.
+  let aimF = 0, aimT = -1, clock = 0;
+  const AIM_LIFE = 0.6;
   let nextSlash = 0;
 
   // Blade trail ribbon. Sample i (0 newest) is vertices 2i (tip) and 2i+1 (toward the hilt). In the world scene,
@@ -164,8 +195,8 @@ export function createFx(scene, caps, ghost = null) {
     flush(tGeom, Math.max(0, tCount - 1) * 6);
   };
   const trail = {
-    begin(style) {
-      tBase.set(TRAIL_COLOR[style] ?? TRAIL_COLOR[0]);
+    begin(style, color) { // color: another hero's own glow in place of the Rift Blade's colours
+      tBase.set(color ?? TRAIL_COLOR[style] ?? TRAIL_COLOR[0]);
       tWidth = TRAIL_WIDTH[style] ?? TRAIL_WIDTH[0];
       tCount = 0; tFade = 1; tEnding = false;
       trailDraw();
@@ -208,7 +239,7 @@ export function createFx(scene, caps, ghost = null) {
   const add = (kind, dur, x, z) => {
     const f = pool.acquire();
     if (!f) return null;
-    f.kind = kind; f.t = 0; f.dur = dur; f.x = x; f.z = z; f.e = null; f.seed = Math.random() * 6.28;
+    f.kind = kind; f.t = 0; f.dur = dur; f.x = x; f.z = z; f.e = null; f.seed = Math.random() * 6.28; f.aim = false;
     live.push(f);
     return f;
   };
@@ -240,11 +271,31 @@ export function createFx(scene, caps, ghost = null) {
     get numbersActive() { return numPool.active; },
     resize(bufferHeight) { pointScale.value = bufferHeight / 2; },
     trail,
-    // A spark sized to the damage dealt.
+    // A spark sized to the damage dealt, thrown along the latest attack's direction (aim) while it's fresh.
     hitSpark(x, z, dmg = 10) {
       const f = add(SPARK, 0.3, x, z);
-      if (f) f.r = Math.min(2, Math.max(0.6, 0.6 + dmg / 25));
+      if (!f) return;
+      f.r = Math.min(2, Math.max(0.6, 0.6 + dmg / 25));
+      if (clock - aimT < AIM_LIFE) { f.aim = true; f.seed = aimF; }
     },
+    aim(facing) { aimF = facing; aimT = clock; }, // the hero's attacks call it before their hits land
+    setGhost(g) { for (const m of ghosts) m.geometry = g; }, // a new hero's afterimage silhouette
+    // A rifle shot: a bright line from the muzzle to where it stopped, a muzzle flash; color: a CSS colour.
+    tracer(x0, z0, x1, z1, color = "#ffd0bf") {
+      const f = add(TRACER, 0.16, x0, z0);
+      if (f) { f.x1 = x1; f.z1 = z1; f.c.set(color); }
+      self.aim(Math.atan2(x1 - x0, z1 - z0));
+    },
+    backstab(x, z) { add(MARK, 0.4, x, z); }, // a red cross on a hit from behind
+    punch(x, z) { add(PUNCH, 0.22, x, z); }, // a small shock ring where a fist or foot lands
+    // Arrow Rain: a ring where it will land and arrows falling into it for t s.
+    volley(x, z, r, t) {
+      const f = add(RAIN, t + 0.15, x, z);
+      if (f) { f.r = r; f.x1 = t; }
+    },
+    smoke(x, z) { add(SMOKE, 0.5, x, z); }, // a puff of violet smoke (Smoke Step)
+    // Palm Burst: a wide crescent low along the floor, and dust.
+    cone(x, z, facing, range, arcDeg, color) { self.slash(x, z, facing, range, arcDeg, color, 0.35, 0.6, 0); self.dust(x, z); },
     // One fading cyan silhouette of the hero, in the rest pose, at (x, z) facing `facing`.
     afterimage(x, z, facing) {
       if (!ghosts.length) return;
@@ -334,20 +385,24 @@ export function createFx(scene, caps, ghost = null) {
       const f = add(STRIP, 2, x0, z0);
       if (f) { f.x1 = x1; f.z1 = z1; }
     },
-    slash(x, z, facing, range, arcDeg, color, dur = 0.2) {
+    // A swing's crescent at height y, rolled by tilt about the facing (0 flat, pi/2 on edge for an overhead or a
+    // thrust); a roll past pi/2 mirrors it, so the swing runs the other way.
+    slash(x, z, facing, range, arcDeg, color, dur = 0.2, y = 1.0, tilt = 0) {
       const m = slashes[nextSlash];
       nextSlash = (nextSlash + 1) % SLASHES;
       m.geometry = arcGeom(arcDeg);
-      m.position.set(x, 1.0, z);
-      m.rotation.y = facing;
+      m.position.set(x, y, z);
+      m.rotation.set(0, facing, tilt);
       Object.assign(m.userData, { t: 0, dur, r: range });
-      m.userData.base.set(color);
+      m.material.uniforms.color.value.set(color);
       m.visible = true;
+      if (arcDeg < 360) self.aim(facing);
     },
     // dt: real time, for the visuals. enemies: the enemies system (fire strips hurt through enemies.damage).
     // simDt: simulation time (0 in a freeze-frame), for fire-strip damage and the blade trail.
     update(dt, enemies, simDt = dt) {
       np = nl = nr = 0;
+      clock += dt;
       trailUpdate(simDt);
       for (let i = live.length - 1; i >= 0; i--) {
         const f = live[i];
@@ -373,9 +428,39 @@ export function createFx(scene, caps, ghost = null) {
         if (f.kind === SPARK) {
           const s = f.r;
           put(f.x, 1.1, f.z, 1 * k, 0.9 * k, 0.6 * k, (1.4 * k + 0.2) * s);
-          for (let j = 0; j < 4; j++) {
-            const a = f.seed + j * 1.57, d = (0.2 + p * 0.9) * s;
+          for (let j = 0; j < 4; j++) { // thrown on through the enemy in a fan along the attack, else all round
+            const a = f.aim ? f.seed + (j - 1.5) * 0.35 : f.seed + j * 1.57, d = (0.2 + p * (f.aim ? 1.4 : 0.9)) * s;
             put(f.x + Math.sin(a) * d, 1.1 + p * (0.6 - j * 0.3) * s, f.z + Math.cos(a) * d, 1 * k, 0.55 * k, 0.15 * k, 0.35 * s);
+          }
+        } else if (f.kind === TRACER) { // a line that fades from the muzzle end, a star at the muzzle
+          const c = f.c, dx = f.x1 - f.x, dz = f.z1 - f.z;
+          vtx(f.x, 1.2, f.z, 1.6 * k, c.r, c.g, c.b); vtx(f.x1, 1.2, f.z1, 0.6 * k, c.r, c.g, c.b);
+          for (let j = 1; j <= 3; j++) { const u = (j / 4) * (0.4 + 0.6 * p); put(f.x + dx * u, 1.2, f.z + dz * u, c.r * k, c.g * k, c.b * k, 0.18); }
+          if (p < 0.5) put(f.x, 1.2, f.z, 1.6 * (1 - p * 2), 1.3 * (1 - p * 2), 0.9 * (1 - p * 2), 0.9, 1);
+        } else if (f.kind === MARK) { // a red cross, growing a little as it fades
+          const s = 0.25 + 0.1 * p;
+          vtx(f.x - s, 1.5 + s, f.z, 1.6 * k, 1, 0.15, 0.2); vtx(f.x + s, 1.5 - s, f.z, 1.6 * k, 1, 0.15, 0.2);
+          vtx(f.x + s, 1.5 + s, f.z, 1.6 * k, 1, 0.15, 0.2); vtx(f.x - s, 1.5 - s, f.z, 1.6 * k, 1, 0.15, 0.2);
+          put(f.x, 1.5, f.z, 1.4 * k, 0.2 * k, 0.25 * k, 0.6, 1);
+        } else if (f.kind === PUNCH) { // five points flung out in a ring at fist height, facing the hero
+          const a0 = aimF + Math.PI / 2, d = 0.15 + 0.45 * Math.sqrt(p);
+          for (let j = 0; j < PTS_PER; j++) {
+            const a = (j / PTS_PER) * Math.PI * 2 + f.seed;
+            put(f.x + Math.sin(a0) * Math.cos(a) * d, 1.15 + Math.sin(a) * d, f.z + Math.cos(a0) * Math.cos(a) * d, 0.6 * k, 1 * k, 0.75 * k, 0.28);
+          }
+        } else if (f.kind === RAIN) { // the landing ring, and arrows falling into it until they land
+          const land = Math.min(1, f.t / f.x1);
+          ring(f.x, f.z, f.r, 0.8 * (1 - p * p), 1, 0.7, 0.3);
+          for (let j = 0; j < PTS_PER; j++) {
+            const a = f.seed + j * 2.4, rr = f.r * (0.2 + 0.16 * j), x = f.x + Math.sin(a) * rr, z = f.z + Math.cos(a) * rr;
+            const y = 5 * (1 - land) + 0.1 + (j % 2) * 0.6 * (1 - land);
+            vtx(x, y + 0.7, z, 0.5 * k, 1, 0.75, 0.35); vtx(x, y, z, 1.5 * k, 1, 0.8, 0.45);
+            put(x, y, z, 1.2 * k, 0.8 * k, 0.4 * k, land < 1 ? 0.25 : 0.6 * k);
+          }
+        } else if (f.kind === SMOKE) {
+          for (let j = 0; j < PTS_PER; j++) {
+            const a = f.seed + j * 1.26, d = 0.2 + p * 0.7;
+            put(f.x + Math.sin(a) * d, 0.5 + j * 0.25 + p * 0.5, f.z + Math.cos(a) * d, 0.45 * k, 0.3 * k, 0.6 * k, 0.9 + p * 0.8);
           }
         } else if (f.kind === BURN) {
           // Three flames licking up the body, circling it so they show from any side.
@@ -468,9 +553,10 @@ export function createFx(scene, caps, ghost = null) {
         const u = m.userData;
         u.t += dt;
         if (u.t >= u.dur) { m.visible = false; continue; }
-        const p = u.t / u.dur, s = u.r * (0.75 + 0.25 * p);
+        const p = u.t / u.dur, s = u.r * (0.8 + 0.2 * p);
         m.scale.set(s, 1, s);
-        m.material.color.copy(u.base).multiplyScalar(1 - p * p);
+        m.material.uniforms.head.value = Math.min(1.75, p * 2.6); // the head sweeps through in the first ~40%, the tail follows it out
+        m.material.uniforms.fade.value = 1 - p * p;
       }
 
       for (const m of ghosts) {

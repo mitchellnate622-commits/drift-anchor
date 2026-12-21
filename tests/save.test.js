@@ -49,7 +49,7 @@ test("migrate converts v1 once", () => {
 });
 
 test("migrate keeps good data", () => {
-  const good = { version: 2, rev: 9, tokens: 12, boons: ["lucky_coin"], runs: 4, wins: 1, bestiary: { knight: 4, deep_maw: 1 },
+  const good = { version: 2, rev: 9, tokens: 12, boons: ["lucky_coin"], runs: 4, wins: 1, bestiary: { knight: 4, deep_maw: 1 }, hero: "spear",
     settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top", shiftLock: true, targeting: "manual", keys: { ...DEFAULT_KEYS, dash: "e", camera: "q" } } };
   assert.deepEqual(migrate(good), good);
 });
@@ -298,4 +298,11 @@ test("removed boons are refunded once on load; kept boons stay picked", () => {
   const b = migrate(JSON.parse(JSON.stringify(a)));
   assert.equal(b.tokens, 4, "no second refund"); assert.deepEqual(b.boons, ["twin_step"]);
   assert.equal(migrate({ version: 2, tokens: 0, boons: ["iron_coat", "head_start"] }).tokens, 7);
+});
+
+test("the picked hero is saved; an old save or an unknown hero is the Wanderer", () => {
+  assert.equal(migrate({ version: 2, hero: "rogue" }).hero, "rogue");
+  assert.equal(migrate({ version: 2 }).hero, "wanderer");
+  assert.equal(migrate({ version: 2, hero: "dragon" }).hero, "wanderer");
+  assert.equal(migrate({ version: 2, hero: { toString: () => "rogue" } }).hero, "wanderer");
 });

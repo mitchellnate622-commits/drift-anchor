@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { enemyTemplate } from "../world/models.js";
+import { enemyTemplate, makeHero, applyHeroPose } from "../world/models.js";
+import { createPose, heroPose } from "../core/heroPose.js";
 import { createActorMaterial, createActorOutline } from "./actorShader.js";
 
 // A small extra WebGL canvas for the Mob Info sheets: one enemy at rest, turning slowly, or a still thumbnail (an
@@ -19,6 +20,7 @@ function show(kind) {
     cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
     dark = new THREE.MeshBasicMaterial({ color: "#000000" });
   }
+  if (!groups.has(kind) && kind.startsWith("hero:")) groups.set(kind, heroGroup(kind.slice(5)));
   if (!groups.has(kind)) {
     const t = enemyTemplate(kind), g = t.geometry.clone(), grp = new THREE.Group();
     g.setAttribute("aPose", new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); // its own rest pose, not a crowd's
@@ -38,6 +40,25 @@ function show(kind) {
   if (shown !== grp) { if (shown) scene.remove(shown); scene.add(grp); shown = grp; }
   cam.position.set(0, cy + size * 0.25, size * 2.1);
   cam.lookAt(0, cy, 0);
+  return grp;
+}
+
+// A hero standing at rest (the hero picker). Its materials read the game's hero-depth texture, which belongs to the
+// game's own GL context, so each is swapped for a plain copy here (toon, or black for the ink line).
+function heroGroup(id) {
+  const o = makeHero(id), { hand, wings } = o.userData;
+  applyHeroPose(o, heroPose({ kit: id, t: 0, phase: 0, speed: 0, turn: 0, action: "none" }, createPose()));
+  hand.removeFromParent(); wings.group.removeFromParent();
+  o.traverse((m) => {
+    if (!m.material) return;
+    const src = m.material;
+    m.material = src.side === THREE.BackSide ? new THREE.MeshBasicMaterial({ color: "#0d0a12", side: THREE.BackSide })
+      : src.isSpriteMaterial ? new THREE.SpriteMaterial({ map: src.map, color: src.color, blending: src.blending, transparent: true, depthWrite: false }) : new THREE.MeshToonMaterial({ color: src.color, emissive: src.emissive, emissiveIntensity: src.emissiveIntensity, vertexColors: src.vertexColors, side: src.side, gradientMap: src.gradientMap });
+  });
+  const b = new THREE.Box3().setFromObject(o), size = b.getSize(new THREE.Vector3());
+  const grp = new THREE.Group();
+  grp.add(o);
+  grp.userData = { cy: b.getCenter(new THREE.Vector3()).y, size: size.y }; // framed by height: a spear's length would shrink the hero
   return grp;
 }
 

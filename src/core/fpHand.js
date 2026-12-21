@@ -25,6 +25,18 @@ circle(ringStart, SPIN_FROM);
 
 export function fpHand(a, out) {
   const p = a.p ?? 0, h = Math.min(0.85, Math.max(0.15, a.hitFrac ?? 0.4));
+  if (a.kit && a.kit !== "wanderer" && (a.action === "swing" || a.action === "skill")) { // the other heroes' own weapons
+    mix(out, FP_REST, FP_REST, 0);
+    if (a.kit === "archer" || a.kit === "marksman") { // draw or aim, then the shot's kick
+      const pull = p < h ? ease(p / h) : 0, kick = p > h ? Math.sin(Math.min(1, (p - h) / 0.3) * Math.PI) : 0;
+      out[0] -= 0.2 * (1 - kick) * (p < h ? ease(p / h) : 1); out[2] += 0.06 * pull + 0.1 * kick; out[3] += 0.35 * kick;
+    } else { // a thrust, a stab or a punch straight out; alternate hits come in from the left
+      const k = Math.max(0, Math.sin(Math.PI * Math.min(1, p / (h + 0.15))));
+      if (a.kit !== "spear" && (a.combo ?? 0) % 2) out[0] -= 0.4 * k;
+      out[2] -= 0.3 * k; out[1] += 0.06 * k;
+    }
+    return out;
+  }
   if (a.action === "skill") { // ease out onto the ring, one full turn (behind the view and back), ease home
     if (p < 0.15) return mix(out, FP_REST, ringStart, ease(p / 0.15));
     if (p < 0.85) return circle(out, SPIN_FROM - Math.PI * 2 * ease((p - 0.15) / 0.7));
