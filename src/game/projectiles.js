@@ -18,13 +18,15 @@ function arrowGeometry() {
   return g;
 }
 
-const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt"], BOLT_SPEED = 26; // a guest flies the Archer's bolts at their own speed
+const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock"], BOLT_SPEED = 26; // a guest flies the Archer's bolts at their own speed
 
 // All projectiles (arrows) in one instanced draw, capped by the quality preset.
 export function createProjectiles(scene, cap) {
   // y: height; slope: rise per metre flown (enemies aim it at the hero's chest, mid-air too).
   // Hero shots (the Archer's) carry hit(e), the hero's strike with its procs, and pierce: fly on, each enemy hit once.
-  const pool = createPool(cap, () => ({ x: 0, y: SHOT_Y, z: 0, dx: 0, dz: 0, slope: 0, speed: 0, dmg: 0, from: "enemy", t: 0, kind: "arrow", hit: null, pierce: false, hits: [] }));
+  // A ruin mage's orb turns toward the nearest hero at home rad/s. A troll's boulder falls under gravity g, passes over
+  // heroes and props, and calls land(p) where it meets the floor.
+  const pool = createPool(cap, () => ({ x: 0, y: SHOT_Y, z: 0, dx: 0, dz: 0, slope: 0, speed: 0, dmg: 0, from: "enemy", t: 0, kind: "arrow", hit: null, pierce: false, hits: [], home: 0, g: 0, land: null }));
   // Crystal shards (Shardlings): a glowing stretched crystal, their own instanced draw.
   const shards = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.09, 0).scale(0.8, 0.8, 3), toonMaterial({ color: "#7fe6ff", emissive: "#2a9fff" }), cap);
   shards.frustumCulled = false;
@@ -35,6 +37,10 @@ export function createProjectiles(scene, cap) {
   bolts.frustumCulled = false;
   bolts.count = 0;
   scene.add(bolts);
+  // Mage orbs (a glowing green ball) and troll boulders (a mossy lump), each their own instanced draw.
+  const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.2, 1), toonMaterial({ color: "#b8ff8a", emissive: "#3fbf3a" }), cap);
+  const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.45, 0), toonMaterial({ color: "#6f7466" }), cap);
+  for (const m of [orbs, rocks]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
   const live = [];
   const mat = toonMaterial({ color: "#ffffff" }).clone();
   mat.vertexColors = true;
@@ -45,7 +51,7 @@ export function createProjectiles(scene, cap) {
   const eul = new THREE.Euler(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
 
   const kill = (i) => {
-    live[i].hit = null; live[i].hits.length = 0; // no hero closure or enemy records held by a free slot
+    live[i].hit = live[i].land = null; live[i].hits.length = 0; // no hero closure or enemy records held by a free slot
     pool.release(live[i]);
     live[i] = live[live.length - 1];
     live.pop();
@@ -59,11 +65,11 @@ export function createProjectiles(scene, cap) {
   const self = {
     get active() { return pool.active; },
     // Returns false when the cap refuses it.
-    fire({ x, z, dx, dz, speed, dmg, from, kind = "arrow", y = SHOT_Y, slope = 0, hit = null, pierce = false }) {
+    fire({ x, z, dx, dz, speed, dmg, from, kind = "arrow", y = SHOT_Y, slope = 0, hit = null, pierce = false, home = 0, g = 0, land = null }) {
       const p = pool.acquire();
       if (!p) return false;
       const l = Math.hypot(dx, dz) || 1;
-      Object.assign(p, { x, y, z, dx: dx / l, dz: dz / l, slope: Math.max(-1.5, Math.min(1.5, slope)), speed, dmg, from, t: 0, kind, hit, pierce });
+      Object.assign(p, { x, y, z, dx: dx / l, dz: dz / l, slope: g ? slope : Math.max(-1.5, Math.min(1.5, slope)), speed, dmg, from, t: 0, kind, hit, pierce, home, g, land });
       p.hits.length = 0;
       live.push(p);
       return true;
@@ -74,9 +80,15 @@ export function createProjectiles(scene, cap) {
       for (let i = live.length - 1; i >= 0; i--) {
         const p = live[i];
         p.t += dt;
+        if (p.home) steer(p, hero, many, dt);
         p.x += p.dx * p.speed * dt;
         p.z += p.dz * p.speed * dt;
         p.y += p.slope * p.speed * dt;
+        if (p.g) { // a boulder: falls, lands, no wall or body stops it
+          p.slope -= (p.g * dt) / Math.max(0.1, p.speed);
+          if (p.y <= 0.05) { p.land?.(p); kill(i); } else if (p.t > LIFE) kill(i);
+          continue;
+        }
         if (p.t > LIFE || inSolid(p, room) || p.y < 0.05 || p.y > 6) { kill(i); continue; } // floor and ceiling too
         if (p.from === "enemy") {
           // A shot hits where it meets the body: aimed at a hero mid-air it hits; one loosed low passes under a jump.
@@ -103,24 +115,36 @@ export function createProjectiles(scene, cap) {
       for (let i = 0; i + 6 < a.length; i += 7) {
         const p = pool.acquire();
         if (!p) break;
-        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0, kind: KINDS[a[i + 4]] ?? "arrow", y: a[i + 5], slope: a[i + 6], hit: null, pierce: false });
+        Object.assign(p, { x: a[i], z: a[i + 1], dx: a[i + 2], dz: a[i + 3], speed: 0, from: "enemy", t: 0, kind: KINDS[a[i + 4]] ?? "arrow", y: a[i + 5], slope: a[i + 6], hit: null, pierce: false, home: 0, g: 0, land: null });
         live.push(p);
       }
       draw();
     },
-    step(dt, speed) { for (const p of live) { const v = p.kind === "bolt" ? BOLT_SPEED : speed; p.x += p.dx * v * dt; p.z += p.dz * v * dt; p.y += p.slope * v * dt; } draw(); },
+    // shortcut: a guest holds orbs and boulders still between snapshots (they curve and fall on the host)
+    step(dt, speed) { for (const p of live) { const v = p.kind === "bolt" ? BOLT_SPEED : p.kind === "orb" || p.kind === "rock" ? 0 : speed; p.x += p.dx * v * dt; p.z += p.dz * v * dt; p.y += p.slope * v * dt; } draw(); },
     clear() { for (let i = live.length - 1; i >= 0; i--) kill(i); },
   };
   return self;
+  // Turns an orb's heading toward the nearest living hero, at most p.home rad/s.
+  function steer(p, hero, many, dt) {
+    let h = many ? null : hero.dead ? null : hero, bd = Infinity;
+    if (many) for (const c of hero) { const d = c.dead ? Infinity : Math.hypot(c.x - p.x, c.z - p.z); if (d < bd) { bd = d; h = c; } }
+    if (!h) return;
+    const want = Math.atan2(h.x - p.x, h.z - p.z), cur = Math.atan2(p.dx, p.dz);
+    let d = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
+    d = Math.max(-p.home * dt, Math.min(p.home * dt, d));
+    p.dx = Math.sin(cur + d); p.dz = Math.cos(cur + d);
+  }
   function draw() {
-    let na = 0, ns = 0, nb = 0;
+    let na = 0, ns = 0, nb = 0, no = 0, nr = 0;
     for (let i = 0; i < live.length; i++) {
       const p = live[i];
       q.setFromEuler(eul.set(-Math.atan(p.slope), Math.atan2(p.dx, p.dz), 0, "YXZ")); // turned to its heading, tipped to its climb
       m4.compose(pos.set(p.x, p.y, p.z), q, one);
-      if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else if (p.kind === "bolt") bolts.setMatrixAt(nb++, m4); else mesh.setMatrixAt(na++, m4);
+      if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else if (p.kind === "bolt") bolts.setMatrixAt(nb++, m4);
+      else if (p.kind === "orb") orbs.setMatrixAt(no++, m4); else if (p.kind === "rock") rocks.setMatrixAt(nr++, m4); else mesh.setMatrixAt(na++, m4);
     }
-    mesh.count = na; shards.count = ns; bolts.count = nb;
-    mesh.instanceMatrix.needsUpdate = shards.instanceMatrix.needsUpdate = bolts.instanceMatrix.needsUpdate = true;
+    mesh.count = na; shards.count = ns; bolts.count = nb; orbs.count = no; rocks.count = nr;
+    mesh.instanceMatrix.needsUpdate = shards.instanceMatrix.needsUpdate = bolts.instanceMatrix.needsUpdate = orbs.instanceMatrix.needsUpdate = rocks.instanceMatrix.needsUpdate = true;
   }
 }

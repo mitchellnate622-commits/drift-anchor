@@ -2,7 +2,7 @@ import { ENEMIES, BOSSES, KITS } from "./combat.js";
 
 // Mob Info sheets: one entry per enemy kind. dmg and spd are plain words written from the combat numbers (the hero
 // runs 5 m/s); health comes straight from combat.js.
-const KEEP = "The Ashen Keep", DEEP = "The Hollow Deep";
+const KEEP = "The Ashen Keep", DEEP = "The Hollow Deep", RUIN = "The Verdant Ruin";
 export const MOBS = {
   knight: { name: "Knight", world: KEEP, dmg: "12 per sword swing", spd: "Slower than you",
     lore: "Ash-forged sentries still marching their rounds, long after the keep fell into the Drift.",
@@ -28,6 +28,21 @@ export const MOBS = {
   deep_maw: { name: "The Deep Maw", world: DEEP, dmg: "8 per gem, 22 when it erupts, 18 from its shockwave", spd: "As fast as you while it tunnels",
     lore: "A great worm crowned in rift-crystal. It spits the crown's gems, and each slam into the stone cracks that crown open for a few heartbeats.",
     tips: ["While the crown is whole, hits barely scratch it: dodge the gems instead.", "Jump the shockwave, then strike its cracked head while it's stuck."] },
+  goblin: { name: "Goblin", world: RUIN, dmg: "8 per stab", spd: "A little slower than you, and it runs off after each stab",
+    lore: "Ruin scavengers who strip the old temples bare. They never come alone and never stay to fight fair.",
+    tips: ["It runs off after every stab: chase it down, or let it come back to you.", "Jump the stab."] },
+  mage: { name: "Ruin Mage", world: RUIN, dmg: "10 per orb", spd: "Much slower than you, but it blinks away when you get close",
+    lore: "Hermits who drank too long from the ruin's wells. Their orbs drift after you like curious fireflies.",
+    tips: ["The orb turns slowly: sidestep late, not early.", "It blinks once, then can't for a few seconds: close in again."] },
+  golem: { name: "Stone Golem", world: RUIN, dmg: "16 when it slams", spd: "Much slower than you, and slow to turn",
+    lore: "A temple wall that got up and walked. The rune on its chest still guards the front.",
+    tips: ["Its front takes half damage: hit it from behind or the sides.", "A ring marks its slam: step out or jump."] },
+  beetle: { name: "Thorn Beetle", world: RUIN, dmg: "5 per nip", spd: "A little slower than you, zigzagging",
+    lore: "Glossy beetles that nest in the ruin's roots and swarm anything warm.",
+    tips: ["They come in threes: a spin or sweep takes them all.", "It rears up before it nips."] },
+  troll: { name: "The Mossback Troll", world: RUIN, dmg: "18 per club sweep, 20 per boulder", spd: "Much slower than you",
+    lore: "Moss grew on its back while it slept in the ruin's heart. Wounds close on it like moss over stone. At half health it calls the goblins.",
+    tips: ["Keep hitting it: left alone for a few seconds, it heals.", "Jump the club sweep.", "A ring marks where each boulder lands."] },
 };
 export const MOB_IDS = Object.keys(MOBS);
 export const mobHp = (kind) => (BOSSES[kind] ?? ENEMIES[kind]).hp;

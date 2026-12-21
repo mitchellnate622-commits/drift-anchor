@@ -404,8 +404,9 @@ export function showIntro(lines, title = "") {
   return p;
 }
 
-export const showEnd = ({ won, motesEarned, tokens: t }) =>
-  dialog("end", won ? "Victory" : "Fallen", [won ? "The keep falls quiet. The Anchor holds." : "The Drift pulls you home.", `Motes left: ${motesEarned}`,
+// win: the last world's own victory line.
+export const showEnd = ({ won, motesEarned, tokens: t, win = "The keep falls quiet. The Anchor holds." }) =>
+  dialog("end", won ? "Victory" : "Fallen", [won ? win : "The Drift pulls you home.", `Motes left: ${motesEarned}`,
     `+${t.total} Rift Tokens (rooms ${t.rooms} \u00b7 boss ${t.boss} \u00b7 win ${t.win})`], [{ label: "Continue" }]);
 
 // Title over the hub backdrop. Resolves on the first tap.

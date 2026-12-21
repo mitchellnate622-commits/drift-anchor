@@ -4,7 +4,8 @@ import { STYLES } from "./styles.js";
 import { ENEMY_PIVOTS, GLOW_PART } from "../world/models.js";
 
 const DEFINE = { knight: "ACTOR_KNIGHT", gargoyle: "ACTOR_GARGOYLE", archer: "ACTOR_ARCHER", hollow_regent: "ACTOR_REGENT",
-  burrower: "ACTOR_BURROWER", shardling: "ACTOR_SHARDLING", bat: "ACTOR_GARGOYLE", deep_maw: "ACTOR_MAW" }; // a bat flaps like a gargoyle
+  burrower: "ACTOR_BURROWER", shardling: "ACTOR_SHARDLING", bat: "ACTOR_GARGOYLE", deep_maw: "ACTOR_MAW",
+  goblin: "ACTOR_GOBLIN", mage: "ACTOR_MAGE", golem: "ACTOR_GOLEM", beetle: "ACTOR_BEETLE", troll: "ACTOR_TROLL" }; // a bat flaps like a gargoyle
 
 // Bends an enemy's limbs in the vertex shader. aPart is the vertex's part id (+16 on glowing pieces), aPose the
 // instance's enemyPose out: (walk phase, action id from core/enemyPose ACTIONS, action progress 0..1, flash).
@@ -86,6 +87,55 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   else if (act == 3) b.x = 0.1 * sin(t * 12.0);
   else if (act == 5) b.x = -0.7 * smoothstep(0.0, 1.0, t) + 0.06 * sin(t * 50.0); // rears back, shaking, before it spits
   tilt = 0.2; sink = 0.8;
+#elif defined(ACTOR_GOBLIN)
+  // 1, 2 legs; 3 knife arm: pulled back over the tell, a quick forward stab; 4 the free arm swings against it.
+  float arm = -sw * 0.5, free = sw * 0.5;
+  if (act == 1) { float e = smoothstep(0.0, 1.0, t); arm = 0.7 * e; free = -0.5 * e; b.x = -0.1 * e; twist = 0.4 * e; }
+  else if (act == 2) { float e = 1.0 - pow(1.0 - t, 3.0); arm = mix(0.7, -1.45, e); free = mix(-0.5, 0.4, e); b.x = mix(-0.1, 0.3, e); twist = mix(0.4, -0.3, e); }
+  else if (act == 0) bo.y = abs(sw) * 0.05;
+  if (id == 1) r.x = sw * 0.7; else if (id == 2) r.x = -sw * 0.7;
+  else if (id == 3) r.x = arm + 0.6 * d; else if (id == 4) r.x = free + 0.6 * d;
+  if (id == 1 || id == 2) twist = 0.0;
+#elif defined(ACTOR_MAGE)
+  // 1 staff arm: raised over the cast, lowered after; 2 the free hand reaches out with it. The robe sways.
+  float e = 0.0;
+  if (act == 5) e = smoothstep(0.0, 0.8, t);
+  else if (act == 3) e = 1.0 - smoothstep(0.0, 1.0, t);
+  if (id == 1) r.x = -1.1 * e + sw * 0.1; else if (id == 2) r = vec3(-1.2 * e - sw * 0.1, 0.0, 0.3 * e);
+  b = vec3(-0.08 * e, 0.0, sw * 0.04);
+  bo.y = 0.03 * sin(aPose.x * 0.5);
+#elif defined(ACTOR_GOLEM)
+  // 1, 2 legs; 3, 4 arms: both fists rise over the slam's ring, crash down, then settle.
+  float arms = 0.0;
+  if (act == 6) { arms = -2.8 * smoothstep(0.0, 0.75, t); b.x = -0.15 * smoothstep(0.0, 0.75, t); }
+  else if (act == 3) { float down = smoothstep(0.0, 0.12, t), back = 1.0 - smoothstep(0.4, 1.0, t); arms = mix(-2.8, 0.2, down) * back; b.x = 0.3 * down * back; }
+  else if (act == 0) { bo.y = -abs(sw) * 0.06; b.z = sw * 0.05; }
+  if (id == 1) r.x = sw * 0.35 + 1.2 * d; else if (id == 2) r.x = -sw * 0.35 + 1.2 * d;
+  else if (id == 3) r.x = arms - sw * 0.3 * float(act == 0); else if (id == 4) r.x = arms + sw * 0.3 * float(act == 0);
+  tilt = 0.5; sink = 0.5;
+#elif defined(ACTOR_BEETLE)
+  // 1, 2 legs (three a side): a fast scuttle with the walk; it rears up over the tell and snaps down to nip.
+  float w = aPose.x * 2.0;
+  if (id == 1) r = vec3(0.0, cos(w) * 0.35, sin(w) * 0.3); else if (id == 2) r = vec3(0.0, cos(w) * 0.35, sin(w) * 0.3);
+  if (act == 1) b.x = -0.55 * smoothstep(0.0, 1.0, t);
+  else if (act == 2) b.x = mix(-0.55, 0.25, t);
+  else if (act == 0) bo.y = abs(sin(w)) * 0.02;
+  tilt = -1.2; sink = 0.15; // dies on its back
+#elif defined(ACTOR_TROLL)
+  // 1, 2 legs; 3 club arm: wound back over the sweep's tell, lashed across; 4 throwing arm: raised over the throw's
+  // tell, brought down after it (strike). A stagger slumps it forward.
+  float club = -sw * 0.2, toss = sw * 0.25;
+  if (act == 7) { float wind = smoothstep(0.0, 0.8, t); club = -1.2 * wind; twist = 1.0 * wind; b.x = -0.1 * wind; }
+  else if (act == 3) { float e = 1.0 - smoothstep(0.0, 1.0, t), lash = smoothstep(0.0, 0.2, t); club = mix(-1.2, -1.3, lash) * e; twist = mix(1.0, -0.6, lash) * e; b.x = 0.25 * e; }
+  else if (act == 5) { float e = smoothstep(0.0, 0.8, t); toss = -2.9 * e; b.x = -0.2 * e; twist = -0.3 * e; }
+  else if (act == 2) { float e = smoothstep(0.0, 0.3, t), back = 1.0 - smoothstep(0.5, 1.0, t); toss = mix(-2.9, 0.4, e) * back; b.x = mix(-0.2, 0.25, e) * back; twist = -0.3 * (1.0 - e); }
+  else if (act == 8) { float s = sin(t * 3.1416); b.x = 0.45 * s; bo.y = -0.15 * s; }
+  else if (act == 0) { bo.y = -abs(sw) * 0.08; b.z = sw * 0.06; }
+  if (id == 1) r.x = sw * 0.45 + 1.3 * d; else if (id == 2) r.x = -sw * 0.45 + 1.3 * d;
+  else if (id == 3) r.x = club + 0.6 * d; else if (id == 4) r.x = toss + 0.6 * d;
+  if (id == 1 || id == 2) twist = 0.0;
+  tilt = 0.4; sink = 0.6;
+  bo.y -= 0.9 * d * d * d * d;
 #elif defined(ACTOR_REGENT)
   // 1, 2 legs; 3, 4 arms and 5 the greatsword, all three turning about the shoulder line.
   float arms = 0.0;

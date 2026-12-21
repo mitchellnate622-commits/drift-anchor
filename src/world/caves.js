@@ -38,6 +38,7 @@ export const CAVES = {
   fog: [10, 38],
   enemies: ["burrower", "shardling", "bat"],
   boss: "deep_maw",
+  win: "The deep goes still. The crystals dim. The Anchor holds.",
   intro: [
     "Under the world, the light comes from the stone itself.",
     "Something vast moves through the rock. You can feel it before you hear it.",

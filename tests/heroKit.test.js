@@ -39,7 +39,7 @@ function play(kind, foes, steps, facing = 0) {
 }
 
 test("every hero's basic attack lands, at the kit's own damage", () => {
-  const first = { wanderer: 10, rogue: 6, spear: 12, monk: 7 };
+  const first = { wanderer: 12, rogue: 6, spear: 12, monk: 7 };
   for (const kind of ["wanderer", "rogue", "spear", "monk"]) {
     const { hits } = play(kind, [[0, 1.3, { facing: Math.PI }]], [[1.8, ["attack"]]]);
     assert.equal(hits[0]?.[1], first[kind], kind);
@@ -47,7 +47,7 @@ test("every hero's basic attack lands, at the kit's own damage", () => {
   }
   const a = play("archer", [[0, 8]], [[1, ["attack"]]]);
   assert.ok(a.shots.length >= 2 && a.shots[0].kind === "bolt");
-  assert.equal(a.hits[0][1], 9);
+  assert.equal(a.hits[0][1], 8);
   assert.ok(a.shots.some((s) => s.pierce) === a.shots.length >= 3); // every third arrow pierces
 });
 
@@ -60,9 +60,9 @@ test("the Rogue deals double from behind; the Spear reaches 3.2 m; the Martial A
 
 test("the Marksman's shot goes through a line, harder past 8 m, and stops at a wall", () => {
   const line = [[3, 0], [8.6, 0]], E = Math.PI / 2; // along +x, the room's long way
-  assert.deepEqual(play("marksman", line, [[0.7, ["attack"]]], E).hits, [[0, 28], [1, 42]]);
+  assert.deepEqual(play("marksman", line, [[0.7, ["attack"]]], E).hits, [[0, 24], [1, 30]]);
   room.solids.push({ x0: 5, x1: 6, z0: -1, z1: 1 });
-  try { assert.deepEqual(play("marksman", line, [[0.7, ["attack"]]], E).hits, [[0, 28]]); } finally { room.solids.length = 0; }
+  try { assert.deepEqual(play("marksman", line, [[0.7, ["attack"]]], E).hits, [[0, 24]]); } finally { room.solids.length = 0; }
 });
 
 test("every hero's skill lands", () => {

@@ -5,3 +5,8 @@ export function makeHero(kind) {
 }
 export function applyHeroPose() {}
 export function poseWings() {}
+// For game/enemies.js: a template with no mesh, a blob shadow layer that draws nothing.
+export const enemyTemplate = () => ({ geometry: { setAttribute() {}, computeBoundingBox() {}, boundingBox: { max: { y: 1 } } }, scale: 1, blobR: 0.5 });
+export const createBlobs = () => ({ mesh: {}, begin() {}, add() {}, end() {} });
+export const createActorMaterial = () => ({}), createActorOutline = () => ({}), createActorDepthMaterial = () => ({});
+export const createWormBody = () => ({ body: {}, update() {}, reset() {} });

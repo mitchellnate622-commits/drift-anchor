@@ -8,7 +8,7 @@ const S = (o = {}) => ({ ...BASE_STATS, ...o });
 
 test("constants", () => {
   assert.equal(HERO.dashCd, 2);
-  assert.deepEqual(RIFT_BLADE.combo, [10, 10, 18]);
+  assert.deepEqual(RIFT_BLADE.combo, [12, 12, 20]);
   assert.equal(ENEMIES.knight.hp, 40);
   assert.equal(BOSS.hp, 600);
 });
