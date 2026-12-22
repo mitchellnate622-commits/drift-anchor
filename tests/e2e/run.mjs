@@ -700,10 +700,14 @@ const scenarios = {
     for (const p of [page, g]) await p.click("#overlay button:has-text(\"Done\")");
     await g.click(".hub-btn.enter");
     assert(await g.evaluate(() => window.__game.state()) === "hub", "only the host can enter the rift");
+    const hubRow = await page.evaluate(() => [...document.querySelectorAll(".hub-btn:not(.name)")].map((b) => b.getBoundingClientRect()).sort((a, b) => a.left - b.left).map((r) => [r.left, r.right]));
+    assert(hubRow.every(([l], i) => !i || l >= hubRow[i - 1][1]), `the base's buttons don't overlap: ${JSON.stringify(hubRow)}`);
+    await g.click(".hub-btn.keeper"); // the guest is still picking boons when the host starts
 
     await page.click(".hub-btn.enter");
     await page.waitForFunction(() => window.__game.state() === "run");
     await g.waitForFunction(() => window.__game.coop.mirror()?.room >= 0, null, { timeout: 10000 });
+    assert((await g.evaluate(() => document.getElementById("hud").dataset.mode)) === "run", "the guest's base menu is gone once the run starts");
     const gid = await g.evaluate(() => window.__game.coop.net().you);
     // Enemies the host spawns show up for the guest (health per player in the room: tests/coopRooms.test.js).
     await page.evaluate(() => window.__game.spawn("knight", 2));

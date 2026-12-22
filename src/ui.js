@@ -154,7 +154,9 @@ export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary, 
   heroesBtn.addEventListener("click", onHeroes);
   nameBtn = el("button", "hub-btn name hub-only");
   nameBtn.addEventListener("click", onName);
-  hud.append(menuBtn, shopBtn, stats, nextEl, boonsBtn, coopBtn, bestiaryBtn, heroesBtn, nameBtn, enter);
+  const row = el("div", "hub-row hub-only"); // side by side however long a label gets ("Co-op \u00b7 2")
+  row.append(boonsBtn, coopBtn, bestiaryBtn, heroesBtn);
+  hud.append(menuBtn, shopBtn, stats, nextEl, row, nameBtn, enter);
   hubStats = stats;
 }
 const shopMotes = el("small");
@@ -282,8 +284,7 @@ export function showBoons(getSave, onPick) {
   const box = el("div", "dialog boons");
   const p = openDialog("boons", box);
   const me = cur;
-  setMode("title"); // the hub's own HUD would show through the dim backdrop
-  p.then(() => setMode("hub"));
+  hideHub(p); // never sets the hub back over a run the host started meanwhile
   const render = () => {
     const sv = getSave();
     const head = el("div", "rs-head");

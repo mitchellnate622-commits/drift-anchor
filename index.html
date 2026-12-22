@@ -75,7 +75,9 @@ button{-webkit-tap-highlight-color:transparent}
 .rs-foot .buy{min-width:150px;padding:0 12px}
 .hub-stats{position:absolute;top:calc(env(safe-area-inset-top) + 18px);left:calc(env(safe-area-inset-left) + 66px);font-size:15px;color:#9fe8ff;text-shadow:0 1px 3px #000;white-space:pre}
 .hub-btn{bottom:calc(env(safe-area-inset-bottom) + 18px);min-height:52px;padding:0 22px;border-radius:26px;font-size:17px;font-weight:600;letter-spacing:.5px}
-.hub-btn.keeper{left:calc(env(safe-area-inset-left) + 18px);border:2px solid #d0a548;background:rgba(36,27,44,.8)}
+.hub-row{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 18px);left:calc(env(safe-area-inset-left) + 18px);display:flex;gap:10px}
+.hub-row .hub-btn{position:static}
+.hub-btn.keeper{border:2px solid #d0a548;background:rgba(36,27,44,.8)}
 .hub-next{position:absolute;top:calc(env(safe-area-inset-top) + 40px);left:calc(env(safe-area-inset-left) + 66px);font-size:14px;color:#d0a548;text-shadow:0 1px 3px #000}
 .hub-btn:disabled{opacity:.5}
 .dialog.boons{width:min(880px,100%);max-height:100%;overflow-y:auto;box-sizing:border-box;padding:0 12px;text-align:left}
@@ -93,7 +95,7 @@ button{-webkit-tap-highlight-color:transparent}
 .heart{width:20px;height:18px;--f:100%;background:linear-gradient(90deg,#e8434a var(--f),#3b2630 var(--f));clip-path:polygon(50% 100%,8% 58%,0 36%,4% 14%,18% 2%,34% 2%,50% 16%,66% 2%,82% 2%,96% 14%,100% 36%,92% 58%)}
 .heart[data-q="0"]{--f:0%}.heart[data-q="1"]{--f:25%}.heart[data-q="2"]{--f:50%}.heart[data-q="3"]{--f:75%}
 .rs-deal{color:#7dffb0;font-weight:700}
-.hub-btn.coop{left:calc(env(safe-area-inset-left) + 190px);border:2px solid #9fe8ff;background:rgba(14,40,56,.8)}
+.hub-btn.coop{border:2px solid #9fe8ff;background:rgba(14,40,56,.8)}
 .dialog.lobby .code{font-size:40px;font-weight:700;letter-spacing:8px;color:#9fe8ff;margin:4px 0}
 .dialog.lobby .status{color:#ffb4a8}
 .code-in{width:110px;height:48px;font:inherit;font-size:24px;text-align:center;letter-spacing:4px;text-transform:uppercase;border-radius:10px;border:2px solid #9fe8ff;background:#14202c;color:#efe6d8}
@@ -119,11 +121,11 @@ button{-webkit-tap-highlight-color:transparent}
 .sens .val{min-width:48px;font-weight:400}
 .back,.dialog.menu .card{width:180px;min-height:46px;padding:8px}
 .menu .choices{margin-top:10px}
-.hub-btn.bestiary{left:calc(env(safe-area-inset-left) + 300px);border:2px solid #c9a0ff;background:rgba(36,27,44,.8)}
+.hub-btn.bestiary{border:2px solid #c9a0ff;background:rgba(36,27,44,.8)}
 .hub-btn.name{bottom:auto;top:calc(env(safe-area-inset-top) + 14px);right:calc(env(safe-area-inset-right) + 18px);min-height:40px;padding:0 16px;font-size:15px;border:2px solid #9fe8ff;background:rgba(14,40,56,.8)}
 .name-in{width:min(260px,80%);height:48px;margin:6px 0 14px;font:inherit;font-size:22px;text-align:center;border-radius:10px;border:2px solid #9fe8ff;background:#14202c;color:#efe6d8}
 .lobby .names{color:#9fe8ff}
-.hub-btn.heroes{left:calc(env(safe-area-inset-left) + 430px);border:2px solid #ffb347;background:rgba(44,32,20,.8)}
+.hub-btn.heroes{border:2px solid #ffb347;background:rgba(44,32,20,.8)}
 .dialog.heroes{width:min(680px,100%);max-height:100%;overflow-y:auto;box-sizing:border-box;padding:0 12px;text-align:left}
 .hero-row{display:flex;gap:6px;margin-bottom:8px}
 .hero-card{padding:6px 4px;font:inherit;color:#efe6d8;cursor:pointer;touch-action:manipulation}
