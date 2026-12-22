@@ -182,6 +182,8 @@ export function createEnemies(scene, quality = "low") {
       list.push(e);
       return e;
     },
+    // Slows one for t s (frost): it moves, winds up and recovers at half speed (a boss at 0.8).
+    slow(e, t) { if (!self.puppet) e.slowT = Math.max(e.slowT ?? 0, t); },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
     damage(e, n, burn = false, sure = false) { // sure: the whole hit lands (no crown or stone front)
       if (!e.alive || e.immune || e.y < -0.5) return; // a burrower underground (a guest's copy shows it below the floor)
@@ -235,13 +237,14 @@ export function createEnemies(scene, quality = "low") {
         if (!e.alive) continue;
         const hero = target(e);
         if (e.staggerT > 0 && e.state !== "slam" && e.state !== "sweep") e.staggerT -= dt; // a slam or sweep in progress shows over it, so it waits
+        if (e.slowT > 0) { e.slowT -= dt; if ((e.frostT = (e.frostT ?? 0) - dt) <= 0) { e.frostT = 0.35; fx?.frost(e.x, e.z); } }
         if (e.burnT > 0) {
           e.burnT -= dt;
           e.burnAcc += 5 * dt;
           if (e.burnAcc >= 5) { e.burnAcc -= 5; self.damage(e, 5); if (!e.alive) continue; }
         }
         if (!hero) e.state = "move";
-        else if (!e.idle) AI[e.kind](e, dt, hero, projectiles); // idle: test-only static crowds
+        else if (!e.idle) AI[e.kind](e, e.slowT > 0 ? dt * (isBoss(e.kind) ? 0.8 : 0.5) : dt, hero, projectiles); // idle: test-only static crowds
         collide(e, e.radius, room.solids, room.doors, e.flying || e.immune); // fliers and a burrower underground pass over/under props
       }
       if (!self.puppet) separate();

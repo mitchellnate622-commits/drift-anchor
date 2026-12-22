@@ -18,7 +18,21 @@ function arrowGeometry() {
   return g;
 }
 
-const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock"], BOLT_SPEED = 26; // a guest flies the Archer's bolts at their own speed
+// A rocket along +z: a grey tube, a red nose, four fins and a bright flame behind.
+function rocketGeometry() {
+  const gs = [
+    place(new THREE.CylinderGeometry(0.07, 0.07, 0.42, 7), 0, 0, 0, Math.PI / 2), place(new THREE.ConeGeometry(0.085, 0.2, 7), 0, 0, 0.31, Math.PI / 2),
+    place(new THREE.BoxGeometry(0.28, 0.015, 0.14), 0, 0, -0.17), place(new THREE.BoxGeometry(0.015, 0.28, 0.14), 0, 0, -0.17),
+    place(new THREE.ConeGeometry(0.06, 0.4, 6), 0, 0, -0.41, -Math.PI / 2), place(new THREE.ConeGeometry(0.1, 0.24, 6), 0, 0, -0.33, -Math.PI / 2),
+  ];
+  const g = mergeGeometries(gs, ["#8a929e", "#d8432f", "#4a4f5a", "#4a4f5a", "#fff2b0", "#ff8a2a"].map((c) => new THREE.Color(c)));
+  for (const x of gs) x.dispose();
+  return g;
+}
+
+const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock", "rocket", "fire", "frost", "spark"];
+const SPEED = { bolt: 26, orb: 0, rock: 0, rocket: 17, fire: 16, frost: 16, spark: 16 }; // a guest flies the heroes' shots at their own speed
+const SPELL = { fire: new THREE.Color("#ff8a3a"), frost: new THREE.Color("#8fe4ff"), spark: new THREE.Color("#d9a6ff") };
 
 // All projectiles (arrows) in one instanced draw, capped by the quality preset.
 export function createProjectiles(scene, cap) {
@@ -37,6 +51,11 @@ export function createProjectiles(scene, cap) {
   bolts.frustumCulled = false;
   bolts.count = 0;
   scene.add(bolts);
+  // The Mage's orbs (one draw, coloured by element) and the Marksman's rocket (its flame part of it).
+  const spells = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.17, 0).scale(1, 1, 1.7), new THREE.MeshBasicMaterial({ color: "#ffffff" }), cap);
+  spells.setColorAt(0, SPELL.fire); // makes the colour buffer before the shader is compiled
+  const rockets = new THREE.InstancedMesh(rocketGeometry(), Object.assign(toonMaterial({ color: "#ffffff" }).clone(), { vertexColors: true }), cap);
+  for (const m of [spells, rockets]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
   // Mage orbs (a glowing green ball) and troll boulders (a mossy lump), each their own instanced draw.
   const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.2, 1), toonMaterial({ color: "#b8ff8a", emissive: "#3fbf3a" }), cap);
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.45, 0), toonMaterial({ color: "#6f7466" }), cap);
@@ -89,7 +108,7 @@ export function createProjectiles(scene, cap) {
           if (p.y <= 0.05) { p.land?.(p); kill(i); } else if (p.t > LIFE) kill(i);
           continue;
         }
-        if (p.t > LIFE || inSolid(p, room) || p.y < 0.05 || p.y > 6) { kill(i); continue; } // floor and ceiling too
+        if (p.t > LIFE || inSolid(p, room) || p.y < 0.05 || p.y > 6) { p.land?.(null, p); kill(i); continue; } // floor and ceiling too
         if (p.from === "enemy") {
           // A shot hits where it meets the body: aimed at a hero mid-air it hits; one loosed low passes under a jump.
           if (many) { for (const h of hero) if (!h.dead && inBody(h, p.y) && Math.hypot(h.x - p.x, h.z - p.z) < HIT_R) { h.hit(p.dmg); kill(i); break; } }
@@ -121,7 +140,7 @@ export function createProjectiles(scene, cap) {
       draw();
     },
     // shortcut: a guest holds orbs and boulders still between snapshots (they curve and fall on the host)
-    step(dt, speed) { for (const p of live) { const v = p.kind === "bolt" ? BOLT_SPEED : p.kind === "orb" || p.kind === "rock" ? 0 : speed; p.x += p.dx * v * dt; p.z += p.dz * v * dt; p.y += p.slope * v * dt; } draw(); },
+    step(dt, speed) { for (const p of live) { const v = SPEED[p.kind] ?? speed; p.x += p.dx * v * dt; p.z += p.dz * v * dt; p.y += p.slope * v * dt; } draw(); },
     clear() { for (let i = live.length - 1; i >= 0; i--) kill(i); },
   };
   return self;
@@ -136,15 +155,17 @@ export function createProjectiles(scene, cap) {
     p.dx = Math.sin(cur + d); p.dz = Math.cos(cur + d);
   }
   function draw() {
-    let na = 0, ns = 0, nb = 0, no = 0, nr = 0;
+    let na = 0, ns = 0, nb = 0, no = 0, nr = 0, nk = 0, ne = 0;
     for (let i = 0; i < live.length; i++) {
       const p = live[i];
       q.setFromEuler(eul.set(-Math.atan(p.slope), Math.atan2(p.dx, p.dz), 0, "YXZ")); // turned to its heading, tipped to its climb
       m4.compose(pos.set(p.x, p.y, p.z), q, one);
       if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else if (p.kind === "bolt") bolts.setMatrixAt(nb++, m4);
-      else if (p.kind === "orb") orbs.setMatrixAt(no++, m4); else if (p.kind === "rock") rocks.setMatrixAt(nr++, m4); else mesh.setMatrixAt(na++, m4);
+      else if (p.kind === "orb") orbs.setMatrixAt(no++, m4); else if (p.kind === "rock") rocks.setMatrixAt(nr++, m4);
+      else if (p.kind === "rocket") rockets.setMatrixAt(nk++, m4); else if (SPELL[p.kind]) { spells.setMatrixAt(ne, m4); spells.setColorAt(ne++, SPELL[p.kind]); } else mesh.setMatrixAt(na++, m4);
     }
-    mesh.count = na; shards.count = ns; bolts.count = nb; orbs.count = no; rocks.count = nr;
+    mesh.count = na; shards.count = ns; bolts.count = nb; orbs.count = no; rocks.count = nr; rockets.count = nk; spells.count = ne;
+    rockets.instanceMatrix.needsUpdate = spells.instanceMatrix.needsUpdate = spells.instanceColor.needsUpdate = true;
     mesh.instanceMatrix.needsUpdate = shards.instanceMatrix.needsUpdate = bolts.instanceMatrix.needsUpdate = orbs.instanceMatrix.needsUpdate = rocks.instanceMatrix.needsUpdate = true;
   }
 }

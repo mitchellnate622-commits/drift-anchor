@@ -10,7 +10,7 @@ export const CAPS = {
 
 const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9, ZAP = 10;
 // The heroes' own: a rifle tracer, a backstab mark, a punch's shock ring, Arrow Rain's volley, a smoke puff.
-const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15;
+const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18;
 const MOTE_MAX = 12; // particles in one burst
 const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16;
 // Blade trail: one ribbon of TRAIL_N segments; a sample lives TRAIL_LIFE s, the ribbon fades over TRAIL_FADE s after end().
@@ -295,7 +295,12 @@ export function createFx(scene, caps, ghost = null) {
       const f = add(RAIN, t + 0.15, x, z);
       if (f) { f.r = r; f.x1 = t; }
     },
-    smoke(x, z) { add(SMOKE, 0.5, x, z); }, // a puff of violet smoke (Smoke Step)
+    smoke(x, z) { add(SMOKE, 0.5, x, z); }, // a puff of violet smoke (Shadow Flurry, the rocket's launch)
+    // An explosion r metres wide: a white flash, a ball of fire, sparks flung out and a scorched ring.
+    boom(x, z, r) { const f = add(BOOM, 0.6, x, z); if (f) f.r = r; self.dust(x, z); },
+    frost(x, z) { add(FROST, 0.5, x, z); }, // ice motes sinking round a slowed enemy
+    // Gravity Well: a ring and motes spiralling into its middle for t s.
+    well(x, z, r, t) { const f = add(WELL, t, x, z); if (f) f.r = r; },
     // Palm Burst: a wide crescent low along the floor, and dust.
     cone(x, z, facing, range, arcDeg, color) { self.slash(x, z, facing, range, arcDeg, color, 0.35, 0.6, 0); self.dust(x, z); },
     // One fading cyan silhouette of the hero, in the rest pose, at (x, z) facing `facing`.
@@ -418,7 +423,7 @@ export function createFx(scene, caps, ghost = null) {
           pool.release(f);
           continue;
         }
-        f.t += (f.kind === STRIP || f.kind === RING || f.kind === BURN) ? simDt : dt; // these age with the simulation they telegraph: a freeze-frame never shortens them
+        f.t += (f.kind === STRIP || f.kind === RING || f.kind === BURN || f.kind === WELL) ? simDt : dt; // these age with the simulation they telegraph: a freeze-frame never shortens them
         const p = f.t / f.dur, k = 1 - p;
         if (p >= 1 || (f.kind === BURN && !f.e.alive)) {
           if (f.kind === BURN) f.e.burnFx = null;
@@ -463,6 +468,29 @@ export function createFx(scene, caps, ghost = null) {
           for (let j = 0; j < PTS_PER; j++) {
             const a = f.seed + j * 1.26, d = 0.2 + p * 0.7;
             put(f.x + Math.sin(a) * d, 0.5 + j * 0.25 + p * 0.5, f.z + Math.cos(a) * d, 0.45 * k, 0.3 * k, 0.6 * k, 0.9 + p * 0.8);
+          }
+        } else if (f.kind === BOOM) {
+          const u = 1 - k * k * k, R = f.r;
+          ring(f.x, f.z, Math.max(0.05, R * u), 1.6 * k, 1, 0.55, 0.2);
+          if (p < 0.3) put(f.x, 0.9, f.z, 1.6 * (1 - p / 0.3), 1.4 * (1 - p / 0.3), 1.1 * (1 - p / 0.3), R * 1.5);
+          for (let j = 0; j < SPIN_SPARKS - 1; j++) {
+            const a = f.seed + j * 2.4, core = j < 7, d = R * u * (core ? 0.15 + 0.07 * j : 0.5 + 0.06 * (j - 7)), y = 0.5 + (core ? (j % 3) * 0.5 + p * 1.4 : 1.6 * p + (j % 4) * 0.35 - 2.4 * p * p);
+            const h = core ? k * k : k;
+            put(f.x + Math.sin(a) * d, Math.max(0.05, y), f.z + Math.cos(a) * d, 1.3 * h, (core ? 0.5 : 0.75) * h, (core ? 0.12 : 0.3) * h, core ? R * 0.55 * (0.7 + 0.5 * p) : 0.32);
+          }
+        } else if (f.kind === FROST) {
+          for (let j = 0; j < PTS_PER; j++) {
+            const a = f.seed + j * 1.26 + p, d = 0.42;
+            put(f.x + Math.sin(a) * d, 1.5 - j * 0.12 - p * 0.9, f.z + Math.cos(a) * d, 0.35 * k, 0.75 * k, 1.1 * k, 0.32, 1);
+          }
+        } else if (f.kind === WELL) {
+          const on = Math.min(1, p * 8, k * 8), R = f.r;
+          ring(f.x, f.z, R, 0.5 * on, 0.65, 0.4, 1);
+          ring(f.x, f.z, Math.max(0.05, R * (1 - ((f.t * 1.6) % 1))), 0.9 * on, 0.65, 0.4, 1);
+          put(f.x, 0.9, f.z, 0.55 * on, 0.3 * on, 1 * on, 1.4 + 0.3 * Math.sin(f.t * 20));
+          for (let j = 0; j < SPIN_SPARKS - 1; j++) {
+            const u = (f.t * 1.1 + j / 15) % 1, d = R * (1 - u) * (1 - u), a = f.seed + j * 2.4 + u * 5;
+            put(f.x + Math.sin(a) * d, 0.2 + 0.8 * u, f.z + Math.cos(a) * d, 0.7 * u * on, 0.45 * u * on, 1.1 * u * on, 0.4);
           }
         } else if (f.kind === BURN) {
           // Three flames licking up the body, circling it so they show from any side.

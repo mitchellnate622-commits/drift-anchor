@@ -3,8 +3,8 @@ export const JOINTS = ["hips", "spine", "head", "lThigh", "lShin", "rThigh", "rS
 
 // The pose's plain numbers. aimX, aimY, aimW: a two-handed weapon's pitch and yaw off the hero's facing (up and left
 // are -x and +y) and how firmly it holds them, whatever the arms do; slide: how far the left hand moves along the shaft.
-// pull, grab: how far the Archer's string is drawn (m) and how firmly the right hand is on it.
-const NUMS = ["y", "lean", "tilt", "aimX", "aimY", "aimW", "slide", "pull", "grab"];
+// alt: the second weapon is out (the Marksman's launcher). pull, grab: how far the Archer's string is drawn (m) and how firmly the right hand is on it.
+const NUMS = ["y", "lean", "tilt", "aimX", "aimY", "aimW", "slide", "pull", "grab", "alt"];
 export function createPose() {
   const o = {};
   for (const n of NUMS) o[n] = 0;
@@ -84,7 +84,25 @@ function guard(kit, q, sw, ready) {
   } else if (kit === "marksman") { // the rifle across the chest, muzzle up and left; ready: shouldered
     turnTo(q, -0.2 + q.spine.y * 0.5); fist(q, "r", -0.14, 0.08 - sw * 0.03, 0.3); aim(q, -0.6, 0.75);
     if (ready > 0) { rifleAim(alt, 0); mixUpper(q, alt, ready); }
+  } else if (kit === "samurai") { // sheathed: the hand on the hilt at the left hip, the blade back along it; ready: drawn, middle guard
+    turnTo(q, 0.35 + q.spine.y * 0.5); q.y -= 0.05; q.lThigh.x -= 0.12; q.rThigh.x -= 0.12; q.lShin.x += 0.24; q.rShin.x += 0.24;
+    sheath(q);
+    if (ready > 0) { turnTo(alt, -0.3 + sw * 0.05); katana(alt, 0.02, 0.1, 0.34, -0.55, 0.08); mixUpper(q, alt, ready); }
+  } else if (kit === "mage") { // the staff upright in the right hand, the left hand low and open; ready: the staff toward the target
+    q.lArm.x = -0.35 - sw * 0.4; q.lArm.z = 0.18; q.lFore.x = -0.7;
+    fist(q, "r", -0.34, 0.14 - sw * 0.03, 0.24); aim(q, -1.4 + 0.1 * speedLean(q), -0.1);
+    if (ready > 0) { staffAim(alt, 0); mixUpper(q, alt, ready); }
   }
+}
+const speedLean = (q) => q.lean * 2;
+const katana = (q, x, y, z, ax, ay) => { fist(q, "r", x, y, z); aim(q, ax, ay); q.spine.x = q.head.x = q.pull = q.grab = q.slide = q.alt = 0; };
+// The blade home in its scabbard: the hilt at the left hip, forward; the blade points back and a little down.
+function sheath(q) { fist(q, "r", 0.17, 0.05, 0.3); aim(q, 0.2, 2.85); q.slide = 0.32; q.alt = 1; } // alt: the blade out of sight; the left hand at its mouth
+// The staff's head thrust at the target (k: how far), the free hand drawing back.
+function staffAim(q, k) {
+  turnTo(q, -0.45 + 0.35 * k); q.spine.x = q.head.x = q.pull = q.grab = q.slide = q.alt = 0;
+  fist(q, "r", -0.16 + 0.06 * k, 0.26 + 0.08 * k, 0.26 + 0.22 * k); aim(q, -0.75 + 0.6 * k, 0.05);
+  q.lArm.x = -0.9 + 0.7 * k; q.lArm.y = 0; q.lArm.z = 0.5; q.lFore.x = -1.1;
 }
 // Eases everything above the hips from q toward b.
 const UPPER_BODY = ["spine", "head", "lArm", "lFore", "rArm", "rFore", "blade"], alt = createPose();
@@ -130,7 +148,11 @@ function kitAction(kit, q, action, p, c, h) {
   }
   if (kit === "marksman") {
     if (action === "swing") rifleAim(q, kick(p, h));
-    else if (action === "skill") { rifleAim(q, 1.8 * kick(p, 0.1)); q.lThigh.x = -0.45; q.rThigh.x = 0.45; q.rShin.x = 0.15; q.y = -0.06; } // braced
+    else if (action === "skill") { // the launcher up on the shoulder, braced; the rocket leaves about a third of the way in
+      const up = smooth(p / 0.25), r = 1.6 * kick(p, 0.36);
+      rifleAim(q, r); fist(q, "r", lerp(-0.1, -0.08, up), lerp(0.1, 0.4, up) + 0.03 * r, lerp(0.3, 0.3, up) - 0.08 * r); aim(q, lerp(-0.9, 0, up) - 0.25 * r, 0);
+      q.alt = 1; q.lThigh.x = -0.55; q.rThigh.x = 0.5; q.rShin.x = 0.2; q.lShin.x = 0.3; q.y = -0.12; q.lean = 0.1 - 0.12 * r;
+    }
     else return action === "dash" && crouchDash(q, p);
     return true;
   }
@@ -168,6 +190,38 @@ function kitAction(kit, q, action, p, c, h) {
       if (action === "skill") { q.y = -0.22; q.lean = 0.45; q.lThigh.x = -0.9; q.lShin.x = 1.1; q.rThigh.x = 0.3; q.rShin.x = 0.9; } // Smoke Step: out of the smoke in a crouch
       if (action === "airslash") tuck(q);
     } else return false;
+    return true;
+  }
+  if (kit === "samurai") {
+    if (action === "dash") return crouchDash(q, p);
+    q.alt = q.slide = 0; // drawn
+    const w = (u + 0.3) / 1.3; // 0 wound up .. 1 cut through
+    q.lThigh.x = -0.55 * f - 0.15; q.rThigh.x = 0.5 * f + 0.1; q.lShin.x = 0.45 * f + 0.2; q.rShin.x = 0.15; q.y = -0.08; q.lean = 0.15 + 0.12 * f;
+    if (action === "skill" && c === 0) { // Still Water: low and still, the blade drawn level at the eyes
+      const k = smooth(p / 0.12);
+      turnTo(q, lerp(0, -0.6, k)); katana(q, -0.2, lerp(0.1, 0.52, k), 0.3, 0.02, 0.35); turnTo(q, lerp(0, -0.6, k));
+      q.lThigh.x = -0.75; q.lShin.x = 0.85; q.rThigh.x = 0.6; q.rShin.x = 0.25; q.y = -0.2; q.lean = 0.12;
+    } else if (action === "skill" || c === 3) { // the answer, and the draw: from the left hip out and across to the right
+      const v = action === "skill" ? smooth(p / 0.45) : w;
+      turnTo(q, lerp(0.75, -0.85, v)); q.hips.y = lerp(0.3, -0.35, v);
+      fist(q, "r", lerp(0.17, -0.34, v), lerp(0.05, 0.38, v), lerp(0.28, 0.38, v)); aim(q, lerp(0.2, -0.05, Math.min(1, v * 2)), lerp(2.85, -1.5, v));
+      q.slide = 0; q.lThigh.x = -0.95 * f - 0.2; q.lShin.x = 0.8 * f + 0.2; q.rThigh.x = 0.75 * f; q.lean = 0.35 * f + 0.1; q.scarf.x += 0.6 * f;
+    } else if (action === "airslash" || c < 2) { // two diagonal cuts, down to the left, then back up to the right
+      const s = c === 1 && action !== "airslash" ? -1 : 1;
+      turnTo(q, s * lerp(-0.6, 0.6, w)); q.hips.y = s * lerp(-0.3, 0.35, w);
+      fist(q, "r", s * lerp(-0.2, 0.12, w), lerp(0.5, 0.16, s > 0 ? w : 1 - w), 0.36); aim(q, lerp(-0.7, 0.35, s > 0 ? w : 1 - w), s * lerp(-1.2, 1.3, w));
+      if (action === "airslash") tuck(q);
+    } else { // the third: straight down from over the head
+      turnTo(q, 0); fist(q, "r", -0.03, lerp(0.85, 0.12, w), lerp(0.05, 0.42, w)); aim(q, lerp(-2.4, 0.3, w), 0); q.spine.x = lerp(-0.3, 0.3, w); q.lean += 0.1 * f;
+    }
+    return true;
+  }
+  if (kit === "mage") {
+    if (action === "dash") return crouchDash(q, p);
+    if (action === "swing") { staffAim(q, f); q.lean = 0.1 * f; q.lThigh.x = -0.2 * f; q.rThigh.x = 0.2 * f; return true; }
+    if (action !== "skill" && action !== "airslash") return false;
+    const k = Math.sin(Math.PI * clamp(p, 0, 1)); // Gravity Well: the staff raised high, the left hand closing on the air
+    turnTo(q, 0); fist(q, "r", -0.24, 0.3 + 0.55 * k, 0.3); aim(q, -1.5, 0); q.lArm.x = -1.5; q.lArm.y = 0.2; q.lArm.z = 0; q.lFore.x = -0.2 - 0.7 * k; q.head.x = -0.15 * k; q.coat.x += 0.4 * k; q.y = 0.05 * k;
     return true;
   }
   if (kit === "monk") {
@@ -302,6 +356,8 @@ export function heroPose(s, out) {
     out.head.x += 0.3 * e;
   } else if (victoryP >= 0) {
     const v = smooth(victoryP);
+    if (v > 0.2) out.alt = 0; // the Samurai's blade out for it
+    out.slide = lerp(out.slide, 0, v);
     out.rArm.x = lerp(out.rArm.x, -2.4, v); out.rArm.y = lerp(out.rArm.y, 0, v); out.aimX = lerp(out.aimX, -1.45, v); out.aimY = lerp(out.aimY, 0, v); // a long weapon held high
     out.rArm.z = lerp(out.rArm.z, -0.2, v); out.rFore.x = lerp(out.rFore.x, -0.2, v);
     out.spine.x = lerp(out.spine.x, -0.25, v); out.head.x = lerp(out.head.x, -0.2, v); out.lean = lerp(out.lean, -0.1, v);

@@ -1,6 +1,7 @@
+import { KIT_IDS } from "../src/core/combat.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LUCKY_FREE, MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, RARITY_PRICE, MAX_BOONS, BOONS, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens, pickBoon, bargain, copiesOf, OFFERS } from "../src/core/meta.js";
+import { LUCKY_FREE, MOTE_DROPS, ROOM_CLEAR_MOTES, ALTAR, RARITY_PRICE, MAX_BOONS, BOONS, cacheMotes, perkPrice, rerollCost, rollOffers, runTokens, pickBoon, bargain, copiesOf, OFFERS, boonsFor, switchHero } from "../src/core/meta.js";
 import { PERKS } from "../src/core/loot.js";
 import { defaultSave } from "../src/core/save.js";
 import { createRng } from "../src/core/rng.js";
@@ -88,8 +89,24 @@ test("pickBoon rules", () => {
   assert.equal(pickBoon(s, "nope").ok, false);
 });
 
-test("eight boons, each 10 tokens, each changing how a run plays", () => {
-  assert.deepEqual(BOONS.map((b) => b.id), ["second_anchor", "twin_step", "thunder_rite", "lucky_coin", "rift_wings", "ember_blade", "echo_step", "bulwark", "glass_cannon", "meteor_fall", "reaper", "overcharge"]);
+test("a hero's own perks are offered to that hero only", () => {
+  const seen = new Set();
+  for (let s = 0; s < 300; s++) for (const id of rollOffers(createRng(s), 3, [], {}, "mage")) seen.add(PERKS.find((p) => p.id === id).kit);
+  assert.deepEqual([...seen].sort(), ["mage", undefined].sort());
+});
+
+test("each hero has one boon of its own: only that hero can pick it, and switching hero hands it back", () => {
+  for (const k of KIT_IDS) assert.deepEqual([boonsFor(k).length, BOONS.filter((b) => b.kit === k).length], [13, 1], k);
+  const s = { ...defaultSave(), hero: "mage", tokens: 25 };
+  assert.equal(pickBoon(s, "ricochet").ok, false);
+  const got = pickBoon(pickBoon(s, "prism").save, "bulwark").save;
+  const as = switchHero(got, "archer");
+  assert.deepEqual([as.hero, as.boons, as.tokens, got.tokens], ["archer", ["bulwark"], 15, 5]);
+  assert.deepEqual(switchHero(got, "mage"), got);
+});
+
+test("the boons for everyone, each 10 tokens, each changing how a run plays", () => {
+  assert.deepEqual(BOONS.filter((b) => !b.kit).map((b) => b.id), ["second_anchor", "twin_step", "thunder_rite", "lucky_coin", "rift_wings", "ember_blade", "echo_step", "bulwark", "glass_cannon", "meteor_fall", "reaper", "overcharge"]);
   assert.ok(BOONS.every((b) => b.cost === 10 && b.name && b.text));
 });
 

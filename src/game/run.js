@@ -51,7 +51,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
     const nOffers = OFFERS;
     return { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: 0,
-      perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, nOffers, []), rerollsThisVisit: 0,
+      perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, nOffers, [], {}, h.kind), rerollsThisVisit: 0,
       input: null, cam: null, fx: null, sim: null, revT: 0, waitT: 0 };
   };
   const me = player("host", hero, boons, 0);
@@ -95,7 +95,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       self.grant(id, 1, p);
       if (id === "second_wind") p.hero.heal(20);
       if (p === me) emit("sound", "pickup", me.sim.id);
-      p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)), p.perks);
+      p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)), p.perks, p.hero.kind);
       return free ? "free" : true;
     },
     reroll(p = me) {
@@ -103,7 +103,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       if (p.motesEarned < cost) return false;
       p.motesEarned -= cost;
       p.rerollsThisVisit++;
-      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks);
+      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks, p.hero.kind);
       return true;
     },
     setInput(id, input, cam) { const p = self.player(id); if (p) { p.input = input; p.cam = cam; } },
@@ -227,7 +227,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       if (w === worlds.length - 1) return end(true); // the run is won: no reward screen over the victory
       for (const p of players) { // the boss's reward: 3 different free perks to pick from (never a second once-only one)
         const c = [];
-        for (let t = 0; c.length < 3 && t < 60; t++) { const id = rollOffers(p.shopRng, 1, [], p.perks)[0]; if (!c.includes(id)) c.push(id); }
+        for (let t = 0; c.length < 3 && t < 60; t++) { const id = rollOffers(p.shopRng, 1, [], p.perks, p.hero.kind)[0]; if (!c.includes(id)) c.push(id); }
         p.reward = c;
         emit("reward", { player: p.id, choices: c });
       }
@@ -250,7 +250,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       if (p.hero.dead) p.hero.revive(p.hero.stats.maxHp);
       p.hero.hp = p.hero.stats.maxHp;
       p.motesEarned = 0;
-      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks);
+      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks, p.hero.kind);
       p.revT = 0;
     }
     for (const p of players) moveTo(p, startId);

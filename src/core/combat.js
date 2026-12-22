@@ -35,7 +35,7 @@ export const KITS = {
     text: "An arrow at your target every 0.35 s, up to 14 m away. Every third one goes through." },
   rogue: { id: "rogue", name: "The Rogue", role: "Fast and fragile", weapon: "daggers", hp: 80, move: 1.15,
     melee: { combo: [6, 6, 6, 14], swing: 0.25, comboWindow: 0.5, range: 1.6, arcDeg: 110, backstab: 2 },
-    skill: { kind: "smoke", name: "Smoke Step", range: 8, iframes: 0.5, cd: 6, text: "Smoke Step: vanish and appear behind the nearest enemy. Your next hit counts from behind." },
+    skill: { kind: "flurry", name: "Shadow Flurry", dmg: 8, hits: 4, every: 0.13, range: 8, iframes: 0.3, cd: 7, text: "Shadow Flurry: vanish, then cut 4 times from behind for 16, leaping from enemy to enemy within 8 m. Nothing can hit you meanwhile." },
     text: "A quick four-hit dagger combo. Hits from behind deal double." },
   spear: { id: "spear", name: "The Spear", role: "Long reach", weapon: "spear", hp: 110, move: 0.95,
     melee: { combo: [12, 12, 22], swing: 0.55, comboWindow: 0.7, range: [3.2, 3.2, 2.6], arcDeg: [40, 40, 200] },
@@ -47,8 +47,18 @@ export const KITS = {
     text: "A five-hit combo of punches and kicks. Each hit adds Flow: +5% attack and move speed, up to 5, lost when you're hit." },
   marksman: { id: "marksman", name: "The Marksman", role: "Slow, heavy shots", weapon: "rifle", hp: 90, move: 0.95,
     shot: { dmg: 24, every: 0.9, range: 18, hitscan: true, far: { dist: 8, mul: 1.25 } },
-    skill: { kind: "round", name: "Overcharged Round", dmg: 60, burst: 30, radius: 2.5, cd: 7, text: "Overcharged Round: 60 through a whole line, bursting for 30 where it stops." },
+    skill: { kind: "rocket", name: "Rocket Launcher", dmg: 70, radius: 3, speed: 17, delay: 0.25, pose: 0.7, kick: 0.5, cd: 8, text: "Rocket Launcher: a rocket that blows up for 70 in a 3 m blast on the first thing it meets." },
     text: "A heavy shot every 0.9 s that goes through every enemy in a line. +25% damage past 8 m." },
+  // iai: a blade left alone for `after` s is sheathed, and its next cut is the draw: one long heavy slash with a step in.
+  samurai: { id: "samurai", name: "The Samurai", role: "Patience, then one cut", weapon: "katana", hp: 95, move: 1,
+    melee: { combo: [11, 11, 18], swing: 0.4, comboWindow: 0.6, range: 2.3, arcDeg: 110, iai: { after: 1.2, dmg: 34, range: 3.6, arcDeg: 150, lunge: 9 } },
+    skill: { kind: "guard", name: "Still Water", dmg: 45, radius: 4, miss: 20, missRadius: 3, time: 0.9, cd: 8, text: "Still Water: a 0.9 s stance. A blow that lands on it is turned aside and answered with 45 to everything within 4 m; if none comes, a lighter cut of 20." },
+    text: "Three quick cuts. Hold back for 1.2 s and the blade is sheathed: your next cut is a long draw for 34." },
+  // spells: the shots take turns. fire burns, frost slows for `slow` s, spark jumps to another enemy for `jump`.
+  mage: { id: "mage", name: "The Mage", role: "Three elements in turn", weapon: "staff", hp: 75, move: 1,
+    shot: { dmg: 10, every: 0.5, range: 12, speed: 16, spells: ["fire", "frost", "spark"], slow: 2, jump: 8 },
+    skill: { kind: "well", name: "Gravity Well", dmg: 40, radius: 4.5, blast: 3, time: 1.1, pull: 4.5, range: 10, cd: 9, text: "Gravity Well: drags enemies within 4.5 m together, then bursts for 40." },
+    text: "Orbs that take turns: fire burns, frost slows, spark jumps to another enemy." },
 };
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;

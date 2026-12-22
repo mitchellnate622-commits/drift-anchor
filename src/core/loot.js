@@ -5,6 +5,10 @@ export const BASE_STATS = {
   healthBars: false, jumps: 1, emberBlade: false, bulwark: false, echoStep: false,
   execMul: 0, critChance: 0, lastStandMul: 0, spiteDmg: 0, moteMul: 0, ironSkin: false, // the newer perks
   meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, // the newer boons
+  // One hero's own (perks and boons with a kit)
+  waveDmg: 0, spinR: 0, spinAgain: false, splitShots: 0, rainAgain: 0, ricochet: false, flurryHits: 0, backCd: 0, firstBlood: false,
+  chargeDist: 0, tipMul: 0, twinCharge: false, flowMax: 0, palmHeal: 0, unbroken: false, farMul: 0, blastR: 0, cluster: false,
+  iaiSooner: 0, iaiMul: 0, mirrorSoul: false, frostT: 0, sparkJumps: 0, prism: false,
 };
 
 const MOVE = BASE_STATS.moveSpeed; // moveSpeed bonuses are additive in one bracket: base * (1 + sum)
@@ -29,7 +33,25 @@ export const PERKS = [
   { id: 'spite', name: 'Spite', rarity: 'common', text: 'When hit, burst for 15 damage per stack around you.', apply: (s, n) => { s.spiteDmg += 15 * n; } },
   { id: 'magnet', name: 'Mote Magnet', rarity: 'common', text: '+25% Motes from kills per stack.', apply: (s, n) => { s.moteMul += 0.25 * n; } },
   { id: 'iron_skin', name: 'Iron Skin', rarity: 'rare', unique: true, text: 'The first hit you take in each room does nothing. Once only.', apply: (s) => { s.ironSkin = true; } },
+  // Each hero's own two (kit): offered to that hero only.
+  { id: 'rift_wave', kit: 'wanderer', name: 'Rift Wave', rarity: 'rare', text: 'Your third slash sends a wave 7 m ahead for 10 per stack.', apply: (s, n) => { s.waveDmg += 10 * n; } },
+  { id: 'wide_spin', kit: 'wanderer', name: 'Wide Spin', rarity: 'common', text: 'Spin slash reaches 0.7 m further per stack.', apply: (s, n) => { s.spinR += 0.7 * n; } },
+  { id: 'split_nock', kit: 'archer', name: 'Split Nock', rarity: 'rare', text: 'Every third shot looses 2 more arrows per stack, fanned out.', apply: (s, n) => { s.splitShots += 2 * n; } },
+  { id: 'long_rain', kit: 'archer', name: 'Long Rain', rarity: 'rare', text: 'Arrow Rain falls once more per stack, for half damage.', apply: (s, n) => { s.rainAgain += n; } },
+  { id: 'long_night', kit: 'rogue', name: 'Long Night', rarity: 'rare', text: 'Shadow Flurry cuts once more per stack.', apply: (s, n) => { s.flurryHits += n; } },
+  { id: 'opportunist', kit: 'rogue', name: 'Opportunist', rarity: 'common', text: 'Each dagger hit from behind takes 0.4 s off your skill per stack.', apply: (s, n) => { s.backCd += 0.4 * n; } },
+  { id: 'long_charge', kit: 'spear', name: 'Long Charge', rarity: 'common', text: 'Skewer Charge carries you 1.5 m further per stack.', apply: (s, n) => { s.chargeDist += 1.5 * n; } },
+  { id: 'keen_tip', kit: 'spear', name: 'Keen Tip', rarity: 'rare', text: '+25% damage per stack to enemies over 2 m away.', apply: (s, n) => { s.tipMul += 0.25 * n; } },
+  { id: 'deep_breath', kit: 'monk', name: 'Deep Breath', rarity: 'rare', text: 'Flow builds 2 higher per stack.', apply: (s, n) => { s.flowMax += 2 * n; } },
+  { id: 'open_palm', kit: 'monk', name: 'Open Palm', rarity: 'common', text: 'Palm Burst heals 4 for each enemy it hits, per stack.', apply: (s, n) => { s.palmHeal += 4 * n; } },
+  { id: 'long_barrel', kit: 'marksman', name: 'Long Barrel', rarity: 'rare', text: '+15% damage past 8 m per stack.', apply: (s, n) => { s.farMul += 0.15 * n; } },
+  { id: 'payload', kit: 'marksman', name: 'Big Payload', rarity: 'common', text: 'Rockets blow up 0.7 m wider per stack.', apply: (s, n) => { s.blastR += 0.7 * n; } },
+  { id: 'patience', kit: 'samurai', name: 'Patience', rarity: 'common', text: 'Your blade is sheathed 0.3 s sooner per stack.', apply: (s, n) => { s.iaiSooner += 0.3 * n; } },
+  { id: 'sharp_focus', kit: 'samurai', name: 'Sharp Focus', rarity: 'rare', text: 'The draw cut deals 35% more per stack.', apply: (s, n) => { s.iaiMul += 0.35 * n; } },
+  { id: 'deep_frost', kit: 'mage', name: 'Deep Frost', rarity: 'common', text: 'Frost slows for 1 s longer per stack.', apply: (s, n) => { s.frostT += n; } },
+  { id: 'conduit', kit: 'mage', name: 'Conduit', rarity: 'rare', text: 'Sparks jump to 1 more enemy per stack.', apply: (s, n) => { s.sparkJumps += n; } },
 ];
+export const perksFor = (kit) => PERKS.filter((p) => !p.kit || p.kit === kit); // what a hero can be offered
 
 const BOON_STATS = {
   twin_step: (s) => { s.dashCharges = 2; },
@@ -42,11 +64,14 @@ const BOON_STATS = {
   reaper: (s) => { s.reaperDmg = 10; },
   overcharge: (s) => { s.skillCdMul *= 0.5; s.skillHpCost = 10; },
 };
+// Each hero's own boon (meta.js BOONS with a kit) is one switch.
+const KIT_BOONS = { riftstorm: ["wanderer", "spinAgain"], ricochet: ["archer", "ricochet"], first_blood: ["rogue", "firstBlood"], twin_charge: ["spear", "twinCharge"],
+  unbroken: ["monk", "unbroken"], cluster: ["marksman", "cluster"], mirror_soul: ["samurai", "mirrorSoul"], prism: ["mage", "prism"] };
 
 export function computeStats(perks = {}, boons = [], kit = "wanderer") {
   const k = kitOf(kit), s = { ...BASE_STATS, maxHp: k.hp, moveSpeed: BASE_STATS.moveSpeed * k.move }; // the hero's own base
-  for (const b of boons) BOON_STATS[b]?.(s);
-  for (const p of PERKS) if (perks[p.id] > 0) p.apply(s, perks[p.id]);
+  for (const b of boons) { BOON_STATS[b]?.(s); if (KIT_BOONS[b]?.[0] === k.id) s[KIT_BOONS[b][1]] = true; }
+  for (const p of perksFor(k.id)) if (perks[p.id] > 0) p.apply(s, perks[p.id]);
   s.burnChance = Math.min(1, s.burnChance);
   s.arcChance = Math.min(1, s.arcChance);
   s.critChance = Math.min(1, s.critChance);

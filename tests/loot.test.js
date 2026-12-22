@@ -1,19 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PERKS, BASE_STATS, computeStats } from '../src/core/loot.js';
+import { PERKS, BASE_STATS, computeStats, perksFor } from '../src/core/loot.js';
+import { KIT_IDS } from '../src/core/combat.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !~ ${b}`);
 
-test('19 distinct perks: 9 common, 10 rare, no two doing the same thing (Seer\'s Lens and Iron Skin once-only)', () => {
-  assert.equal(PERKS.length, 19);
+test('35 distinct perks: 19 for everyone, 2 for each hero, no two doing the same thing (Seer\'s Lens and Iron Skin once-only)', () => {
+  const all = PERKS.filter((p) => !p.kit);
+  assert.equal(all.length, 19);
+  for (const k of KIT_IDS) assert.deepEqual([PERKS.filter((p) => p.kit === k).length, perksFor(k).length], [2, 21], k);
   for (const x of PERKS) assert.ok(x.id && x.name && x.text && typeof x.apply === 'function');
-  assert.equal(new Set(PERKS.map((p) => p.id)).size, 19);
+  assert.equal(new Set(PERKS.map((p) => p.id)).size, 35);
   assert.deepEqual(PERKS.filter((p) => p.unique).map((p) => p.id).sort(), ['iron_skin', 'seer']);
-  const rarity = (r) => PERKS.filter((p) => p.rarity === r).map((p) => p.id).sort();
+  const rarity = (r) => all.filter((p) => p.rarity === r).map((p) => p.id).sort();
   assert.deepEqual(rarity('common'), ['last_stand', 'magnet', 'quickstep', 'second_wind', 'spite', 'thick', 'thread', 'ward', 'whetstone']);
   assert.deepEqual(rarity('rare'), ['chain', 'coil', 'ember', 'executioner', 'iron_skin', 'keen', 'lens', 'reach', 'seer', 'trail']);
   // Each stat is raised by one perk only (the old Swift, Sharpened, Burning and Spin repeated others).
-  const moved = (p) => Object.entries(computeStats({ [p.id]: 1 })).filter(([k, v]) => BASE_STATS[k] !== v).map(([k]) => k).sort().join();
+  const moved = (p) => Object.entries(computeStats({ [p.id]: 1 }, [], p.kit)).filter(([k, v]) => computeStats({}, [], p.kit)[k] !== v).map(([k]) => k).sort().join();
   const touched = PERKS.map(moved).filter(Boolean);
   assert.equal(new Set(touched).size, touched.length, `stats raised twice: ${touched}`);
 });

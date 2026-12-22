@@ -26,15 +26,15 @@ register("./stubs/hooks.mjs", import.meta.url);
 const { createHero } = await import("../src/game/hero.js");
 const fx = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}) }); // every effect is a no-op
 const room = { solids: [], doors: [] }, cam = { yaw: Math.PI, firstPerson: false };
-function play(kind, foes, steps, facing = 0) {
+function play(kind, foes, steps, facing = 0, perks = {}, boons = []) {
   const hits = [], shots = [], list = foes.map(([x, z, more]) => ({ x, z, y: 0, facing: 0, radius: 0.5, hp: 500, maxHp: 500, alive: true, immune: false, ...more }));
-  const enemies = { list: () => list, damage(e, n) { hits.push([list.indexOf(e), n]); e.hp -= n; if (e.hp <= 0) e.alive = false; } };
-  const h = createHero({ add() {}, remove() {} }, computeStats({}, [], kind), { next: () => 0.99 }, kind);
+  const enemies = { list: () => list, slow(e, t) { e.slowT = t; }, damage(e, n, burn) { hits.push([list.indexOf(e), n]); if (burn) e.burning = true; e.hp -= n; if (e.hp <= 0) e.alive = false; } };
+  const h = createHero({ add() {}, remove() {} }, computeStats(perks, boons, kind), { next: () => 0.99 }, kind);
   h.projectiles = { fire(o) { shots.push(o); return true; } };
   h.place(0, 0, facing); // 0: facing +z
   for (const [t, held = [], pressed = []] of steps) for (let i = 0; i < t * 60; i++)
     h.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(held), pressed: new Set(i ? [] : pressed) }, cam, room, enemies, fx);
-  for (const s of shots) s.hit?.(list[0], s); // the arrows reach the first enemy
+  for (const s of [...shots]) s.hit?.(list[0], Object.assign(s, { x: list[0].x, z: list[0].z })); // the shots reach the first enemy
   return { h, hits, shots, list };
 }
 
@@ -74,10 +74,97 @@ test("every hero's skill lands", () => {
   }
   const s = play("spear", [[0, 4]], [[0.5, [], ["skill"]]]);
   assert.ok(s.h.z > 5 && s.hits[0][1] === 25); // charged through it
-  const r = play("rogue", [[0, 5, { facing: 0 }]], [[0.1, [], ["skill"]]]);
-  assert.ok(r.h.z < 5 && r.h.z > 3.5); // behind it (it faces +z, away from where the Rogue stood)
   assert.equal(play("archer", [[0, 6]], [[0.2, [], ["skill"]]]).hits.length, 0); // Arrow Rain is still falling
-  assert.equal(play("marksman", [[0, 3]], [[0.1, [], ["skill"]]]).hits[0][1], 60);
+});
+
+const skill = (kind, foes, t = 1.2, perks, boons) => play(kind, foes, [[t, [], ["skill"]]], 0, perks, boons);
+const sum = (hits, i) => hits.filter((h) => h[0] === i).reduce((n, h) => n + h[1], 0);
+
+test("Shadow Flurry: four cuts from behind, one enemy after another, untouchable meanwhile", () => {
+  const two = skill("rogue", [[0, 3], [3, 3]]);
+  assert.deepEqual(two.hits.map((h) => h[0]), [0, 1, 0, 1]); // spread over both
+  assert.ok(two.hits.every((h) => h[1] === 16));
+  assert.equal(sum(skill("rogue", [[0, 5]]).hits, 0), 64); // alone, it takes all four
+  const mid = skill("rogue", [[0, 3]], 0.2);
+  mid.h.hit(30);
+  assert.equal(mid.h.hp, mid.h.stats.maxHp);
+  const none = skill("rogue", [[0, 20]], 0.2); // no one near: a leap out of trouble
+  assert.ok(none.h.z > 3 && !none.hits.length);
+});
+
+test("the Marksman's rocket leaves the launcher after a moment and blasts everything near where it lands", () => {
+  assert.equal(skill("marksman", [[0, 4]], 0.1).shots.length, 0);
+  const r = skill("marksman", [[0, 4], [1.5, 4], [6, 4]]);
+  assert.equal(r.shots.length, 1);
+  assert.equal(r.shots[0].kind, "rocket");
+  assert.equal(r.shots[0].land, r.shots[0].hit); // a wall sets it off too
+  assert.deepEqual(r.hits, [[1, 70], [0, 70]]);
+});
+
+test("the Samurai: a rested blade is drawn in one long, heavy cut; the next cuts are the plain combo", () => {
+  const { iai, combo } = KITS.samurai.melee, foe = [[0, 3.2, { facing: Math.PI }]];
+  assert.deepEqual(play("samurai", foe, [[iai.after + 0.1], [0.5, ["attack"]]]).hits, [[0, iai.dmg]]);
+  assert.deepEqual(play("samurai", [[0, 1.5]], [[1.1, ["attack"]]]).hits.map((x) => x[1]), [iai.dmg, combo[1], combo[2]]); // a new room finds it sheathed; then no rest
+});
+
+test("Still Water: a blow into the stance is turned and answered; an untouched stance ends in a lighter cut", () => {
+  const K = KITS.samurai.skill, foes = [[0, 2], [3, 0]];
+  const h = play("samurai", foes, [[0.3, [], ["skill"]]]);
+  h.h.hit(30);
+  assert.equal(h.h.hp, h.h.stats.maxHp);
+  const list = h.list, hits = h.hits;
+  h.h.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() }, cam, room, { list: () => list, damage(e, n) { hits.push([list.indexOf(e), n]); } }, fx);
+  assert.deepEqual(hits.map((x) => x[1]), [K.dmg, K.dmg]);
+  assert.equal(skill("samurai", foes).hits[0][1], K.miss);
+});
+
+test("the Mage's orbs take turns: fire burns, frost slows, spark jumps on", () => {
+  const m = play("mage", [[0, 5], [1, 6]], [[1.6, ["attack"]]]);
+  assert.deepEqual(m.shots.slice(0, 3).map((s) => s.kind), ["fire", "frost", "spark"]);
+  assert.ok(m.list[0].burning && m.list[0].slowT > 0);
+  assert.ok(sum(m.hits, 1) > 0); // the spark's jump
+});
+
+test("Gravity Well drags enemies together, then bursts; bosses and golems stand fast", () => {
+  const K = KITS.mage.skill, m = skill("mage", [[0, 5], [2.5, 5], [-2.5, 5, { kind: "golem" }]], 0.8);
+  assert.ok(m.list[1].x < 1.2 && m.list[2].x === -2.5);
+  assert.equal(m.hits.length, 0);
+  assert.equal(sum(skill("mage", [[0, 5], [2.5, 5]], 1.6).hits, 1), K.dmg);
+});
+
+test("each hero's own perks and boon change that hero, and nobody else", () => {
+  const hit = (kind, perk, n, foes, steps, f = 0) => play(kind, foes, steps, f, perk ? { [perk]: n } : {}).hits;
+  const at = Math.PI;
+  // Wanderer: the third slash's wave; the wider spin; the second spin
+  assert.equal(sum(hit("wanderer", "rift_wave", 2, [[0, 1.3, { facing: at }], [0, 5]], [[1.6, ["attack"]]]), 1), 20);
+  assert.equal(skill("wanderer", [[0, 3.9]]).hits.length, 0);
+  assert.equal(skill("wanderer", [[0, 3.9]], 1, { wide_spin: 1 }).hits.length, 1);
+  assert.equal(skill("wanderer", [[0, 2]], 1, {}, ["riftstorm"]).hits.length, 2);
+  // Archer: more arrows; rain again; arrows that bounce
+  assert.equal(play("archer", [[0, 8]], [[0.9, ["attack"]]], 0, { split_nock: 1 }).shots.length, 5); // 3 shots, the third splits
+  assert.equal(skill("archer", [[0, 6]], 1.5, { long_rain: 1 }).hits.length, 2);
+  assert.ok(sum(play("archer", [[0, 6], [2, 7]], [[0.3, ["attack"]]], 0, {}, ["ricochet"]).hits, 1) > 0);
+  // Rogue: more cuts; a backstab shortens the wait; every first hit is a backstab
+  assert.equal(skill("rogue", [[0, 3]], 1.2, { long_night: 2 }).hits.length, 6);
+  const cd = (p) => play("rogue", [[0, 1.2]], [[0.7, [], ["skill"]], [0.7, ["attack"]]], 0, p).h.skillCooldown;
+  assert.ok(cd({ opportunist: 1 }) < cd({}) - 0.4);
+  assert.deepEqual(play("rogue", [[0, 1.3, { facing: at }]], [[0.6, ["attack"]]], 0, {}, ["first_blood"]).hits.slice(0, 2).map((x) => x[1]), [12, 6]);
+  // Spear: further; harder at the tip; twice in a row
+  assert.ok(skill("spear", [[0, 20]], 0.6, { long_charge: 1 }).h.z > skill("spear", [[0, 20]], 0.6).h.z - 1e-9);
+  assert.equal(hit("spear", "keen_tip", 1, [[0, 3.2]], [[0.4, ["attack"]]])[0][1], 15);
+  assert.equal(skill("spear", [[0, 20]], 0.5, {}, ["twin_charge"]).h.skillCooldown < 1, true);
+  // Martial Artist: more Flow; palms that heal; Flow that a hit doesn't break
+  assert.equal(computeStats({ deep_breath: 2 }, [], "monk").flowMax, 4);
+  assert.equal(computeStats({ deep_breath: 2 }, [], "spear").flowMax, 0);
+  // Marksman: farther shots; a bigger blast; bomblets
+  assert.equal(hit("marksman", "long_barrel", 1, [[8.6, 0]], [[0.7, ["attack"]]], at / 2)[0][1], 34);
+  assert.equal(skill("marksman", [[0, 4], [3.9, 4]], 1.2, { payload: 1 }).hits.length, 2);
+  // Samurai: sooner; harder. Mage: longer frost; more jumps
+  assert.equal(play("samurai", [[0, 1.5]], [[0.35, ["attack"]], [1.05], [0.3, ["attack"]]], 0, { patience: 1 }).hits.at(-1)[1], KITS.samurai.melee.iai.dmg);
+  assert.ok(play("samurai", [[0, 3.2]], [[1.4], [0.5, ["attack"]]], 0, { sharp_focus: 1 }).hits[0][1] > KITS.samurai.melee.iai.dmg);
+  assert.ok(play("mage", [[0, 5]], [[1.6, ["attack"]]], 0, { deep_frost: 1 }).list[0].slowT > play("mage", [[0, 5]], [[1.6, ["attack"]]]).list[0].slowT);
+  const p = play("mage", [[0, 5], [1, 6]], [[0.3, ["attack"]]], 0, {}, ["prism"]);
+  assert.ok(p.list[0].burning && p.list[0].slowT > 0 && sum(p.hits, 1) > 0); // one orb, all three
 });
 
 test("a combo survives a pause inside its window: the finisher that starts is the one that hits", () => {

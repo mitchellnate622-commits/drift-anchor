@@ -11,7 +11,7 @@ import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats, PERKS } from "./core/loot.js";
-import { perkPrice, rerollCost, pickBoon, copiesOf, ALTAR, BOONS } from "./core/meta.js";
+import { perkPrice, rerollCost, pickBoon, copiesOf, ALTAR, boonsFor, switchHero } from "./core/meta.js";
 import { ENEMIES, BOSSES, KIT_IDS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS, cleanName, newAnim, packAnim, easeAnim } from "./core/coop.js";
@@ -69,7 +69,7 @@ const quality = save.settings.quality ?? ((test && params.get("quality")) || (ma
 const DYN = { low: { start: 1, max: 1.5 }, medium: { start: 1.5, max: 2 }, high: { start: 2, max: 2 } };
 let dynQ = quality, dyn = createDynRes(DYN[quality]);
 const capDetector = createCapDetector();
-const audio = createAudio();
+const audio = createAudio({ files: !test });
 for (const ev of ["touchend", "click"]) window.addEventListener(ev, audio.unlock, true); // resume after iOS interruptions
 
 const r = createRenderer(canvas, quality);
@@ -201,14 +201,15 @@ const r2 = (v) => Math.round(v * 100) / 100;
 function queueEvent(owner, room, k, ...a) { if (net?.role === "host" && run?.coop && events.length < 300) events.push([owner, room, k, ...a]); }
 // Effects calls made through this go to guests in that kit's room too (owner's own copy is skipped: they predicted it).
 const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "healNumber", "arc", "ring", "fireStrip", "slash", "afterimage",
-  "tracer", "backstab", "punch", "volley", "smoke", "cone"];
+  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well"];
 const relays = new Map(); // "owner kit" -> its relay, made once
 function relayFx(owner, kit) {
   const key = `${owner} ${kits.indexOf(kit)}`;
   if (relays.has(key)) return relays.get(key);
   const f = kit.fx, w = Object.create(f);
   // A hit a guest's hero lands (enemies.by) is that guest's: they already drew it from their own swing.
-  const who = () => (owner === "host" && kit.enemies.by ? run?.players.find((p) => p.hero === kit.enemies.by)?.id ?? owner : owner);
+  // What a shot does where it lands (enemies.shot) only the host sees happen: every guest is sent it.
+  const who = () => (kit.enemies.shot ? "host" : owner === "host" && kit.enemies.by ? run?.players.find((p) => p.hero === kit.enemies.by)?.id ?? owner : owner);
   const pack = (a) => a.map((x) => (typeof x === "number" ? r2(x) : typeof x === "object" ? { x: r2(x.x), z: r2(x.z) } : x));
   for (const k of RELAY) w[k] = (...a) => { const v = f[k](...a); queueEvent(who(), kit.room, k, ...pack(a)); return v; };
   w.shared = (k, ...a) => { const v = f[k](...a); queueEvent("host", kit.room, k, ...pack(a)); return v; }; // no one predicted it: every guest draws it
@@ -374,8 +375,8 @@ function onHostMsg(id, m) {
   const peer = net?.peers.get(id);
   if (!peer || !m) return;
   if (m.t === "boons") {
-    peer.boons = Array.isArray(m.b) ? m.b.filter((b) => BOONS.some((q) => q.id === b)).slice(0, 2) : []; // known boons only
     peer.kind = KIT_IDS.includes(m.k) ? m.k : "wanderer";
+    peer.boons = Array.isArray(m.b) ? m.b.filter((b) => boonsFor(peer.kind).some((q) => q.id === b)).slice(0, 2) : []; // known boons only
     const name = cleanName(m.n);
     if (name !== peer.name) { peer.name = name; lobbyChanged(); }
     return;
@@ -724,7 +725,10 @@ function openBoons() {
 }
 function openHeroes() {
   if (state !== "hub" || ui.menuOpen()) return;
-  ui.showHeroes(save.hero, (id) => { save.hero = id; persist(); swapHero(id); sendBoons(); });
+  ui.showHeroes(save.hero, (id) => {
+    save = switchHero(save, id); // the old hero's own boons are paid back
+    persist(); swapHero(id); ui.updateHub(save); sendBoons();
+  });
 }
 function openName() {
   if (state !== "hub" || ui.menuOpen()) return;
@@ -1088,7 +1092,7 @@ function drawRun(rm, dt, t) {
 const soundLog = []; // test-only: the names of sounds played (testHooks wraps audio.play)
 function testHooks() {
   const play = audio.play;
-  audio.play = (n) => { if (soundLog.push(n) > 200) soundLog.shift(); play(n); };
+  audio.play = (n, who) => { if (soundLog.push(n) > 200) soundLog.shift(); play(n, who); };
   const tris = (o) => {
     let n = 0;
     o.traverse((m) => {

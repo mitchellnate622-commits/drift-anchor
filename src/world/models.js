@@ -109,6 +109,7 @@ export function makeHero(kind = "wanderer") {
     J(side + "Shin", J(side + "Thigh", hips, 0.11 * s, -0.03, 0), 0, -0.44, 0);
   }
   J("blade", joints.rFore, 0, -0.31, 0);
+  if (B.alt) { J("main", joints.blade, 0, 0, 0); J("alt", joints.blade, 0, 0, 0).scale.setScalar(OFF); } // two weapons in one hand: applyHeroPose shows one
 
   const parts = []; // [joint, colour or glow material, geometry, in the afterimage silhouette]
   const add = (j, c, g, ghost = false) => parts.push([joints[j], c, g, ghost]);
@@ -248,8 +249,13 @@ export function makeHero(kind = "wanderer") {
   // First-person hand in camera space (-z forward): sleeve, glove, the Rift Blade's guard and blade tilted forward,
   // and the left fist on the grip below, its sleeve coming in from the lower left.
   const hand = new THREE.Group();
-  if (B.fp) for (const [c, g] of B.fp()) hand.add(new THREE.Mesh(g, typeof c === "string" ? heroMaterial(c) : c === 1 ? blade : mask)); // 1: the weapon's glow
-  else {
+  if (B.fp) { for (const [c, g] of B.fp()) hand.add(new THREE.Mesh(g, typeof c === "string" ? heroMaterial(c) : c === 1 ? blade : mask)); // 1: the weapon's glow
+  if (B.fpAlt) { // the second weapon, shown in the first's place (poseHero)
+    hand.userData.main = [...hand.children];
+    hand.userData.alt = B.fpAlt().map(([c, g]) => new THREE.Mesh(g, c === 1 ? blade : heroMaterial(c)));
+    hand.add(...hand.userData.alt);
+  }
+  } else {
   const fpCoat = heroMaterial(COAT), fpDark = heroMaterial(DARK), fpMetal = heroMaterial(METAL), fpLeather = heroMaterial(LEATHER);
   const AX = new THREE.Vector3(0, Math.cos(0.8), -Math.sin(0.8)); // the blade's axis, tilted forward away from the eye
   const left = new THREE.Vector3(0, -0.08, -0.08).addScaledVector(AX, -0.16); // the left fist, down the grip
@@ -286,6 +292,7 @@ export function makeHero(kind = "wanderer") {
 }
 
 // The Archer's string: two halves from the bow's tips to a nock that the right hand draws back, and the arrow on it.
+const OFF = 1e-4; // a teammate's joints are bones, which can't be hidden, only shrunk
 function makeBow(fore, at, glow, skin) {
   const line = Cyl(0.006, 0.006, 1, 4).translate(0, 0.5, 0), halves = [1, -1].map((s) => {
     const m = new THREE.Mesh(line, glow);
@@ -455,12 +462,13 @@ export function applyHeroPose(hero, pose) {
     drawBow(bow, pose.pull, pose.grab);
     if (pose.grab > 0) reachFor(j, "r", bow.nock, STRING_POLE, pose.grab);
   }
+  if (j.alt) { j.alt.scale.setScalar(pose.alt > 0.5 ? 1 : OFF); j.main.scale.setScalar(pose.alt > 0.5 ? OFF : 1); }
   if (tip.parent !== j.blade) return; // no weapon on the blade joint (the bow, the Martial Artist's fists)
   // A long weapon points where the pose aims it, off the hero's facing: the wrist undoes whatever the arm did.
   if (pose.aimW > 0) {
     aimQ.setFromEuler(aimE.set(pose.aimX, pose.aimY, 0)).premultiply(hero.userData.body.getWorldQuaternion(iq)).premultiply(j.rFore.getWorldQuaternion(iq).invert());
     j.blade.quaternion.slerp(aimQ, pose.aimW);
-    grip.position.z = gripZ + pose.slide;
+    if (grip) grip.position.z = gripZ + pose.slide;
   }
   let y = tipY(j.blade, tip);
   for (let k = 0; k < 6 && y < TIP_MIN; k++) {
@@ -522,6 +530,11 @@ export function poseHero(hero, camera, firstPerson, anim) {
   if (fpBow) {
     drawBow(fpBow, bow.pull * 0.6, bow.arrow.visible ? 1 : 0); // a shorter draw: a full one would reach past the eye
     fpBow.hand.visible = fpBow.arrow.visible; // on the string only while drawing
+  }
+  if (hand.userData.alt) {
+    const on = anim?.action === "skill";
+    for (const m of hand.userData.alt) m.visible = on;
+    for (const m of hand.userData.main) m.visible = !on;
   }
   const f = anim ? fpHand(anim, fp) : FP_REST;
   swing.makeRotationFromEuler(swingE.set(f[3], f[4], f[5])).setPosition(f[0], f[1], f[2]);
@@ -948,7 +961,7 @@ const BODIES = {
     fp: () => [...fpArm("#c08a62", "#e8dcc4"), ["#c08a62", place(Cyl(0.05, 0.06, 0.34, 6), -0.5, -0.06, 0.12, PI / 2)], ["#e8dcc4", place(Box(0.1, 0.11, 0.12), -0.5, -0.06, -0.08)]],
   },
   // A long coat, a wide-brim hat and goggles with one glowing lens; a rifle with a glowing coil.
-  marksman: { glow: "#ff7a4d", mask: "#ffc0a8", edge: "#ffd0bf", scale: 1,
+  marksman: { glow: "#ff7a4d", mask: "#ffc0a8", edge: "#ffd0bf", scale: 1, alt: true,
     build({ add, gear, mask, blade }) {
       const COAT = "#5a4632", COAT2 = "#463627", DARK = "#2a2420", LEATHER = "#3d2c1f", METAL = "#5c6470", HAT = "#2e2620", WOOD = "#6b4a2b";
       add("spine", COAT, place(Cyl(0.23, 0.16, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.72), true);
@@ -973,10 +986,92 @@ const BODIES = {
         [DARK, place(Cyl(0.02, 0.02, 0.18, 6), 0, 0.07, 0.14, PI / 2)], // scope
         [METAL, place(Cyl(0.03, 0.026, 0.06, 6), 0, 0.01, 0.88, PI / 2)],
         ...[0.38, 0.48, 0.58].map((z) => [blade, place(Torus(0.034, 0.01, 4, 10), 0, 0.01, z)]), // the coil
-      ]) add("blade", c, g, ghost);
+      ]) add("main", c, g, ghost);
+      for (const [c, g] of launcher()) add("alt", c === 1 ? blade : c, g); // Rocket Launcher, over the shoulder for the skill
       return { tip: [0, 0.01, 0.92], tipJoint: "blade", gripAt: [0, -0.02, 0.28], rest: ID, haloAt: anchorGear(add, gear, "head", 0, 0.27, 0.17, 0.45) };
     },
     fp: () => [...fpArm("#5a4632", "#2a2420"), ["#5c6470", place(Box(0.06, 0.08, 0.42), 0, 0.04, -0.2)],
       ["#5c6470", place(Cyl(0.02, 0.02, 0.55, 6), 0, 0.05, -0.62, PI / 2)], [1, place(Torus(0.034, 0.01, 4, 10), 0, 0.05, -0.5)], [1, place(Torus(0.034, 0.01, 4, 10), 0, 0.05, -0.62)]],
+    fpAlt: () => launcher().map(([c, g]) => [c, g.rotateY(PI).translate(0, 0.12, -0.1)]),
+  },
+  // Lacquered red shoulder and chest plates over an indigo robe, wide hakama trousers, a horned helmet; a long katana
+  // and its scabbard at the left hip.
+  samurai: { glow: "#ff6f91", mask: "#ffd3dd", edge: "#ffe3ea", scale: 1.02, alt: true, // alt: sheathed, the blade itself is out of sight
+    build({ add, gear, mask, blade }) {
+      const ROBE = "#2c3560", LACQ = "#a3262f", LACQ2 = "#7a1b26", GOLD = "#d9a94a", DARK = "#1d1a24", CREAM = "#e6dcc8", STEEL = "#dfe6ee";
+      add("spine", ROBE, place(Cyl(0.235, 0.165, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.74), true);
+      for (const [y, r, c] of [[0.4, 0.235, LACQ], [0.29, 0.225, LACQ2], [0.18, 0.21, LACQ]]) add("spine", c, place(Cyl(r, r - 0.012, 0.095, 6), 0, y, 0.012, 0, PI / 6, 0, 1, 1, 0.78)); // chest bands
+      for (const s of [1, -1]) add("spine", CREAM, place(Box(0.04, 0.16, 0.02), 0.045 * s, 0.5, 0.13, -0.2, 0, -0.5 * s)); // the crossed collar
+      add("spine", CREAM, place(Cyl(0.195, 0.19, 0.08, 6), 0, 0.04, 0, 0, PI / 6, 0, 1, 1, 0.8)); // the sash
+      add("spine", DARK, place(Cyl(0.07, 0.08, 0.1, 6), 0, 0.54, 0));
+      for (const s of [1, -1]) for (const [k, c] of [LACQ, LACQ2, LACQ].entries()) add(s > 0 ? "lArm" : "rArm", c, place(Box(0.045, 0.085, 0.23 - k * 0.012), (0.075 + k * 0.012) * s, -0.01 - k * 0.075, 0, 0, 0, 0.16 * s), k === 1); // hanging shoulder plates
+      add("head", DARK, place(Ico(0.145), 0, 0.1, 0.01, 0, 0, 0, 1, 1.1, 1), true);
+      add("head", LACQ2, place(Box(0.17, 0.08, 0.06), 0, 0.03, 0.12)); // the half mask
+      for (const s of [1, -1]) add("head", mask, place(Box(0.055, 0.016, 0.02), 0.045 * s, 0.115, 0.15, 0, 0, 0.18 * s));
+      add("head", LACQ, place(new THREE.SphereGeometry(0.185, 8, 4, 0, PI * 2, 0, PI / 2), 0, 0.15, -0.01), true); // the helmet bowl
+      add("head", LACQ2, place(new THREE.CylinderGeometry(0.18, 0.27, 0.15, 8, 1, true, 0.9, PI * 2 - 1.8), 0, 0.09, -0.02), true); // its neck guard, open at the face
+      add("head", GOLD, place(Cyl(0.19, 0.19, 0.025, 8), 0, 0.155, 0));
+      for (const s of [1, -1]) { add("head", GOLD, place(Box(0.035, 0.17, 0.014), 0.07 * s, 0.27, 0.16, -0.1, 0, -0.6 * s)); add("head", GOLD, place(Cone(0.02, 0.17, 4), 0.125 * s, 0.4, 0.15, -0.1, 0, 0.02 * s, 1, 1, 0.5)); } // the crescent
+      add("coat", ROBE, place(Cyl(0.19, 0.3, 0.36, 7, true), 0, -0.17), true);
+      for (const [x, z, r] of [[0.17, 0.13, 0.5], [-0.17, 0.13, -0.5], [0, -0.23, PI]]) add("coat", LACQ, place(Box(0.19, 0.25, 0.03), x, -0.14, z, r === PI ? 0.25 : -0.25, r === PI ? 0 : r)); // hip plates
+      limbs(add, { upper: ROBE, fore: DARK, cuff: LACQ, fist: DARK, thigh: ROBE, shin: ROBE, cuffLeg: CREAM, boot: DARK, armW: 1.05, legW: 1.25, shinW: 1.15 });
+      for (const [c, g, ghost] of [ // the katana, gripped below its round guard, a little curved
+        [DARK, place(Cyl(0.02, 0.022, 0.32, 6), 0, 0, -0.1, PI / 2)], [CREAM, place(Box(0.046, 0.02, 0.05), 0, 0, -0.03)], [CREAM, place(Box(0.046, 0.02, 0.05), 0, 0, -0.14)],
+        [GOLD, place(Cyl(0.065, 0.065, 0.016, 8), 0, 0, 0.075, PI / 2)],
+        [STEEL, place(Box(0.014, 0.045, 0.5), 0, 0, 0.33), true], [STEEL, place(Box(0.013, 0.042, 0.36), 0, 0.022, 0.74, -0.11), true], [STEEL, place(Cone(0.024, 0.12, 4), 0, 0.05, 0.96, PI / 2 - 0.2, 0, 0, 0.3)],
+        [blade, place(Box(0.018, 0.01, 0.48), 0, -0.02, 0.34)], [blade, place(Box(0.017, 0.01, 0.38), 0, 0, 0.75, -0.11)],
+      ]) add(c === STEEL || c === blade ? "main" : "blade", c, g, ghost);
+      // The scabbard at the left hip, where the sheathed blade lies (core/heroPose sheath).
+      const hip = (g) => place(g, 0.145, 0.074, 0.283, 2.75, 0.62, -2.95);
+      add("spine", DARK, hip(Box(0.045, 0.07, 0.88).translate(0, 0.015, 0.53)), true);
+      add("spine", GOLD, hip(Box(0.056, 0.082, 0.05).translate(0, 0.012, 0.12)));
+      add("spine", LACQ, hip(Box(0.05, 0.076, 0.07).translate(0, 0.015, 0.42)));
+      return { tip: [0, 0.05, 1], tipJoint: "blade", gripAt: [0, 0, -0.2], rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.29, 0.2, 0.6) };
+    },
+    fp: () => [...fpArm("#2c3560", "#1d1a24"), ["#1d1a24", place(Cyl(0.02, 0.022, 0.3, 6), 0, -0.07, -0.05, -0.8)], ["#d9a94a", place(Cyl(0.06, 0.06, 0.016, 8), 0, 0.06, -0.18, -0.8)],
+      ["#dfe6ee", place(Box(0.036, 0.72, 0.012), 0, 0.31, -0.44, -0.8)], [1, place(Box(0.008, 0.7, 0.016), -0.018, 0.31, -0.44, -0.8)]],
+  },
+  // A long midnight robe with a star-trimmed hem, a tall bent hat with a wide brim, a silver beard; a staff whose head
+  // holds a floating crystal.
+  mage: { glow: "#6fb4ff", mask: "#e4f2ff", edge: "#cfe6ff", scale: 1.03,
+    build({ add, gear, mask, blade }) {
+      const ROBE = "#2b2f6b", ROBE2 = "#1f2150", TRIM = "#d8b860", SKIN = "#d9a988", BEARD = "#d5d9e4", WOOD = "#6b4c33", DARK = "#1c1a2a";
+      add("spine", ROBE, place(Cyl(0.225, 0.17, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.76), true);
+      add("spine", ROBE2, place(Cone(0.34, 0.3, 8), 0, 0.42, -0.01, 0, 0, 0, 1, 1, 0.8), true); // the shoulder cape
+      add("spine", TRIM, place(Cyl(0.345, 0.35, 0.022, 8, true), 0, 0.28, -0.01, 0, 0, 0, 1, 1, 0.8));
+      add("spine", TRIM, place(Cyl(0.185, 0.18, 0.05, 6), 0, 0.04, 0, 0, PI / 6, 0, 1, 1, 0.8));
+      add("head", SKIN, place(Ico(0.14), 0, 0.09, 0, 0, 0, 0, 1, 1.1, 1), true);
+      add("head", BEARD, place(Cone(0.115, 0.36, 6), 0, -0.1, 0.1, PI - 0.18, 0, 0, 1, 1, 0.55), true);
+      add("head", BEARD, place(Cyl(0.15, 0.13, 0.14, 7, true), 0, 0.06, -0.02));
+      for (const s of [1, -1]) { add("head", mask, place(Box(0.04, 0.016, 0.02), 0.05 * s, 0.11, 0.135)); add("head", BEARD, place(Box(0.065, 0.022, 0.03), 0.05 * s, 0.145, 0.13, 0, 0, -0.25 * s)); }
+      add("head", ROBE2, place(Cyl(0.33, 0.35, 0.022, 10), 0, 0.2, -0.01, -0.1), true); // the hat: brim, band, a bent point
+      add("head", TRIM, place(Cyl(0.172, 0.18, 0.045, 8), 0, 0.23, -0.02, -0.1));
+      add("head", ROBE, place(Cyl(0.1, 0.172, 0.24, 8), 0, 0.35, -0.04, -0.16), true);
+      add("head", ROBE, place(Cyl(0.045, 0.1, 0.2, 7), 0.02, 0.54, -0.115, -0.55), true);
+      add("head", ROBE, place(Cone(0.045, 0.2, 6), 0.03, 0.66, -0.25, -1.25), true);
+      add("coat", ROBE, place(new THREE.CylinderGeometry(0.19, 0.38, 0.82, 8, 1, true, 0.5, PI * 2 - 1), 0, -0.39), true);
+      add("coat", TRIM, place(new THREE.CylinderGeometry(0.375, 0.388, 0.05, 8, 1, true, 0.5, PI * 2 - 1), 0, -0.79));
+      add("coat", ROBE2, place(Box(0.15, 0.6, 0.02), 0, -0.3, 0.235, -0.17));
+      add("scarf", ROBE2, place(Box(0.34, 0.66, 0.02), 0, -0.34, -0.09), true);
+      limbs(add, { upper: ROBE, fore: ROBE, cuff: TRIM, fist: SKIN, thigh: DARK, shin: DARK, boot: WOOD, armW: 1.05, legW: 0.95 });
+      for (const s of ["l", "r"]) add(s + "Fore", ROBE2, place(Cyl(0.06, 0.115, 0.17, 7, true), 0, -0.15)); // wide sleeves
+      add("blade", WOOD, place(Cyl(0.02, 0.026, 1.5, 6), 0, 0, 0.02, PI / 2), true); // the staff
+      for (const a of [0, 1, 2]) { const x = Math.sin(a * 2.09), y = Math.cos(a * 2.09); add("blade", TRIM, place(Box(0.018, 0.018, 0.24), x * 0.075, y * 0.075, 0.86, -0.28 * y, 0.28 * x)); } // three prongs
+      add("blade", TRIM, place(Cyl(0.036, 0.026, 0.05, 6), 0, 0, 0.76, PI / 2));
+      add("blade", blade, place(new THREE.OctahedronGeometry(0.075), 0, 0, 0.95, 0, 0, 0, 1, 1, 1.5), true);
+      return { tip: [0, 0, 1.02], tipJoint: "blade", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.06, 0.18, 0.6) };
+    },
+    fp: () => [...fpArm("#2b2f6b", "#d9a988"), ["#6b4c33", place(Cyl(0.018, 0.022, 0.9, 6), 0, 0.12, -0.22, -0.5)],
+      ...[0, 1, 2].map((a) => ["#d8b860", place(Box(0.016, 0.2, 0.016), Math.sin(a * 2.09) * 0.06, 0.6, -0.48 + Math.cos(a * 2.09) * 0.06, -0.5)]), [1, place(new THREE.OctahedronGeometry(0.06), 0, 0.64, -0.5, -0.5, 0, 0, 1, 1.5, 1)]],
   },
 };
+// The Marksman's Rocket Launcher, along +z from the right fist: a wide tube with a flared back, a sight, a glowing round.
+function launcher() {
+  const TUBE = "#59634f", DARK = "#2a2d33", BAND = "#c9a25a";
+  return [
+    [TUBE, place(Cyl(0.085, 0.085, 1.05, 9, true), 0, 0.09, 0.02, PI / 2)], [DARK, place(Cyl(0.1, 0.1, 0.09, 9, true), 0, 0.09, 0.53, PI / 2)],
+    [DARK, place(Cyl(0.085, 0.14, 0.18, 9, true), 0, 0.09, -0.58, PI / 2)], [BAND, place(Cyl(0.09, 0.09, 0.04, 9, true), 0, 0.09, 0.3, PI / 2)], [BAND, place(Cyl(0.09, 0.09, 0.04, 9, true), 0, 0.09, -0.32, PI / 2)],
+    [DARK, place(Box(0.035, 0.12, 0.05), 0, -0.02, 0)], [DARK, place(Box(0.035, 0.12, 0.05), 0, -0.02, 0.28)], [DARK, place(Box(0.04, 0.07, 0.16), 0.07, 0.2, 0.12)],
+    [1, place(Cone(0.07, 0.16, 8), 0, 0.09, 0.52, PI / 2)],
+  ];
+}

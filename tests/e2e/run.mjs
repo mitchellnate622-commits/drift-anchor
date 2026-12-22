@@ -1243,6 +1243,8 @@ const scenarios = {
     for (const [k, r] of Object.entries(m)) console.log(k, JSON.stringify(r));
     for (const [n, r] of [["thrust", m.spear.hit], ["second thrust", m.spear.hit2], ["charge", m.spear.skill], ["shot", m.marksman.hit], ["aim between shots", m.marksman.between]])
       assert(r.off < 12 && r.gap < 0.06, `${n}: the weapon points ahead, both hands on it: ${JSON.stringify(r)}`);
+    assert(m.samurai.hit.gap < 0.06 && m.samurai.hit2.gap < 0.06 && m.samurai.between.gap < 0.06, `both hands on the drawn katana: ${JSON.stringify(m.samurai)}`);
+    assert(m.mage.hit2.off < 15 && m.mage.idle.off > 60, `the staff is upright at rest and points ahead for a spell: ${JSON.stringify(m.mage)}`);
     for (const k of ["spear", "marksman"]) for (const n of ["idle", "run", "dash"]) assert(m[k][n].gap < 0.06, `${k} ${n}: both hands on the weapon (${m[k][n].gap} m off)`);
     assert(m.spear.idle.off < 40 && m.spear.run.off < 40, `the spear is carried point forward (${m.spear.idle.off}, ${m.spear.run.off} deg)`);
     assert(m.archer.hit.string < 0.06 && m.archer.hit.pull > 0.25 && m.archer.hit.arrow, `the Archer draws the string with an arrow on it: ${JSON.stringify(m.archer.hit)}`);
@@ -1277,6 +1279,76 @@ const scenarios = {
     for (const k of Object.keys(m)) assert(co[k].worst < 0.01 && co[k].draws === 1, `the ${k} teammate moves like the hero, in one draw: ${JSON.stringify(co[k])}`);
     assert(co.fp.draw.pull > 0.15 && co.fp.draw.arrow && co.fp.draw.back > co.fp.rest.back + 0.15 && !co.fp.rest.arrow && co.fp.rest.pull < 0.02, `first person: the string comes back toward the eye: ${JSON.stringify(co.fp)}`);
     assert(m.rogue.strike.tipZ > m.rogue.idle.tipZ + 0.1, `the Rogue's dagger reaches out as it lands (${m.rogue.strike.tipZ} vs ${m.rogue.idle.tipZ})`);
+  },
+  // The Rogue, Marksman, Samurai and Mage in the real game: skill and attack each land, and are drawn in the budget.
+  skills: async (page, h) => {
+    await h.waitReady();
+    const press = (id, on, n) => page.evaluate(([id, on, n]) => { const g = window.__game, b = g.buttons().find((x) => x.id === id); g.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
+    const hp = () => page.evaluate(() => window.__game.enemies().map((e) => e.hp));
+    const setUp = async (kind) => {
+      await page.evaluate((k) => { const g = window.__game; g.killAll(); g.swapHero(k); g.godMode(true); g.placeHero(0, 3.5); }, kind);
+      await page.waitForTimeout(900); // the last ones fade out
+      await page.evaluate(() => { const g = window.__game; for (const [x, z] of [[0, 0.5], [1.6, 0], [-1.6, 0]]) g.spawnAt("knight", x, z); });
+      await page.waitForTimeout(100);
+    };
+    const waits = { rogue: 250, marksman: 330, samurai: 450, mage: 700 }; // when the photo is taken
+    const hurt = (from) => page.waitForFunction((n) => window.__game.enemies().reduce((q, e) => q + e.hp, 0) < n, from, { timeout: 8000 }).then(() => true, () => false); // game time runs slower than the clock here
+    for (const [kind, mid] of Object.entries(waits)) {
+      await setUp(kind);
+      if (kind === "samurai") await page.evaluate(() => window.__game.placeHero(0, 2));
+      const was = await hp();
+      await press("skill", true, 2); await page.waitForTimeout(mid);
+      await h.shot(`skill-${kind}`);
+      const calls = (await h.info()).calls;
+      await press("skill", false, 2);
+      const landed = await hurt(was.reduce((n, v) => n + v, 0)), now = await hp();
+      console.log(kind, "skill", JSON.stringify({ was, now, calls }));
+      assert(landed, `${kind}: the skill hurts`);
+      assert(calls <= 150, `${kind}: ${calls} draw calls`);
+      await setUp(kind);
+      if (kind === "samurai" || kind === "rogue") await page.evaluate(() => window.__game.placeHero(0, 2));
+      await press("target", true, 4); await press("target", false, 4); // locked on, so it faces them
+      const a = (await hp()).reduce((n, v) => n + v, 0);
+      await press("attack", true, 3); await page.waitForTimeout(700);
+      await h.shot(`attack-${kind}`);
+      const hit = await hurt(a);
+      await press("attack", false, 3);
+      assert(hit, `${kind}: the attack hurts`);
+    }
+  },
+  // Co-op with the new heroes: a guest Marksman's rocket and a guest Mage's orbs, flown by the host, seen by both.
+  "coop-heroes": async (page, h) => {
+    const g = await page.context().newPage(), gErrs = [];
+    g.on("pageerror", (e) => gErrs.push(String(e)));
+    await g.goto(page.url());
+    for (const p of [page, g]) { await p.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }); await p.click("#overlay"); await p.waitForFunction(() => window.__game.state() === "hub"); }
+    const pick = async (p, name) => { await p.click(".hub-btn.heroes"); await p.click(`.hero-card:has-text("${name}")`); await p.click(".dialog.heroes .buy:not(.back)"); await p.click(".dialog.heroes .buy.back"); };
+    await pick(page, "Samurai");
+    const kind = process.env.GUEST ?? "Marksman";
+    await pick(g, kind);
+    await page.click(".hub-btn.coop"); await page.click("#overlay button:has-text(\"Create a game\")");
+    await page.waitForFunction(() => window.__game.coop.net()?.code);
+    await g.click(".hub-btn.coop"); await g.fill(".code-in", await page.evaluate(() => window.__game.coop.net().code)); await g.click("#overlay button:has-text(\"Join\")");
+    await page.waitForFunction(() => window.__game.coop.net().players === 2);
+    for (const p of [page, g]) await p.click("#overlay button:has-text(\"Done\")");
+    await page.click(".hub-btn.enter");
+    await g.waitForFunction(() => window.__game.coop.mirror()?.room >= 0, null, { timeout: 10000 });
+    const me = await g.evaluate(() => window.__game.hero());
+    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z - 4), [me.x, me.z]);
+    await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
+    const press = (p, id, on, n) => p.evaluate(([id, on, n]) => { const q = window.__game, b = q.buttons().find((x) => x.id === id); q.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
+    await press(g, "target", true, 4); await press(g, "target", false, 4);
+    await g.waitForTimeout(200);
+    const seen = g.evaluate(() => new Promise((res) => { const t = performance.now(), k = new Set(), f = () => { for (const s of window.__game.sounds()) k.add(s); performance.now() - t < 1800 ? requestAnimationFrame(f) : res([...k]); }; f(); }));
+    await press(g, "skill", true, 2);
+    await g.waitForTimeout(350);
+    await page.screenshot({ path: "test-results/coop-heroes-host.png" }); await g.screenshot({ path: "test-results/coop-heroes-guest.png" });
+    await press(g, "skill", false, 2);
+    const heard = await seen, left = await page.evaluate(() => window.__game.enemies().filter((e) => e.hp > 0).length);
+    console.log("guest", kind, JSON.stringify({ heard, left }));
+    assert(left === 0, "the guest's skill lands on the host");
+    if (kind === "Marksman") assert(heard.includes("boom"), "the guest hears the rocket land");
+    assert(!gErrs.length, `guest errors: ${gErrs}`);
   },
   // The jointed Wanderer: run, the three combo strikes, a view cycle mid-attack, death, then idle in a new run.
   "hero-anim": async (page, h) => {
@@ -2137,11 +2209,11 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
+  const low = ["coop-heroes", "full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
   const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);
-  await page.goto(`http://localhost:${port}/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name === "coop" ? "&net=bc" : ""}${["full", "slowsave", "boons", "bestiary", "economy-run", "coop"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain", "coop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}${name === "bestiary" ? "" : "&sheets=0"}`);
+  await page.goto(`http://localhost:${port}/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name.startsWith("coop") ? "&net=bc" : ""}${["full", "slowsave", "boons", "bestiary", "economy-run", "coop", "coop-heroes"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain", "coop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}${name === "bestiary" ? "" : "&sheets=0"}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

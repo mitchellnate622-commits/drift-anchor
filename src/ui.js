@@ -1,7 +1,7 @@
 import { heartQuarters } from "./core/hearts.js";
 import { BINDABLE, keyLabel } from "./core/keys.js";
 import { PERKS } from "./core/loot.js";
-import { BOONS, MAX_BOONS } from "./core/meta.js";
+import { BOONS, MAX_BOONS, boonsFor } from "./core/meta.js";
 import { MOBS, MOB_IDS, mobHp, mobHits } from "./core/bestiary.js";
 import { spin, thumb } from "./render/preview.js";
 import { KITS, KIT_IDS } from "./core/combat.js";
@@ -290,8 +290,8 @@ export function showBoons(getSave, onPick) {
     const head = el("div", "rs-head");
     head.append(el("h2", "", "Rift Boons"), el("span", "rs-motes", `Rift Tokens ${sv.tokens}`), el("span", "bn-count", `Picked ${sv.boons.length}/${MAX_BOONS}`));
     const grid = el("div", "bn-grid");
-    for (const b of BOONS) {
-      const on = sv.boons.includes(b.id), c = el("div", `rs-card bn-card${on ? " picked" : ""}`);
+    for (const b of boonsFor(sv.hero)) {
+      const on = sv.boons.includes(b.id), c = el("div", `rs-card bn-card${on ? " picked" : ""}${b.kit ? " own" : ""}`); // own: this hero's
       const btn = button("buy", on ? "Picked" : `Pick \u00b7 ${b.cost}`, () => { onPick(b.id); render(); });
       btn.disabled = !on && (sv.boons.length >= MAX_BOONS || sv.tokens < b.cost);
       btn.dataset.id = b.id;
