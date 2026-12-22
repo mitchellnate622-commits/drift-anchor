@@ -111,6 +111,9 @@ export function makeHero(kind = "wanderer", color = 0) {
     J(side + "Shin", J(side + "Thigh", hips, 0.11 * s, -0.03, 0), 0, -0.44, 0);
   }
   J("blade", joints.rFore, 0, -0.31, 0);
+  // A second whole body (the Werewolf's beast): each joint carries both, "m_" and "b_"; applyHeroPose shows one.
+  const forms = B.beast ? BEAST.map((n) => [J("m_" + n, joints[n], 0, 0, 0), J("b_" + n, joints[n], 0, 0, 0)]) : null;
+  if (forms) for (const [, b] of forms) { b.scale.setScalar(OFF); b.visible = false; }
   if (B.alt) { J("main", joints.blade, 0, 0, 0); J("alt", joints.blade, 0, 0, 0).scale.setScalar(OFF); } // two weapons in one hand: applyHeroPose shows one
 
   const parts = []; // [joint, colour or glow material, geometry, in the afterimage silhouette]
@@ -289,7 +292,7 @@ export function makeHero(kind = "wanderer", color = 0) {
   hand.visible = false;
   hero.add(hand);
 
-  hero.userData = { kind, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, fpBow, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
+  hero.userData = { kind, forms, scale: B.scale, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, fpBow, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
   return hero;
 }
 
@@ -430,7 +433,7 @@ export function heroShadowProxy(hero) {
     group,
     sync() {
       hero.updateMatrixWorld();
-      for (const [p, m] of pairs) p.matrixWorld.copy(m.matrixWorld);
+      for (const [p, m] of pairs) { p.matrixWorld.copy(m.matrixWorld); p.visible = m.parent.visible; }
     },
   };
 }
@@ -465,6 +468,12 @@ export function applyHeroPose(hero, pose) {
     if (pose.grab > 0) reachFor(j, "r", bow.nock, STRING_POLE, pose.grab);
   }
   if (j.alt) { j.alt.scale.setScalar(pose.alt > 0.5 ? 1 : OFF); j.main.scale.setScalar(pose.alt > 0.5 ? OFF : 1); }
+  const { forms } = hero.userData;
+  if (forms) { // the man, or the beast a head taller
+    const beast = pose.alt > 0.5;
+    for (const [m, b] of forms) { m.visible = !beast; b.visible = beast; m.scale.setScalar(beast ? OFF : 1); b.scale.setScalar(beast ? 1 : OFF); }
+    hero.userData.body.scale.setScalar(hero.userData.scale * (beast ? 1.22 : 1));
+  }
   if (tip.parent !== j.blade) return; // no weapon on the blade joint (the bow, the Martial Artist's fists)
   // A long weapon points where the pose aims it, off the hero's facing: the wrist undoes whatever the arm did.
   if (pose.aimW > 0) {
@@ -534,7 +543,7 @@ export function poseHero(hero, camera, firstPerson, anim) {
     fpBow.hand.visible = fpBow.arrow.visible; // on the string only while drawing
   }
   if (hand.userData.alt) {
-    const on = anim?.action === "skill";
+    const k = hero.userData.kind, on = k === "wolf" ? anim?.ready > 0.5 : anim?.action === "skill" && (k !== "cyborg" || anim.combo === 2);
     for (const m of hand.userData.alt) m.visible = on;
     for (const m of hand.userData.main) m.visible = !on;
   }
@@ -838,7 +847,7 @@ export function enemyTemplate(kind) {
 // ---- The playable heroes' bodies (core/combat KITS). Each builds on the Wanderer's joints with add(joint, colour or
 // glow material, geometry, in the afterimage) and returns where its weapon's tip, two-handed grip and gear halo are.
 // The Wanderer's own body is built inline in makeHero.
-const PI = Math.PI, ID = new THREE.Matrix4();
+const PI = Math.PI, ID = new THREE.Matrix4(), BEAST = ["spine", "head", "coat", "lArm", "lFore", "rArm", "rFore", "lThigh", "lShin", "rThigh", "rShin"];
 
 // Arms, legs and boots. c: colours (upper, fore, cuff, fist, thigh, shin, cuffLeg, boot, pauldron) and widths.
 function limbs(add, c) {
@@ -1083,6 +1092,99 @@ const BODIES = {
     },
     fp: () => [...fpArm("#2b2f6b", "#d9a988"), ["#6b4c33", place(Cyl(0.018, 0.022, 0.9, 6), 0, 0.12, -0.22, -0.5)],
       ...[0, 1, 2].map((a) => ["#d8b860", place(Box(0.016, 0.2, 0.016), Math.sin(a * 2.09) * 0.06, 0.6, -0.48 + Math.cos(a * 2.09) * 0.06, -0.5)]), [1, place(new THREE.OctahedronGeometry(0.06), 0, 0.64, -0.5, -0.5, 0, 0, 1, 1.5, 1)]],
+  },
+  // More machine than not: plated chrome limbs with lit seams, a cropped jacket with a stiff collar over a dark chest, a
+  // lit visor, a swept crest; a long blade out of each forearm. alt: the right arm opened into the Arm Cannon.
+  cyborg: { glow: "#4dfff0", mask: "#d4fffb", edge: "#d4fffb", scale: 1.04, alt: true,
+    build({ add, gear, mask, blade }) {
+      const JACKET = "#c92e76", JACKET2 = "#8a1f55", TRIM = "#2fb6d8", CHROME = "#aab4c2", CHROME2 = "#6d7787", DARK = "#1f222b", STEEL = "#e2e9f0", SKIN = "#c99a80";
+      add("spine", DARK, place(Cyl(0.215, 0.145, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.74), true);
+      for (const [y, w] of [[0.1, 0.17], [0.17, 0.2]]) add("spine", CHROME2, place(Box(w, 0.045, 0.03), 0, y, 0.125)); // stomach plates
+      add("spine", JACKET, place(new THREE.CylinderGeometry(0.262, 0.215, 0.34, 7, 1, true, 0.42, PI * 2 - 0.84), 0, 0.33, 0, 0, 0, 0, 1, 1, 0.82), true); // the jacket, open in front, cut short
+      add("spine", TRIM, place(new THREE.CylinderGeometry(0.222, 0.222, 0.03, 7, 1, true, 0.42, PI * 2 - 0.84), 0, 0.17, 0, 0, 0, 0, 1, 1, 0.82));
+      add("spine", JACKET2, place(new THREE.CylinderGeometry(0.19, 0.15, 0.17, 7, 1, true, 0.55, PI * 2 - 1.1), 0, 0.56, -0.01, -0.12), true); // the collar
+      for (const s of [1, -1]) add("spine", blade, place(Box(0.012, 0.3, 0.012), 0.1 * s, 0.33, 0.2, 0, 0, 0.05 * s)); // lit edges
+      add("spine", CHROME2, place(Cyl(0.165, 0.16, 0.07, 6), 0, 0.03, 0, 0, PI / 6, 0, 1, 1, 0.8));
+      for (const y of [0.18, 0.28, 0.38]) add("spine", CHROME, place(Box(0.07, 0.055, 0.05), 0, y, -0.21)); // a steel spine
+      add("head", SKIN, place(Ico(0.135), 0, 0.1, 0.01, 0, 0, 0, 1, 1.12, 1), true);
+      add("head", CHROME2, place(Box(0.2, 0.075, 0.1), 0, 0.02, 0.085)); // the steel jaw
+      add("head", CHROME, place(Box(0.05, 0.16, 0.18), -0.115, 0.11, -0.01)); // and one steel side
+      add("head", DARK, place(Box(0.265, 0.07, 0.09), 0, 0.125, 0.1));
+      add("head", mask, place(Box(0.235, 0.03, 0.02), 0, 0.128, 0.148)); // the visor
+      add("head", DARK, place(Cyl(0.145, 0.15, 0.08, 7), 0, 0.2, -0.02));
+      for (const [y, z, l, r] of [[0.27, 0.07, 0.2, 0.75], [0.3, -0.02, 0.24, 0.2], [0.27, -0.11, 0.24, -0.45], [0.18, -0.16, 0.2, -1.05]]) add("head", JACKET, place(Cone(0.05, l, 4), 0.01, y, z, r - 0.5, 0, 0, 0.62), y > 0.26); // the crest, swept back
+      add("coat", DARK, place(Cyl(0.165, 0.2, 0.18, 7), 0, -0.06), true);
+      for (const s of [1, -1]) add("coat", CHROME2, place(Box(0.05, 0.16, 0.14), 0.185 * s, -0.1, 0, 0, 0, 0.12 * s));
+      limbs(add, { upper: CHROME2, fore: CHROME, cuff: DARK, fist: DARK, thigh: DARK, shin: CHROME, cuffLeg: CHROME2, boot: DARK, pauldron: JACKET, pauldronS: 1.12, armW: 1.05, legW: 1.08 });
+      for (const [k, s] of [["l", 1], ["r", -1]]) {
+        add(k + "Arm", blade, place(Cyl(0.072, 0.07, 0.014, 6), 0, -0.21));
+        add(k + "Thigh", CHROME2, place(Box(0.07, 0.26, 0.04), 0.03 * s, -0.2, 0.06));
+        add(k + "Shin", blade, place(Box(0.014, 0.2, 0.014), 0, -0.16, 0.062));
+        add(k + "Shin", CHROME2, place(Ico(0.07), 0, 0, 0.03)); // knee
+      }
+      // The blades: a steel housing along the forearm, a long edge past the knuckles, bent a little like a sickle.
+      for (const [j, y] of [["main", 0], ["lFore", -0.31]]) for (const [c, g, ghost] of [
+        [CHROME2, place(Box(0.05, 0.2, 0.05), 0, y + 0.13, 0.06)], [STEEL, place(Box(0.014, 0.34, 0.075), 0, y - 0.12, 0.075), true],
+        [STEEL, place(Cyl(0.053, 0.006, 0.3, 4), 0, y - 0.43, 0.105, -0.2, 0, 0, 0.18, 1, 1), true], [blade, place(Box(0.02, 0.5, 0.012), 0, y - 0.23, 0.128, -0.08)],
+      ]) add(j, c, g, ghost);
+      // The Arm Cannon: the forearm split open round a wide barrel, a lit coil and core.
+      for (const [c, g] of [[DARK, place(Cyl(0.075, 0.09, 0.34, 8), 0, 0.03, 0)], [CHROME, place(Cyl(0.1, 0.09, 0.09, 8, true), 0, -0.16, 0)], [blade, place(Cyl(0.07, 0.07, 0.03, 8), 0, -0.16, 0)],
+        [blade, place(Cyl(0.088, 0.09, 0.025, 8), 0, -0.03, 0)], [blade, place(Cyl(0.094, 0.096, 0.025, 8), 0, 0.06, 0)],
+        ...[0, 1, 2].map((a) => [CHROME, place(Box(0.05, 0.3, 0.02), Math.sin(a * 2.09) * 0.13, 0.05, Math.cos(a * 2.09) * 0.13, 0, a * 2.09)])]) add("alt", c, g);
+      return { tip: [0, -0.56, 0.11], tipJoint: "blade", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.34, 0.165, 0.65) };
+    },
+    fp: () => [...fpArm("#6d7787", "#1f222b"), ["#e2e9f0", place(Box(0.018, 0.62, 0.05), 0.02, 0.18, -0.34, -0.95)], [1, place(Box(0.022, 0.6, 0.01), 0.02, 0.2, -0.36, -0.95)]],
+    fpAlt: () => [["#6d7787", place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, PI / 2)], ["#1f222b", place(Cyl(0.085, 0.075, 0.34, 8), 0, 0.02, -0.18, -PI / 2)], [1, place(Cyl(0.06, 0.06, 0.02, 8), 0, 0.02, -0.355, PI / 2)], [1, place(Cyl(0.09, 0.09, 0.02, 8), 0, 0.02, -0.2, PI / 2)]],
+  },
+  // A lean man with a wolf's ears, tail and claws in torn clothes; the beast is a head taller, all fur, muzzle and mane.
+  wolf: { glow: "#ff4034", mask: "#ffd8a8", edge: "#fff0e0", scale: 1.02, beast: true,
+    build({ add, gear, mask, blade }) {
+      const FUR = "#6a6462", FUR2 = "#4b4645", PALE = "#8f8783", CLOTH = "#5b2f2a", SKIN = "#c08d6c", PANTS = "#3b3a42", DARK = "#191820", BONE = "#efe6d2";
+      const m = (j, ...a) => add("m_" + j, ...a), b = (j, ...a) => add("b_" + j, ...a);
+      // Man
+      m("spine", SKIN, place(Cyl(0.215, 0.15, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.74), true);
+      for (const s of [1, -1]) m("spine", SKIN, place(Box(0.13, 0.1, 0.03), 0.068 * s, 0.38, 0.145, 0, 0, 0.12 * s));
+      m("spine", CLOTH, place(new THREE.CylinderGeometry(0.25, 0.19, 0.5, 7, 1, true, 0.7, PI * 2 - 1.4), 0, 0.26, 0, 0, 0, 0, 1, 1, 0.8), true); // the torn vest, open
+      for (let i = 0; i < 7; i++) m("spine", i % 2 ? FUR2 : FUR, place(Cone(0.075, 0.24, 4), Math.sin(1 + i * 0.714) * 0.17, 0.49, Math.cos(1 + i * 0.714) * 0.14, -Math.cos(1 + i * 0.714) * 2.3, 0, Math.sin(1 + i * 0.714) * 2.3), i === 3); // a ruff of fur
+      m("head", SKIN, place(Ico(0.14), 0, 0.1, 0.01, 0, 0, 0, 0.95, 1.12, 1), true);
+      m("head", FUR2, place(Cyl(0.12, 0.158, 0.13, 7), 0, 0.21, -0.025, -0.1), true);
+      for (const [x, y, z, rx, rz, l] of [[0.05, 0.27, 0.08, 0.7, -0.4, 0.17], [-0.06, 0.28, 0.07, 0.6, 0.5, 0.18], [0.1, 0.17, -0.1, -2.1, -0.6, 0.26], [-0.1, 0.17, -0.1, -2.1, 0.6, 0.26], [0, 0.2, -0.14, -2, 0, 0.3], [0.13, 0.12, 0.03, 0, -2.6, 0.18], [-0.13, 0.12, 0.03, 0, 2.6, 0.18]]) m("head", FUR2, place(Cone(0.06, l, 4), x, y, z, rx, 0, rz), l > 0.25); // wild hair
+      for (const s of [1, -1]) {
+        m("head", FUR, place(Cone(0.055, 0.17, 4), 0.095 * s, 0.33, -0.02, -0.1, 0, -0.3 * s, 1, 1, 0.55), true); // ears
+        m("head", PALE, place(Cone(0.03, 0.1, 4), 0.095 * s, 0.32, 0.005, -0.1, 0, -0.3 * s, 1, 1, 0.5));
+        m("head", mask, place(Box(0.042, 0.016, 0.012), 0.052 * s, 0.12, 0.138, 0, 0, 0.25 * s)); m("head", DARK, place(Box(0.06, 0.018, 0.014), 0.052 * s, 0.148, 0.138, 0, 0, 0.3 * s));
+      }
+      m("coat", PANTS, place(Cyl(0.17, 0.215, 0.24, 7), 0, -0.09), true);
+      m("coat", CLOTH, place(Box(0.2, 0.3, 0.02), 0.09, -0.16, 0.2, -0.12, 0.3, 0.2)); // a rag tied at the hip
+      limbs(m, { upper: SKIN, fore: SKIN, cuff: DARK, fist: FUR2, fistS: 1.15, thigh: PANTS, shin: PANTS, cuffLeg: PANTS, boot: FUR2, armW: 1.05, legW: 1.05 });
+      // Beast
+      b("spine", FUR, place(Cyl(0.31, 0.17, 0.52, 7), 0, 0.27, 0, 0, 0, 0, 1, 1, 0.86), true);
+      b("spine", PALE, place(Cyl(0.2, 0.11, 0.44, 6), 0, 0.27, 0.1, 0, PI / 6, 0, 1, 1, 0.75));
+      for (let i = 0; i < 10; i++) { const a = i * 0.628; b("spine", i % 2 ? FUR2 : FUR, place(Cone(0.1, 0.34, 4), Math.sin(a) * 0.2, 0.52 - 0.05 * Math.cos(a), Math.cos(a) * 0.17 - 0.02, Math.cos(a) * 2.35, 0, -Math.sin(a) * 2.35), i === 5 || i === 4); } // the mane
+      for (const [y, l] of [[0.42, 0.28], [0.28, 0.26], [0.13, 0.22]]) b("spine", FUR2, place(Cone(0.07, l, 4), 0, y, -0.25, -1.9), true); // hackles
+      b("head", FUR, place(Ico(0.175), 0, 0.12, 0.03, 0, 0, 0, 0.95, 0.95, 1.1), true);
+      b("head", FUR, place(Cyl(0.062, 0.115, 0.24, 6), 0, 0.09, 0.25, PI / 2, 0, 0, 1, 1, 0.8), true); // the muzzle
+      b("head", PALE, place(Box(0.1, 0.045, 0.2), 0, 0.005, 0.24, 0.22));
+      b("head", DARK, place(Ico(0.034), 0, 0.125, 0.37)); // nose
+      for (const s of [1, -1]) {
+        b("head", FUR2, place(Cone(0.07, 0.27, 4), 0.11 * s, 0.33, -0.05, -0.35, 0, -0.32 * s, 1, 1, 0.55), true);
+        b("head", PALE, place(Cone(0.038, 0.16, 4), 0.11 * s, 0.31, -0.018, -0.35, 0, -0.32 * s, 1, 1, 0.5));
+        b("head", blade, place(Box(0.062, 0.024, 0.02), 0.075 * s, 0.17, 0.175, 0, 0.35 * s, 0.4 * s)); b("head", FUR2, place(Box(0.09, 0.03, 0.05), 0.075 * s, 0.2, 0.165, 0, 0.35 * s, 0.4 * s));
+        for (const z of [0.31, 0.22]) b("head", BONE, place(Cone(0.014, 0.06, 4), 0.045 * s, 0.035, z, PI)); // fangs
+      }
+      b("coat", CLOTH, place(Cyl(0.2, 0.27, 0.24, 7), 0, -0.08), true);
+      for (let i = 0; i < 7; i++) b("coat", CLOTH, place(Cone(0.09, 0.2, 3), Math.sin(i * 0.9) * 0.22, -0.26, Math.cos(i * 0.9) * 0.22, PI, i * 0.9, 0, 1, 1, 0.4)); // the rags left of his trousers
+      limbs(b, { upper: FUR, fore: FUR, cuff: FUR2, fist: FUR2, fistS: 1.9, thigh: FUR, shin: FUR, cuffLeg: PALE, boot: FUR2, armW: 1.65, legW: 1.6, shinW: 1.15 });
+      for (const k of ["l", "r"]) { b(k + "Arm", FUR2, place(Cone(0.12, 0.3, 5), 0, 0.03, -0.05, -2.2)); b(k + "Fore", FUR2, place(Cone(0.08, 0.24, 4), 0, -0.1, -0.1, -2.4)); b(k + "Shin", FUR2, place(Cone(0.08, 0.22, 4), 0, -0.06, -0.07, -2.5)); }
+      // Claws and tails, both forms.
+      for (const [put, r, l, tw, tl] of [[m, 0.045, 0.13, 0.07, 0.34], [b, 0.075, 0.24, 0.11, 0.46]]) {
+        for (const k of ["l", "r"]) for (const x of [-1, 0, 1]) { put(k + "Fore", BONE, place(Cone(0.017 + r * 0.1, l, 4), x * r * 0.75, -FORE - r - l * 0.42, 0.035 + r * 0.3, PI - 0.22), x === 0); put(k + "Fore", blade, place(Box(0.007, l * 0.5, 0.007), x * r * 0.75, -FORE - r - l * 0.38, 0.055 + r * 0.42, -0.22)); }
+        put("coat", FUR, place(Cyl(tw, tw * 0.5, tl, 6), 0, -0.16, -0.27, 0.75), true); put("coat", FUR2, place(Cone(tw * 1.05, tl * 0.8, 6), 0, -0.16 - tl * 0.62, -0.27 - tl * 0.55, PI + 0.55), true);
+      }
+      return { tip: [0, -FORE - 0.12, 0.05], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.03, 0.18, 0.55) };
+    },
+    fp: () => [-0.5, 0].flatMap((x) => [["#c08d6c", place(Cyl(0.045, 0.055, 0.34, 6), x, -0.02, 0.12, PI / 2)], ["#4b4645", place(Box(0.09, 0.09, 0.1), x, -0.02, -0.08)], ...[-1, 0, 1].map((k) => ["#efe6d2", place(Cone(0.014, 0.15, 4), x + k * 0.032, 0.03, -0.18, -1.2)])]),
+    fpAlt: () => [-0.52, 0].flatMap((x) => [["#6a6462", place(Cyl(0.075, 0.095, 0.36, 6), x, -0.03, 0.12, PI / 2)], ["#4b4645", place(Box(0.15, 0.13, 0.15), x, -0.02, -0.1)], ...[-1, 0, 1].map((k) => ["#efe6d2", place(Cone(0.024, 0.26, 4), x + k * 0.055, 0.04, -0.25, -1.2)])]),
   },
 };
 // The Marksman's Rocket Launcher, along +z from the right fist: a wide tube with a flared back, a sight, a glowing round.

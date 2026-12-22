@@ -22,7 +22,7 @@ function setup(kind, foes) {
 
 test("heroes have as many skills as fit them: the Samurai one, the Rogue and the Mage three", () => {
   assert.deepEqual(Object.fromEntries(Object.values(KITS).map((k) => [k.id, 1 + k.extra.length])),
-    { wanderer: 2, archer: 2, rogue: 3, spear: 2, monk: 2, marksman: 2, samurai: 1, mage: 3 });
+    { wanderer: 2, archer: 2, rogue: 3, spear: 2, monk: 2, marksman: 2, samurai: 1, mage: 3, cyborg: 3, wolf: 2 });
   const s = setup("samurai", [[0, 1.5]]);
   s.run(1, ["skill2", "skill3"]); // no such skills
   assert.equal(s.hits.length, 0);
@@ -134,4 +134,59 @@ test("Ball Lightning strikes two at a time", () => {
   const b = setup("mage", [[0, 3], [2, 3], [-2, 4], [0, 20]]);
   b.run(3.2, ["skill3"]);
   assert.ok(b.hits.length >= 14 && b.hits.every(([i, n]) => i < 3 && n === 7), JSON.stringify(b.hits));
+});
+
+test("the Cyborg: the last cut jumps on, Overclock slows the room and hastens him, the beam goes through, the wire reels in", () => {
+  const cut = setup("cyborg", [[0, 1.4], [3, 3]]);
+  cut.run(2, [], ["attack"]);
+  assert.deepEqual(cut.hits.slice(0, 5).map((x) => x.slice(0, 2)), [[0, 9], [0, 9], [0, 10], [0, 18], [1, 9]]);
+  const blows = (press) => { const s = setup("cyborg", [[0, 1.4]]); s.run(0.1, press); s.hits.length = 0; s.run(2, [], ["attack"]); return s.hits.length; };
+  assert.ok(blows(["skill"]) > blows([]), "faster while it lasts");
+  const beam = setup("cyborg", [[0, 3], [0, 5.5], [3, 3]]);
+  beam.run(0.6, ["skill2"]);
+  assert.deepEqual(beam.hits.map((x) => x.slice(0, 2)), [[0, 42], [1, 42]]);
+  assert.ok(beam.h.z < 0, "the kick");
+  const wire = setup("cyborg", [[0, 5], [1, 5]]);
+  wire.run(0.6, ["skill3"]);
+  assert.ok(wire.list.every((e) => Math.hypot(e.x, e.z) < 2) && wire.hits.length === 2 && wire.h.z === 0);
+  const heavy = setup("cyborg", [[0, 5, { kind: "golem" }]]);
+  heavy.run(0.6, ["skill3"]);
+  assert.ok(heavy.h.z > 2.5 && heavy.list[0].z === 5, "it reels him in instead");
+});
+
+test("the Werewolf rushes from enemy to enemy; a full Rage meter lets the beast out for a while", () => {
+  const { h, hits, run } = setup("wolf", [[0, 4.5], [0, 8]]);
+  run(0.5, [], ["attack"]);
+  assert.ok(h.z > 2, "each strike leaps at the enemy");
+  assert.equal(hits[0]?.[1], 7);
+  assert.ok(h.rage > 0 && h.meter.v === h.rage && !h.meter.beast);
+  run(0.1, ["skill2"]);
+  assert.equal(h.beastT, 0, "not before it is full");
+  const was = h.rage;
+  h.hit(10);
+  assert.ok(h.rage > was && h.cooldowns[1] > 0);
+  h.rage = 100;
+  assert.equal(h.cooldowns[1], 0);
+  run(0.7, ["skill2"]);
+  assert.ok(h.beastT > 8 && h.rage === 0 && h.meter.beast);
+  hits.length = 0; h.hp = 50;
+  run(1.2, [], ["attack"]);
+  assert.ok(hits.length && hits.every((x) => x[1] === 11 || x[1] === 21), JSON.stringify(hits)); // half again as hard
+  assert.ok(h.hp > 50, "a heal a hit");
+  const hp = h.hp; h.hit(20);
+  assert.equal(Math.round(hp - h.hp), 12);
+  run(10);
+  assert.equal(h.beastT, 0);
+  h.reset(computeStats({}, [], "wolf"));
+  assert.deepEqual([h.rage, h.beastT], [0, 0]);
+});
+
+test("Pounce crosses the room onto its target, untouchable on the way", () => {
+  const { h, hits, run } = setup("wolf", [[0, 5.5]]);
+  run(0.2, ["skill"]);
+  h.hit(30);
+  assert.equal(h.hp, 105);
+  run(0.4);
+  assert.deepEqual(hits.map((x) => x.slice(0, 2)), [[0, 20]]);
+  assert.ok(h.z > 3.5 && h.rage === 6);
 });

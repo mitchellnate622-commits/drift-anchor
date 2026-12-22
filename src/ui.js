@@ -24,7 +24,10 @@ const corner = el("div", "hud-tl run-only");
 const hpBar = el("div", "hearts"); // one .heart per 20 health, filled by quarters (core/hearts.js)
 hpBar.setAttribute("role", "img");
 const motesEl = el("div", "motes"), itemsEl = el("div", "items");
-corner.append(hpBar, motesEl, itemsEl);
+const meterEl = el("div", "meter"), meterFill = el("i"); // the Werewolf's Rage
+meterEl.append(meterFill, el("span", "", "Rage"));
+meterEl.hidden = true;
+corner.append(hpBar, meterEl, motesEl, itemsEl);
 const map = el("div", "minimap run-only");
 const toastEl = el("div", "toast");
 toastEl.hidden = true;
@@ -69,6 +72,14 @@ export function updateHud({ hero, keys, motes, perks, perksRev, shopOk, note = "
     for (let i = 0; i < q.length; i++) if (hpBar.children[i].dataset.q !== String(q[i])) hpBar.children[i].dataset.q = q[i];
     hpBar.setAttribute("aria-label", `Health ${Math.max(0, hpI)} of ${maxHp}`);
   }
+  const m = hero.meter;
+  if (meterEl.hidden !== !m) meterEl.hidden = !m;
+  if (m) {
+    const v = Math.floor(m.v), full = m.beast ? "beast" : v >= 100 ? "full" : "";
+    if (meterFill._v !== v) { meterFill._v = v; meterFill.style.width = `${v}%`; }
+    if (meterEl._s !== full) { meterEl._s = full; meterEl.className = `meter ${full}`; set(meterEl.lastChild, { beast: "Blood Moon", full: "Rage full: Unleash!" }[full] ?? "Rage"); }
+  }
+  const waitText = (cd, K) => (K?.rage && !m?.beast && cd > 0 ? `${Math.floor(hero.rage)}%` : cd > 0 ? cd.toFixed(1) : ""); // s left, or how full the Rage is
   set(motesEl, `Motes ${motes}${note && ` \u00b7 ${note}`}`);
   set(shopMotes, `${motes}`);
   if (shopBtn._ok !== shopOk) { shopBtn._ok = shopOk; shopBtn.classList.toggle("off", !shopOk); }
@@ -82,7 +93,7 @@ export function updateHud({ hero, keys, motes, perks, perksRev, shopOk, note = "
     if (cd === undefined) continue;
     set(key, keyLabel(keys[id]));
     set(name, !skill ? `Dash \u00d7${dash}` : i ? extra[i - 1].name : hero.skillKind === "thunder" ? "Thunder Rite" : hero.kit.skill.name);
-    set(left, cd > 0 ? cd.toFixed(1) : "Ready");
+    set(left, waitText(cd, extra[i - 1]) || "Ready");
     const off = id === "dash" ? dash < 1 : cd > 0;
     if (s._off !== off) { s._off = off; s.classList.toggle("off", off); }
   }
@@ -90,7 +101,9 @@ export function updateHud({ hero, keys, motes, perks, perksRev, shopOk, note = "
     const q = btns[id], cd = cooldowns[i];
     if (!q) return;
     if (i) { if (q.b.hidden !== (cd === undefined)) q.b.hidden = cd === undefined; if (cd === undefined) return; set(q.b.firstChild, extra[i - 1].label); }
-    set(q.sub, cd > 0 ? cd.toFixed(1) : "");
+    set(q.sub, waitText(cd, extra[i - 1]));
+    const lit = !!extra[i - 1]?.rage && cd <= 0;
+    if (q.b._lit !== lit) { q.b._lit = lit; q.b.classList.toggle("on", lit); }
     q.b.classList.toggle("off", cd > 0);
   });
   if (perks === shownItems && perksRev === shownRev) return; // a new run brings a new perks object

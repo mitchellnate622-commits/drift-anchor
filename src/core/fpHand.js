@@ -37,7 +37,7 @@ export function fpHand(a, out) {
     if (a.action === "dash") out[1] -= 0.1 * Math.sin(Math.PI * clamp01(p));
     return out;
   }
-  const slashes = a.action === "swing" && (a.kit === "rogue" || a.kit === "samurai" || (a.kit === "spear" && a.combo >= 2)); // these cut across like the blade
+  const slashes = a.action === "swing" && (a.kit === "rogue" || a.kit === "samurai" || a.kit === "cyborg" || a.kit === "wolf" || (a.kit === "spear" && a.combo >= 2)); // these cut across like the blade
   if (a.kit && a.kit !== "wanderer" && a.kit !== "samurai" && !slashes && (a.action === "swing" || a.action === "skill")) { // the other heroes' own weapons
     mix(out, FP_REST, FP_REST, 0);
     if (a.kit === "marksman") { // aim, then the shot's kick

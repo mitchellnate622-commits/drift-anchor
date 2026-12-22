@@ -68,6 +68,17 @@ export const KITS = {
     shot: { dmg: 10, every: 0.5, range: 12, speed: 16, spells: ["fire", "frost", "spark"], slow: 2, jump: 8 },
     skill: { kind: "well", name: "Gravity Well", dmg: 40, radius: 4.5, blast: 3, time: 1.1, pull: 4.5, range: 10, cd: 9, text: "Gravity Well: drags enemies within 4.5 m together, then bursts for 40." },
     text: "Orbs that take turns: fire burns, frost slows, spark jumps to another enemy." },
+  // volt: the combo's last blow jumps on as lightning to `n` more. Overclock: `haste` faster, everyone else slowed.
+  cyborg: { id: "cyborg", name: "The Cyborg", role: "Steel over flesh", weapon: "arm blades", hp: 105, move: 1.04,
+    melee: { combo: [9, 9, 10, 18], swing: 0.32, comboWindow: 0.55, range: 2.1, arcDeg: 120, volt: { dmg: 9, n: 2 } },
+    skill: { kind: "clock", name: "Overclock", dmg: 12, radius: 3, time: 3, range: 14, haste: 0.4, cd: 11, text: "Overclock: a pulse for 12, then for 3 s every enemy within 14 m moves at half speed while you move and strike 40% faster." },
+    text: "Blades that fold out of both arms, four quick cuts. The last one jumps on as lightning to 2 more enemies for 9." },
+  // A rush: each claw strike leaps up to `step` m (at `stepV` m/s) onto an enemy up to `pull` m away; the third gives back a
+  // dash. rage: how much of the meter (to 100) a strike, the third one and being hurt fill; it quickens him up to `per`.
+  wolf: { id: "wolf", name: "The Werewolf", role: "Rush in, tear apart", weapon: "claws", hp: 105, move: 1.1,
+    melee: { combo: [7, 7, 14], swing: 0.3, comboWindow: 0.6, range: 1.8, arcDeg: 120, step: 3.4, stepV: 26, pull: 5.2, hunt: true, rage: { hit: 2, end: 4, hurt: 8, per: 0.12 } },
+    skill: { kind: "pounce", name: "Pounce", dmg: 20, radius: 2, range: 8, time: 0.34, rage: 6, cd: 4.5, text: "Pounce: leap up to 8 m onto your target for 20, untouchable on the way." },
+    text: "Every claw strike leaps at the next enemy, up to 5 m away. The third gives you back a dash. Fighting fills your Rage." },
 };
 // More skills, for the heroes they fit: none, one or two each, with a button and a cooldown of their own. kind picks it in
 // hero.js (cast); label: its button. hold: s an enemy stands fast.
@@ -83,6 +94,10 @@ extra("monk", { kind: "breaker", label: "Breaker", name: "Heaven Breaker", dmg: 
 extra("marksman", { kind: "grenade", label: "Flash", name: "Flash Grenade", dmg: 12, radius: 3.2, range: 9, flight: 0.6, hold: 2, cd: 10, text: "12 to all within 3.2 m, stunned for 2 s." });
 extra("mage", { kind: "blink", label: "Blink", name: "Flame Step", dmg: 20, width: 1.1, dist: 6, burst: 34, radius: 2.8, stay: 4, cd: 9, text: "blink 6 m the way you move, through enemies, for 20. A flame stays behind for 4 s: press again to swap back to it, and both ends burst for 34. Left alone, it bursts by itself." });
 extra("mage", { kind: "ball", label: "Storm", name: "Ball Lightning", dmg: 7, speed: 2.6, time: 3, every: 0.3, range: 4, n: 2, cd: 12, text: "a slow ball of lightning that strikes the 2 nearest enemies within 4 m for 7, ten times." });
+extra("cyborg", { kind: "beam", label: "Cannon", name: "Arm Cannon", dmg: 42, range: 16, width: 0.7, wind: 0.3, kick: 0.8, cd: 8, text: "your arm opens and burns a line 16 m long, through everything, for 42." });
+extra("cyborg", { kind: "wire", label: "Wire", name: "Hook Wire", dmg: 14, range: 8, arcDeg: 80, n: 3, hold: 0.8, zip: 5, cd: 7, text: "hooks up to 3 enemies ahead within 8 m and reels them in for 14. What's too heavy to pull reels you in instead." });
+// rage: needs the full meter in place of a cooldown. The beast: `time` s, `mul` x the damage, `take` x the hurt, faster, a heal a hit.
+extra("wolf", { kind: "moon", label: "Unleash", name: "Blood Moon", rage: true, dmg: 20, radius: 4.5, hold: 0.8, time: 10, mul: 1.5, take: 0.6, haste: 0.25, heal: 1, cd: 1, text: "with a full Rage meter, let the beast out: a howl for 20 that stuns, then 10 s of 50% more damage, 25% more speed, 40% less damage taken, 1 health a hit and Pounce twice as often." });
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
 export const perHit = (v, i) => (Array.isArray(v) ? v[i] : v); // a melee number for combo hit i

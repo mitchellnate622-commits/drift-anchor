@@ -10,7 +10,7 @@ export const CAPS = {
 
 const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9, ZAP = 10;
 // The heroes' own: a rifle tracer, a backstab mark, a punch's shock ring, Arrow Rain's volley, a smoke puff.
-const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18, FLAME = 19;
+const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18, FLAME = 19, BEAM = 20;
 const MOTE_MAX = 12; // particles in one burst
 const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16;
 // Blade trail: one ribbon of TRAIL_N segments; a sample lives TRAIL_LIFE s, the ribbon fades over TRAIL_FADE s after end().
@@ -288,6 +288,12 @@ export function createFx(scene, caps, ghost = null) {
       if (f) { f.x1 = x1; f.z1 = z1; f.r = y; f.c.set(color); } // r: its height
       self.aim(Math.atan2(x1 - x0, z1 - z0));
     },
+    // Arm Cannon: a thick beam from the muzzle to where it stopped.
+    beam(x0, z0, x1, z1, color) {
+      const f = add(BEAM, 0.35, x0, z0);
+      if (f) { f.x1 = x1; f.z1 = z1; f.c.set(color); }
+      self.aim(Math.atan2(x1 - x0, z1 - z0));
+    },
     backstab(x, z) { add(MARK, 0.4, x, z); }, // a red cross on a hit from behind
     punch(x, z) { add(PUNCH, 0.22, x, z); }, // a small shock ring where a fist or foot lands
     // Arrow Rain: a ring where it will land and arrows falling into it for t s.
@@ -455,6 +461,10 @@ export function createFx(scene, caps, ghost = null) {
           vtx(f.x, f.r, f.z, 1.6 * k, c.r, c.g, c.b); vtx(f.x1, f.r, f.z1, 0.6 * k, c.r, c.g, c.b);
           for (let j = 1; j <= 3; j++) { const u = (j / 4) * (0.4 + 0.6 * p); put(f.x + dx * u, f.r, f.z + dz * u, c.r * k, c.g * k, c.b * k, 0.18); }
           if (p < 0.5) put(f.x, f.r, f.z, 1.6 * (1 - p * 2), 1.3 * (1 - p * 2), 0.9 * (1 - p * 2), 0.9, 1);
+        } else if (f.kind === BEAM) { // a white core in the hero's light, thinning as it dies
+          const c = f.c, dx = f.x1 - f.x, dz = f.z1 - f.z, n = Math.min(28, Math.ceil(Math.hypot(dx, dz) / 0.45)), w = k * k;
+          for (let j = 0; j <= n; j++) { const u = j / n, x = f.x + dx * u, z = f.z + dz * u; put(x, 1.3, z, c.r * w, c.g * w, c.b * w, 1.1 * w + 0.15); if (j % 2) put(x, 1.3, z, w, w, w, 0.45 * w); }
+          for (const o of [-0.05, 0.05]) { vtx(f.x, 1.3 + o, f.z, 1.6 * w, c.r, c.g, c.b); vtx(f.x1, 1.3 + o, f.z1, 1.6 * w, c.r, c.g, c.b); }
         } else if (f.kind === MARK) { // a red cross, growing a little as it fades
           const s = 0.25 + 0.1 * p;
           vtx(f.x - s, 1.5 + s, f.z, 1.6 * k, 1, 0.15, 0.2); vtx(f.x + s, 1.5 - s, f.z, 1.6 * k, 1, 0.15, 0.2);

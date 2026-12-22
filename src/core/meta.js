@@ -29,6 +29,8 @@ export const BOONS = [
   { id: "cluster", kit: "marksman", name: "Cluster Rocket", cost: 10, text: "Rockets scatter 4 bomblets that burst for 20 each." },
   { id: "mirror_soul", kit: "samurai", name: "Mirror Soul", cost: 10, text: "A blow turned by Still Water readies the stance again at once." },
   { id: "prism", kit: "mage", name: "Prism", cost: 10, text: "Every orb burns, slows and jumps at once." },
+  { id: "twin_beam", kit: "cyborg", name: "Double Barrel", cost: 10, text: "Arm Cannon fires a second time." },
+  { id: "moonborn", kit: "wolf", name: "Moonborn", cost: 10, text: "Your Rage meter never drops below half." },
 ];
 export const boonsFor = (kit) => BOONS.filter((b) => !b.kit || b.kit === kit);
 // The save with another hero picked: boons only the old hero can use are handed back.

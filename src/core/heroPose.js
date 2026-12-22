@@ -94,6 +94,15 @@ function guard(kit, q, sw, ready) {
     q.lArm.x = -0.35 - sw * 0.4; q.lArm.z = 0.18; q.lFore.x = -0.7;
     fist(q, "r", -0.34, 0.14 - sw * 0.03, 0.24); aim(q, -1.4 + 0.1 * speedLean(q), -0.1);
     if (ready > 0) { staffAim(alt, 0); mixUpper(q, alt, ready); }
+  } else if (kit === "cyborg") { // side on and low, the left blade out ahead, the right one drawn back
+    turnTo(q, -0.35 + q.spine.y * 0.5); q.y -= 0.07; q.lean += 0.12; q.lThigh.x -= 0.3 * (1 - speedLean(q)); q.rThigh.x += 0.12; q.lShin.x += 0.4; q.rShin.x += 0.3;
+    q.lArm.x = -0.75 - sw * 0.2; q.lArm.z = -0.1; q.lFore.x = -0.75; q.rArm.x = 0.15 + sw * 0.25; q.rArm.z = -0.35; q.rFore.x = -1.35; q.blade.x = 0;
+  } else if (kit === "wolf") { // hunched, the claws hanging wide; ready: the beast, lower still, its arms out
+    const b = ready > 0.5 ? 1 : 0;
+    q.alt = b; q.y -= 0.07 + 0.07 * b; q.lean += 0.22 + 0.12 * b; q.spine.x += 0.14 + 0.1 * b; q.head.x -= 0.3 + 0.24 * b;
+    q.lThigh.x -= 0.3 + 0.15 * b; q.rThigh.x -= 0.16 + 0.15 * b; q.lShin.x += 0.5 + 0.2 * b; q.rShin.x += 0.42 + 0.2 * b;
+    q.rArm.x = -0.45 + sw * 0.5; q.lArm.x = -0.5 - sw * 0.5; q.rArm.z = -0.28 - 0.2 * b; q.lArm.z = 0.28 + 0.2 * b; q.rFore.x = q.lFore.x = -0.75; q.blade.x = 0;
+    q.coat.x += 0.15; q.coat.z = 0.16 * Math.sin(q.scarf.z * 8); // the tail sways
   }
 }
 const speedLean = (q) => q.lean * 2;
@@ -242,6 +251,52 @@ function kitAction(kit, q, action, p, c, h) {
     } else { // the third: straight down from over the head
       turnTo(q, 0); fist(q, "r", -0.03, lerp(0.85, 0.12, w), lerp(0.05, 0.42, w)); aim(q, lerp(-2.4, 0.3, w), 0); q.spine.x = lerp(-0.3, 0.3, w); q.lean += 0.1 * f;
     }
+    return true;
+  }
+  if (kit === "cyborg") {
+    if (action === "dash") return crouchDash(q, p);
+    const w = (u + 0.3) / 1.3;
+    q.lean = 0.22 + 0.1 * f; q.lThigh.x = -0.6 * f - 0.15; q.rThigh.x = 0.5 * f; q.lShin.x = 0.45; q.rShin.x = 0.2; q.y = -0.08;
+    if (action === "swing" && c === 0) slashArm(q, "r", -1, u);
+    else if (action === "swing" && c === 1) slashArm(q, "l", 1, u);
+    else if (action === "swing" && c === 3) { // both blades up overhead, then down through the floor line
+      q.rArm.x = q.lArm.x = lerp(-3.0, -0.75, w); q.rArm.y = q.lArm.y = 0; q.rArm.z = 0.12; q.lArm.z = -0.12; q.rFore.x = q.lFore.x = lerp(-0.8, -0.1, w); turnTo(q, 0);
+      q.spine.x = lerp(-0.4, 0.4, w); q.y = lerp(0.12, -0.2, w); q.lean = 0.35 * f;
+    } else if (action === "swing" || action === "airslash") { // out wide, then crossed
+      q.rArm.x = q.lArm.x = -1.4; q.rArm.z = q.lArm.z = 0; q.rArm.y = lerp(-1.3, 0.95, w); q.lArm.y = lerp(1.3, -0.95, w); q.rFore.x = q.lFore.x = lerp(-0.5, -0.1, w); turnTo(q, 0);
+      if (action === "airslash") tuck(q);
+    } else if (action === "skill" && c === 2) { // Arm Cannon: the right arm straight out, held up by the left; the kick throws it up
+      const r = Math.max(kick(p, 0.42), kick(p, 0.75) * 0.6), up = smooth(p / 0.2);
+      turnTo(q, 0.35 * up); q.rArm.x = lerp(-0.6, -1.5, up) - 0.5 * r; q.rArm.y = -0.35; q.rArm.z = 0; q.rFore.x = -0.05; q.lArm.x = -1.35 - 0.4 * r; q.lArm.y = -0.75; q.lArm.z = 0; q.lFore.x = -0.35;
+      q.alt = 1; q.lThigh.x = -0.6; q.rThigh.x = 0.55; q.lShin.x = 0.4; q.rShin.x = 0.2; q.y = -0.15; q.lean = 0.12 - 0.3 * r; q.spine.x = -0.15 * r;
+    } else if (action === "skill" && c === 3) { // Hook Wire: the left arm thrown out, then hauled back
+      const out = smooth(p / 0.25), back = smooth((p - 0.35) / 0.3);
+      turnTo(q, lerp(0.3, -0.6, out) + 1.1 * back); q.lArm.x = lerp(-0.4, -1.55, out) + 0.9 * back; q.lArm.y = 0; q.lArm.z = 0.1; q.lFore.x = lerp(-1.2, -0.05, out) - 1.5 * back; q.lean = 0.3 * out - 0.4 * back;
+    } else if (action === "skill") { // Overclock: chest thrown out, arms flung wide
+      const k = Math.sin(Math.PI * smooth(p));
+      turnTo(q, 0); q.spine.x = -0.35 * k; q.head.x = -0.25 * k; q.rArm.x = q.lArm.x = -0.35; q.rArm.z = -1.1 * k; q.lArm.z = 1.1 * k; q.rFore.x = q.lFore.x = -0.4; q.lean = 0.05; q.y = 0.06 * k - 0.05;
+    } else return false;
+    return true;
+  }
+  if (kit === "wolf") {
+    if (action === "dash") return crouchDash(q, p);
+    const w = (u + 0.3) / 1.3;
+    if (action === "swing" && c < 2) { // a claw raked down across, right then left
+      const s = c ? 1 : -1, a = q[c ? "lArm" : "rArm"];
+      a.x = lerp(-2.6, -0.85, w); a.y = s * lerp(0.6, -0.8, w); a.z = 0; q[c ? "lFore" : "rFore"].x = lerp(-0.9, -0.1, w); q.spine.y = s * lerp(0.6, -0.7, w); q.head.y = -q.spine.y;
+      q.lean = 0.4 + 0.2 * f; q[c ? "rThigh" : "lThigh"].x = -0.9 * f; q[c ? "lThigh" : "rThigh"].x = 0.6 * f;
+    } else if (action === "swing" || action === "airslash") { // both claws in under the ribs, then torn apart
+      q.rArm.x = q.lArm.x = lerp(-1.1, -1.5, w); q.rArm.z = q.lArm.z = 0; q.rArm.y = lerp(0.8, -1.35, w); q.lArm.y = lerp(-0.8, 1.35, w); q.rFore.x = q.lFore.x = lerp(-0.9, -0.15, w);
+      q.spine.x = lerp(0.4, -0.25, w); q.lean = 0.4; q.lThigh.x = -0.8 * f; q.rThigh.x = 0.5 * f; q.head.x = -0.4;
+      if (action === "airslash") tuck(q);
+    } else if (action === "skill" && c === 0) { // Pounce: stretched out flat, claws first
+      const k = smooth(p / 0.25) * (1 - smooth((p - 0.7) / 0.3));
+      q.lean = 0.4 + 0.65 * k; q.head.x = -0.8 * k; q.rArm.x = q.lArm.x = lerp(-0.6, -2.5, k); q.rArm.z = -0.15; q.lArm.z = 0.15; q.rFore.x = q.lFore.x = -0.25;
+      q.lThigh.x = lerp(-0.9, 0.55, k); q.rThigh.x = lerp(-0.9, 0.25, k); q.lShin.x = lerp(1.3, 0.4, k); q.rShin.x = lerp(1.3, 0.8, k); q.coat.x = -0.45 * k; // the tail streams out behind
+    } else if (action === "skill") { // Blood Moon: the howl, head back, arms wide
+      const k = smooth(p / 0.2) * (1 - smooth((p - 0.8) / 0.2));
+      q.spine.x = -0.45 * k; q.head.x = -0.95 * k; q.lean = 0.05; q.rArm.x = q.lArm.x = 0.15; q.rArm.z = -0.75 * k; q.lArm.z = 0.75 * k; q.rFore.x = q.lFore.x = -0.9 * k; q.y = -0.04;
+    } else return false;
     return true;
   }
   if (kit === "mage") {

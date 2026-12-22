@@ -205,7 +205,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 function queueEvent(owner, room, k, ...a) { if (net?.role === "host" && run?.coop && events.length < 300) events.push([owner, room, k, ...a]); }
 // Effects calls made through this go to guests in that kit's room too (owner's own copy is skipped: they predicted it).
 const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "healNumber", "arc", "ring", "fireStrip", "slash", "afterimage",
-  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well", "clash", "flame"];
+  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well", "clash", "flame", "beam"];
 const relays = new Map(); // "owner kit" -> its relay, made once
 function relayFx(owner, kit) {
   const key = `${owner} ${kits.indexOf(kit)}`;
@@ -420,7 +420,7 @@ function sendSnapshots(dt) {
   snapT = 1 / 30;
   const ev = events.splice(0), base = {
     t: "s", w: run.worldIndex, cl: run.roomsCleared, bk: run.bossesKilled, vs: [...run.visited],
-    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0, p.sim.id, packAnim(p.hero.anim)]),
+    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0, p.sim.id, packAnim(p.hero.anim), r2(p.hero.rage), r2(p.hero.beastT)]),
   };
   const bySim = new Map();
   for (const p of run.players) {
@@ -531,7 +531,7 @@ function applySnapshot(s) {
   if (!!s.rf !== !!guestRift.parent) (s.rf ? M.room.group.add(guestRift) : guestRift.removeFromParent());
   for (const d of M.room.doors) { const open = s.dr.includes(d.dir); if (open !== d.isOpen) (open ? d.open() : d.close()); }
   if (s.vs && s.vs.length !== M.visited.size) { M.visited = new Set(s.vs); ui.drawMinimap(M.rooms, M.roomId, M.visited); } // the team's map
-  for (const [id, x, z, f, hp, dead, revP, y, shield, room, an] of s.h) {
+  for (const [id, x, z, f, hp, dead, revP, y, shield, room, an, rage, beastT] of s.h) {
     if (id !== net.you) {
       const m = remotes.get(id);
       if (m) m.seen = tag0;
@@ -543,6 +543,7 @@ function applySnapshot(s) {
     else if (!dead && hero.dead) hero.revive(hp);
     hero.hp = hp;
     hero.syncShield(!!shield);
+    if (!hero.rushing) { hero.rage = rage || 0; hero.beastT = beastT || 0; }
     M.myRev = revP;
     const err = Math.hypot(x - hero.x, z - hero.z); // the host's word wins; small drift eases back
     if (hero.rushing) continue; // its own dash or blink: the host is only just seeing it

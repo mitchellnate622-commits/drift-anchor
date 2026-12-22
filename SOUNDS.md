@@ -16,6 +16,12 @@ The game streams the MP3s in the browser from `https://sfxmint.com/dl/<name>.mp3
 | swing (marksman) | [magic-scifi-laser-64](https://sfxmint.com/sounds/magic-scifi-laser-64) |
 | swing (samurai) | [katana-07](https://sfxmint.com/sounds/katana-07) |
 | swing (mage) | [magic-wand-08](https://sfxmint.com/sounds/magic-wand-08) |
+| swing (cyborg) | [blade-shing-07](https://sfxmint.com/sounds/blade-shing-07) |
+| swing (wolf) | [impact-sword-08](https://sfxmint.com/sounds/impact-sword-08) |
+| skill (cyborg) | [energy-sword-09](https://sfxmint.com/sounds/energy-sword-09) |
+| skill (wolf) | [horror-growl-17](https://sfxmint.com/sounds/horror-growl-17) |
+| beam (Arm Cannon) | [magic-scifi-laser-38](https://sfxmint.com/sounds/magic-scifi-laser-38) |
+| howl (Blood Moon) | [werewolf-howl-11](https://sfxmint.com/sounds/werewolf-howl-11) |
 | skill (wanderer) | [energy-burst-02](https://sfxmint.com/sounds/energy-burst-02) |
 | skill (archer) | [bow-draw-10](https://sfxmint.com/sounds/bow-draw-10) |
 | skill (rogue) | [cartoon-poof-05](https://sfxmint.com/sounds/cartoon-poof-05) |

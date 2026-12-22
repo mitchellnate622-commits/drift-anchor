@@ -49,6 +49,18 @@ export const COLORS = {
     { name: "Grove", swatch: "#2f6340", glow: "#8dff8a", map: { "#2b2f6b": "#2d5d3c", "#1f2150": "#1f432b", "#d8b860": "#d8cf90" } },
     { name: "Dusk", swatch: "#60397d", glow: "#e08aff", map: { "#2b2f6b": "#593576", "#1f2150": "#3f2553", "#d8b860": "#c9ccd8" } },
   ],
+  cyborg: [
+    { name: "Vice", swatch: "#c92e76", glow: "#4dfff0" },
+    { name: "Acid", swatch: "#b7cf1e", glow: "#d8ff3a", map: { "#c92e76": "#a9bf1c", "#8a1f55": "#6c7a14", "#2fb6d8": "#ff5ad0" } },
+    { name: "Arctic", swatch: "#dfe8f0", glow: "#7fd4ff", map: { "#c92e76": "#dbe4ec", "#8a1f55": "#9fb0c0", "#2fb6d8": "#ff8a3d" } },
+    { name: "Redline", swatch: "#b3201f", glow: "#ff5a2e", map: { "#c92e76": "#a81f1f", "#8a1f55": "#6f1416", "#2fb6d8": "#e8c21e" } },
+  ],
+  wolf: [
+    { name: "Ash", swatch: "#6f6a68", glow: "#ff4034" },
+    { name: "Winter", swatch: "#dfe6ee", glow: "#6fd0ff", map: { "#6a6462": "#d5dde6", "#4b4645": "#a7b4c2", "#8f8783": "#f4f7fa", "#5b2f2a": "#2f4a6a" } },
+    { name: "Midnight", swatch: "#2b2a35", glow: "#b77dff", map: { "#6a6462": "#33323f", "#4b4645": "#201f29", "#8f8783": "#565468", "#5b2f2a": "#3a2a5a" } },
+    { name: "Tawny", swatch: "#a8703a", glow: "#ffc23d", map: { "#6a6462": "#9c6a3a", "#4b4645": "#6d4524", "#8f8783": "#d6ac74", "#5b2f2a": "#33502f" } },
+  ],
 };
 // A colour index from a save or a co-op message: 0 (the hero's own look) unless it names one of the hero's palettes.
 export const cleanColor = (kind, i) => (Number.isInteger(i) && COLORS[kind]?.[i] ? i : 0);

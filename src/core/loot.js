@@ -9,6 +9,7 @@ export const BASE_STATS = {
   waveDmg: 0, spinR: 0, spinAgain: false, splitShots: 0, rainAgain: 0, ricochet: false, flurryHits: 0, backCd: 0, firstBlood: false,
   throwMore: 0, tipMul: 0, quickThrow: false, flowMax: 0, juggleMul: 0, unbroken: false, farMul: 0, blastR: 0, cluster: false,
   iaiSooner: 0, iaiMul: 0, mirrorSoul: false, frostT: 0, sparkJumps: 0, prism: false,
+  clockMore: 0, voltMore: 0, twinBeam: false, rageMul: 0, moonMore: 0, moonborn: false,
 };
 
 const MOVE = BASE_STATS.moveSpeed; // moveSpeed bonuses are additive in one bracket: base * (1 + sum)
@@ -50,6 +51,10 @@ export const PERKS = [
   { id: 'sharp_focus', kit: 'samurai', name: 'Sharp Focus', rarity: 'rare', text: 'The draw cut deals 35% more per stack.', apply: (s, n) => { s.iaiMul += 0.35 * n; } },
   { id: 'deep_frost', kit: 'mage', name: 'Deep Frost', rarity: 'common', text: 'Frost slows for 1 s longer per stack.', apply: (s, n) => { s.frostT += n; } },
   { id: 'conduit', kit: 'mage', name: 'Conduit', rarity: 'rare', text: 'Sparks jump to 1 more enemy per stack.', apply: (s, n) => { s.sparkJumps += n; } },
+  { id: 'coolant', kit: 'cyborg', name: 'Coolant Loop', rarity: 'common', text: 'Overclock lasts 0.7 s longer per stack.', apply: (s, n) => { s.clockMore += 0.7 * n; } },
+  { id: 'live_wire', kit: 'cyborg', name: 'Live Wire', rarity: 'rare', text: 'Your last cut jumps to 1 more enemy per stack, 3 harder.', apply: (s, n) => { s.voltMore += n; } },
+  { id: 'bloodlust', kit: 'wolf', name: 'Bloodlust', rarity: 'common', text: 'Rage builds 25% faster per stack.', apply: (s, n) => { s.rageMul += 0.25 * n; } },
+  { id: 'long_moon', kit: 'wolf', name: 'Long Moon', rarity: 'rare', text: 'You stay the beast 2 s longer per stack.', apply: (s, n) => { s.moonMore += 2 * n; } },
 ];
 export const perksFor = (kit) => PERKS.filter((p) => !p.kit || p.kit === kit); // what a hero can be offered
 
@@ -66,7 +71,7 @@ const BOON_STATS = {
 };
 // Each hero's own boon (meta.js BOONS with a kit) is one switch.
 const KIT_BOONS = { riftstorm: ["wanderer", "spinAgain"], ricochet: ["archer", "ricochet"], first_blood: ["rogue", "firstBlood"], twin_charge: ["spear", "quickThrow"],
-  unbroken: ["monk", "unbroken"], cluster: ["marksman", "cluster"], mirror_soul: ["samurai", "mirrorSoul"], prism: ["mage", "prism"] };
+  unbroken: ["monk", "unbroken"], cluster: ["marksman", "cluster"], mirror_soul: ["samurai", "mirrorSoul"], prism: ["mage", "prism"], twin_beam: ["cyborg", "twinBeam"], moonborn: ["wolf", "moonborn"] };
 
 export function computeStats(perks = {}, boons = [], kit = "wanderer") {
   const k = kitOf(kit), s = { ...BASE_STATS, maxHp: k.hp, moveSpeed: BASE_STATS.moveSpeed * k.move }; // the hero's own base

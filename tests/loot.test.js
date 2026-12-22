@@ -5,12 +5,12 @@ import { KIT_IDS } from '../src/core/combat.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !~ ${b}`);
 
-test('35 distinct perks: 19 for everyone, 2 for each hero, no two doing the same thing (Seer\'s Lens and Iron Skin once-only)', () => {
+test('39 distinct perks: 19 for everyone, 2 for each hero, no two doing the same thing (Seer\'s Lens and Iron Skin once-only)', () => {
   const all = PERKS.filter((p) => !p.kit);
   assert.equal(all.length, 19);
   for (const k of KIT_IDS) assert.deepEqual([PERKS.filter((p) => p.kit === k).length, perksFor(k).length], [2, 21], k);
   for (const x of PERKS) assert.ok(x.id && x.name && x.text && typeof x.apply === 'function');
-  assert.equal(new Set(PERKS.map((p) => p.id)).size, 35);
+  assert.equal(new Set(PERKS.map((p) => p.id)).size, 39);
   assert.deepEqual(PERKS.filter((p) => p.unique).map((p) => p.id).sort(), ['iron_skin', 'seer']);
   const rarity = (r) => all.filter((p) => p.rarity === r).map((p) => p.id).sort();
   assert.deepEqual(rarity('common'), ['last_stand', 'magnet', 'quickstep', 'second_wind', 'spite', 'thick', 'thread', 'ward', 'whetstone']);

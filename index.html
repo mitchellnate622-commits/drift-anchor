@@ -28,6 +28,11 @@ h1{margin:0 0 8px;font-size:32px;letter-spacing:2px}
 [hidden]{display:none!important}
 .hud-tl{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:calc(env(safe-area-inset-left) + 130px);display:flex;flex-direction:column;gap:4px;text-shadow:0 1px 2px #000}
 .motes{font-size:13px;color:#9fe8ff}
+.meter{position:relative;width:150px;height:13px;box-sizing:border-box;border:1px solid #7a2a24;border-radius:7px;background:rgba(20,8,8,.7);overflow:hidden}
+.meter i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#8a2018,#ff5a3c)}
+.meter span{position:absolute;inset:0;font-size:9px;line-height:11px;text-align:center;color:#ffe6dc}
+.meter.full,.meter.beast{border-color:#ffb08a;box-shadow:0 0 8px #ff5a3c}
+.meter.beast i{background:linear-gradient(90deg,#c0341c,#ffc05a)}
 .items{-webkit-tap-highlight-color:transparent;pointer-events:auto;cursor:pointer;display:flex;flex-wrap:wrap;gap:4px;max-width:240px}
 .items span{min-width:26px;height:22px;padding:0 4px;box-sizing:border-box;border:1px solid #d0a548;border-radius:5px;background:rgba(208,165,72,.25);font-size:11px;line-height:20px;text-align:center}
 .minimap{position:absolute;top:calc(env(safe-area-inset-top) + 18px);right:calc(env(safe-area-inset-right) + 10px)}
