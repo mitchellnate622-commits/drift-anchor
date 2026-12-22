@@ -44,7 +44,10 @@ export function buildRoom(room, world, rng) {
 
   const stone = mat(P.stone), metal = mat(P.metal), gold = mat(P.gold), wood = mat(P.wood), fire = mat(P.fire, P.fire), dark = mat("#2a2230");
   // What a world's room hooks (world.wall, mounts, floor, props, ceiling) build with. block is added before props.
-  const ctx = { P, rng, room, W, D, T, BODY, MERLON, mat, place, Box, Cyl, group, props, bare, floor, lights, solids, mount, solid, gapTo,
+  // Whatever joins the ceiling group is hidden while the camera is above it (main.js), so the top-down view stays open.
+  const ceiling = new THREE.Group();
+  group.add(ceiling);
+  const ctx = { P, rng, room, W, D, T, BODY, MERLON, mat, place, Box, Cyl, group, ceiling, props, bare, floor, lights, solids, mount, solid, gapTo,
     stone, metal, gold, wood, fire, dark, block: null };
   for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
     const L = alongX ? W + T : D; // north and south walls run long to close the corners
@@ -126,19 +129,15 @@ export function buildRoom(room, world, rng) {
   ctx.block = block;
   world.props(ctx); // the world's props, and exactly 2 point lights (every room shares compiled programs)
 
-  // The ceiling: dark planks with beams across the room. It casts no shadow (the sun still lights the room)
-  // and main.js hides it whenever the camera is above it, so the top-down view stays open.
+  // The ceiling: dark planks with beams across the room. It casts no shadow (the sun still lights the room).
   const roof = kit();
   world.ceiling(ctx, roof);
-  const ceiling = new THREE.Group();
   roof.build(ceiling);
-  group.add(ceiling);
+  if (open) world.surround(ctx); // an open world dresses the land round the room
   // Solid rock around the room, flush with the top of the walls: from the top-down view the room reads as
   // cut into stone, not floating in the void. Each door keeps a channel for its passage, roofed above it.
-  // An open world dresses its own surroundings instead.
   let rockMesh = null, rubble = null;
-  if (open) world.surround(ctx);
-  else {
+  if (!open) {
     const chunks = [], rockG = [], rockC = [], FAR = 30, PASS_END = 3.3, darks = ["#26232b", "#2e2a33", "#3a3540", "#33292a"];
     for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
       const out = Math.sign(c), inner = Math.abs(c) + T / 2, A = alongX ? FAR : D + T, half = GAP + 0.3;
@@ -228,7 +227,7 @@ export function buildRoom(room, world, rng) {
   const dispose = () => {
     group.removeFromParent();
     group.traverse((o) => {
-      if (o.isMesh) o.geometry.dispose(); // outlines share their wall's geometry; a second dispose is a no-op
+      if (o.isMesh || o.isPoints) o.geometry.dispose(); // outlines share their wall's geometry; a second dispose is a no-op
       if (o.isSprite) o.material.dispose();
     });
     for (const w of walls) if (w.material !== GAP_MAT) w.material.dispose();

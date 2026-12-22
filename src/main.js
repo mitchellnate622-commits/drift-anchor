@@ -24,7 +24,7 @@ import { createEnemies } from "./game/enemies.js";
 import { ACTIONS } from "./core/enemyPose.js";
 import { createProjectiles } from "./game/projectiles.js";
 import { createDecoys } from "./game/decoys.js";
-import { createFx, CAPS } from "./game/fx.js";
+import { createFx, setDanger, CAPS } from "./game/fx.js";
 import { createRun } from "./game/run.js";
 import { createHub } from "./game/hub.js";
 import { createAudio } from "./audio.js";
@@ -87,6 +87,7 @@ function applyWorld(d) {
   world.fog.color.set(STYLES[d.style].fog);
   [world.fog.near, world.fog.far] = d.fog;
   rig.apply(d);
+  setDanger(d.danger); // warning rings that show on this floor
 }
 world.add(...rig.world);
 // Lock-on marker: a red ring under the locked target.

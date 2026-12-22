@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { createPool } from "../core/pool.js";
 
+const RED = [1, 0.25, 0.12], DANGER = [...RED]; // the warning rings' colour; a world whose floor is red sets its own
+export function setDanger(rgb = RED) { DANGER.splice(0, 3, ...rgb); }
 export const CAPS = {
   low: { projectiles: 60, effects: 40, numbers: 20 },
   medium: { projectiles: 120, effects: 80, numbers: 30 },
@@ -252,7 +254,7 @@ export function createFx(scene, caps, ghost = null) {
     P.shape[np] = shape;
     P.size[np++] = s;
   };
-  const ring = (x, z, s, k, r = 1, g = 0.25, b = 0.12) => {
+  const ring = (x, z, s, k, r = DANGER[0], g = DANGER[1], b = DANGER[2]) => {
     rings.setMatrixAt(nr, m4.makeScale(s, 1, s).setPosition(x, 0.04, z));
     rings.setColorAt(nr++, tmp.setRGB(r * k, g * k, b * k));
   };
