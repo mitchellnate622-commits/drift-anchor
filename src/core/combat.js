@@ -1,11 +1,7 @@
 export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 2 };
-// Counter. A press opens a stance for `window` s (`grace` more for a co-op guest, whose press arrives late). A blade or a
-// shot that lands in it does nothing, and the hero answers at once with its own counter (kit.counter); a heavy blow is
-// answered `heavy` times as hard. A stance that catches nothing leaves the next press `again` s away. move: the walking
-// speed meanwhile. A countered enemy staggers for `stagger` s; a boss on every `posture`-th counter, for `bossStagger` s.
-// clash: the share of a swing on each side of its hit in which it meets an enemy's blade. glance: the share of a blow that
-// gets through the Spear's spin. Ground attacks (the rings) can't be countered: jump or dash.
-export const GUARD = { window: 0.4, grace: 0.12, again: 0.6, move: 0.45, heavy: 1.5, reach: 5, stagger: 1.4, posture: 3, bossStagger: 2.2, clash: 0.12, glance: 0.3 };
+// at: blades clash when a hero's swing and an enemy's blow land together: the share of a swing on each side of its hit that
+// meets it. glance: the share of a blow that gets through the Spear's spin.
+export const CLASH = { at: 0.12, glance: 0.3 };
 // Jump: up at v m/s under gravity g (about 1.6 m high, 0.75 s in the air: clears the 1.1 m blocks with room). Attack in the air: one air slash per
 // jump, a flat sweep that lunges forward (lunge m/s for lungeT s) and lifts the hero (vy at least lift); it hits
 // fliers too (hits are judged flat).
@@ -73,30 +69,19 @@ export const KITS = {
     skill: { kind: "well", name: "Gravity Well", dmg: 40, radius: 4.5, blast: 3, time: 1.1, pull: 4.5, range: 10, cd: 9, text: "Gravity Well: drags enemies within 4.5 m together, then bursts for 40." },
     text: "Orbs that take turns: fire burns, frost slows, spark jumps to another enemy." },
 };
-// Each hero's counter, struck at once when a blow lands in the stance. dmg to everything within range and arcDeg of the hero.
-// lunge: the most it closes in first (m); behind: from behind the enemy; push: how hard it throws them (as that much
-// damage would); launch: up into the air at so many m/s; slow: s of frost; shots: a fan of that many arrows instead; kick: m thrown back.
-const counter = (id, name, text, move) => { KITS[id].counter = { name, text: `Press it as a blow lands. ${name}: ${text}`, ...move }; };
-counter("wanderer", "Rift Cleave", "a great cut all round for 36.", { dmg: 36, range: 3.2, arcDeg: 360, lunge: 1.5 });
-counter("archer", "Point-Blank Fan", "5 arrows at once, 14 each.", { dmg: 14, range: 14, arcDeg: 0, shots: 5, kick: 1.5 });
-counter("rogue", "Shadowstep", "behind the enemy, a stab for 44.", { dmg: 44, range: 2, arcDeg: 90, behind: true });
-counter("spear", "Impale", "a lunge through everything ahead for 40.", { dmg: 40, range: 5, arcDeg: 30, lunge: 2.5 });
-counter("monk", "Rising Thunder", "a lightning uppercut for 36 that launches.", { dmg: 36, range: 2.6, arcDeg: 100, lunge: 1.5, launch: 8.2 });
-counter("marksman", "Hip Fire", "a blast for 45 to everything close ahead.", { dmg: 45, range: 4, arcDeg: 60, push: 60, kick: 1.2 });
-counter("samurai", "Severing Draw", "one long cut for 50.", { dmg: 50, range: 3.6, arcDeg: 150, lunge: 2.5 });
-counter("mage", "Frost Nova", "26 to everything within 3.5 m, slowed for 3 s.", { dmg: 26, range: 3.5, arcDeg: 360, slow: 3 });
 // More skills, for the heroes they fit: none, one or two each, with a button and a cooldown of their own. kind picks it in
 // hero.js (cast); label: its button. hold: s an enemy stands fast.
 for (const id in KITS) KITS[id].extra = [];
 const extra = (id, skill) => KITS[id].extra.push({ ...skill, text: `${skill.name}: ${skill.text}` });
 extra("wanderer", { kind: "leap", label: "Leap", name: "Anchorfall", dmg: 35, radius: 2.8, range: 7, time: 0.6, cd: 10, text: "leap up to 7 m onto your target and slam for 35 within 2.8 m." });
-extra("archer", { kind: "trap", label: "Snare", name: "Snare Trap", dmg: 20, radius: 2.4, trip: 1.1, arm: 0.4, life: 12, hold: 2, cd: 10, text: "the first enemy to step on it springs it: 20 to all within 2.4 m, held for 2 s." });
+// Tied together (time s), what the hero deals to one hurts the others too (share of it).
+extra("archer", { kind: "bind", label: "Bind", name: "Binding Arrow", dmg: 18, radius: 4.5, n: 4, hold: 1.5, time: 5, share: 1 / 3, speed: 24, cd: 10, text: "ties the enemy it hits to 4 more within 4.5 m. They're held for 1.5 s, and for 5 s a third of what you deal to one hurts all the others." });
 extra("rogue", { kind: "double", label: "Double", name: "Shadow Double", dmg: 30, radius: 2.5, time: 2, cd: 11, text: "enemies turn on a double for 2 s, then it bursts for 30. Your hits count as from behind meanwhile." });
 extra("rogue", { kind: "pass", label: "Slip", name: "Silent Step", dmg: 30, dist: 7, width: 1.3, time: 0.16, delay: 0.5, cd: 9, text: "slip through everything within 7 m; a breath later each one is cut for 30." });
 extra("spear", { kind: "whirl", label: "Whirl", name: "Spinning Wall", dmg: 9, radius: 2.8, time: 1.2, every: 0.2, cd: 10, lift: 6.5, text: "walk while you spin: 6 cuts of 9 within 2.8 m, and shots fly back. The last cut throws them into the air." });
 extra("monk", { kind: "breaker", label: "Breaker", name: "Heaven Breaker", dmg: 40, per: 7, wind: 0.45, dist: 3, range: 2.8, arcDeg: 80, push: 80, cd: 9, text: "wind up, untouchable, then one great blow for 40, and 7 more for each Flow it spends." });
 extra("marksman", { kind: "grenade", label: "Flash", name: "Flash Grenade", dmg: 12, radius: 3.2, range: 9, flight: 0.6, hold: 2, cd: 10, text: "12 to all within 3.2 m, stunned for 2 s." });
-extra("mage", { kind: "blink", label: "Blink", name: "Flame Step", dmg: 22, radius: 2.6, dist: 5.5, cd: 8, text: "blink 5.5 m the way you move. Fire bursts where you stood: 22 within 2.6 m, and it burns." });
+extra("mage", { kind: "blink", label: "Blink", name: "Flame Step", dmg: 20, width: 1.1, dist: 6, burst: 34, radius: 2.8, stay: 4, cd: 9, text: "blink 6 m the way you move, through enemies, for 20. A flame stays behind for 4 s: press again to swap back to it, and both ends burst for 34. Left alone, it bursts by itself." });
 extra("mage", { kind: "ball", label: "Storm", name: "Ball Lightning", dmg: 7, speed: 2.6, time: 3, every: 0.3, range: 4, n: 2, cd: 12, text: "a slow ball of lightning that strikes the 2 nearest enemies within 4 m for 7, ten times." });
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
@@ -136,7 +121,7 @@ export const ENEMIES = {
 export const BOSSES = {
   hollow_regent: { id: "hollow_regent", name: "The Hollow Regent", hp: 600, slam: { dmg: 20, radius: 3.5, cd: 4 }, sweep: { dmg: 15, range: 5, cd: 6 }, summonAt: 0.5, summon: 2, summonKind: "knight", moveCd: 3.5,
     moves: {
-      chain: [{ a: "sweep", t: 0.65, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "sweep", t: 0.5, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "slam", t: 0.85, blade: { dmg: 18, range: 4.6, arc: 60, heavy: true }, rec: 1.1 }],
+      chain: [{ a: "sweep", t: 0.65, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "sweep", t: 0.5, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "slam", t: 0.85, blade: { dmg: 18, range: 4.6, arc: 60 }, rec: 1.1 }],
       lunge: [{ a: "slam", t: 0.95, rush: 0.26, speed: 17, blade: { dmg: 16, range: 3, arc: 110 }, rec: 0.9 }],
       leap: [{ a: "slam", t: 1.05, leap: 3, ground: { dmg: 18, radius: 3 }, rec: 0.9 }],
       blades: [{ a: "slam", t: 0.8, rain: { n: 6, every: 0.4, dmg: 12, radius: 1.5, warn: 0.9 }, rec: 0.5 }],
@@ -153,7 +138,7 @@ export const BOSSES = {
       cuts: [{ a: "windup", t: 0.5, blade: { dmg: 11, range: 2.7, arc: 130 } }, { a: "sweep", t: 0.36, blade: { dmg: 11, range: 2.7, arc: 150 }, rec: 0.55, back: true }],
       bomb: [{ a: "draw", t: 0.5, bombs: 1, rec: 0.35 }],
       flurry: [{ a: "windup", t: 0.6, blade: { dmg: 9, range: 2.7, arc: 130 } }, { a: "sweep", t: 0.32, rush: 0.16, speed: 6, blade: { dmg: 9, range: 2.7, arc: 150 } }, { a: "windup", t: 0.32, rush: 0.16, speed: 6, blade: { dmg: 9, range: 2.7, arc: 130 } },
-        { a: "slam", t: 0.75, rush: 0.2, speed: 9, blade: { dmg: 18, range: 3, arc: 90, heavy: true }, rec: 1.1 }],
+        { a: "slam", t: 0.75, rush: 0.2, speed: 9, blade: { dmg: 18, range: 3, arc: 90 }, rec: 1.1 }],
       spin: [{ a: "windup", t: 0.7 }, { a: "swoop", t: 2.4, spin: { speed: 4.3, every: 0.4, dmg: 9, range: 2.3 }, dizzy: 2 }],
       pounce: [{ a: "slam", t: 0.95, leap: 3.2, ground: { dmg: 16, radius: 2.4 }, rec: 0.7 }],
       rush: [{ a: "draw", t: 0.7 }, { a: "windup", t: 1.2, ram: { speed: 10, dmg: 16, dazed: 2 }, rec: 0.6 }],
@@ -161,12 +146,12 @@ export const BOSSES = {
     } },
 };
 // moves: a boss's longer attacks, one every moveCd s, picked by where you stand (enemies.js). Steps run in order, each a
-// wind-up of t s in pose `a`, then its blow: blade (can be countered), ground (a ring: jump or leave
+// wind-up of t s in pose `a`, then its blow: blade, ground (a ring: jump or leave
 // it), rain (a run of rings that follow you), ram (runs straight on; into a wall leaves it dazed), spin (comes after you,
 // cutting all round), bombs (so many, 2 more after half its health), vanish (gone, then so far behind you). rush: it bursts
 // forward for the last `rush` s; leap: it jumps, so high, to where the ring is. rec: s it stands open at the end (dizzy:
 // dazed; back: it springs away).
-// After half its health it winds up faster, and the Regent and the Maw call down rain. The Maw's bite, countered, cracks its crown.
+// After half its health it winds up faster, and the Regent and the Maw call down rain.
 export const BOSS = BOSSES.hollow_regent; // the keep's (older callers)
 export const isBoss = (kind) => kind in BOSSES;
 export const launches = (e) => !e.flying && !isBoss(e.kind) && e.kind !== "golem"; // can be knocked into the air

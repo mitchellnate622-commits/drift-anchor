@@ -30,9 +30,9 @@ const toastEl = el("div", "toast");
 toastEl.hidden = true;
 hud.append(corner, map);
 document.body.append(toastEl); // outside #hud, so a toast also shows above the menu
-// Mouse and keyboard: the counter, dash and skills by name, each with its key and the seconds left (index.html shows it
+// Mouse and keyboard: the dash and skills by name, each with its key and the seconds left (index.html shows it
 // only where the round touch buttons are hidden).
-const bar = el("div", "cd-bar run-only"), slots = ["guard", "dash", "skill", "skill2", "skill3"].map((id) => {
+const bar = el("div", "cd-bar run-only"), slots = ["dash", "skill", "skill2", "skill3"].map((id) => {
   const s = el("div", "cd-slot"), key = el("kbd"), name = el("span"), left = el("b");
   s.dataset.id = id;
   s.append(key, name, left);
@@ -50,7 +50,7 @@ export function makeButtons(defs) {
   return defs.map(([id, , , rad]) => {
     const b = el("div", "btn run-only"), sub = el("small");
     b.style.cssText = `width:${rad * 2}px;height:${rad * 2}px;margin:-${rad}px 0 0 -${rad}px`;
-    b.append(el("span", "", id === "camera" ? "\u25ce" : id === "guard" ? "Counter" : id[0].toUpperCase() + id.slice(1)), sub);
+    b.append(el("span", "", id === "camera" ? "\u25ce" : id[0].toUpperCase() + id.slice(1)), sub);
     hud.append(b);
     btns[id] = { b, sub };
     return b;
@@ -76,16 +76,12 @@ export function updateHud({ hero, keys, motes, perks, perksRev, shopOk, note = "
     set(btns.dash.sub, `\u00d7${dash}`);
     btns.dash.b.classList.toggle("off", dash < 1);
   }
-  if (btns.guard) {
-    btns.guard.b.classList.toggle("off", !hero.guardReady);
-    btns.guard.b.classList.toggle("on", hero.guarding || hero.countering); // the stance is open, or has just caught a blow
-  }
   for (const { id, s, key, name, left } of slots) {
-    const i = id === "skill" ? 0 : id[5] - 1, skill = i >= 0, cd = id === "guard" ? hero.guardWait : id === "dash" ? hero.dashWait : cooldowns[i];
+    const i = id === "skill" ? 0 : id[5] - 1, skill = i >= 0, cd = id === "dash" ? hero.dashWait : cooldowns[i];
     if (s.hidden !== (cd === undefined)) s.hidden = cd === undefined;
     if (cd === undefined) continue;
     set(key, keyLabel(keys[id]));
-    set(name, id === "guard" ? "Counter" : !skill ? `Dash \u00d7${dash}` : i ? extra[i - 1].name : hero.skillKind === "thunder" ? "Thunder Rite" : hero.kit.skill.name);
+    set(name, !skill ? `Dash \u00d7${dash}` : i ? extra[i - 1].name : hero.skillKind === "thunder" ? "Thunder Rite" : hero.kit.skill.name);
     set(left, cd > 0 ? cd.toFixed(1) : "Ready");
     const off = id === "dash" ? dash < 1 : cd > 0;
     if (s._off !== off) { s._off = off; s.classList.toggle("off", off); }
@@ -429,7 +425,7 @@ export function showHeroes(current, onPick, colors, onColor) {
     });
     art.replaceChildren(spin(`hero:${shown}:${colors[shown] ?? 0}`, 150, 170), dots, el("small", "", COLORS[shown][colors[shown] ?? 0].name));
     info.replaceChildren(el("h2", "", k.name));
-    for (const [label, v] of [["Health", String(k.hp)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text], ...k.extra.map((s, i) => [`Skill ${i + 2}`, s.text]), ["Counter", k.counter.text]]) {
+    for (const [label, v] of [["Health", String(k.hp)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text], ...k.extra.map((s, i) => [`Skill ${i + 2}`, s.text])]) {
       const r = el("div", "stat");
       r.append(el("span", "", label), el("b", "", v));
       info.append(r);

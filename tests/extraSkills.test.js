@@ -41,13 +41,13 @@ test("Anchorfall leaps onto a far enemy and slams; nothing hits the Wanderer on 
   assert.ok(h.cooldowns[1] > 8 && h.cooldowns[0] <= 0, "a cooldown of its own");
 });
 
-test("a Snare Trap waits, then hurts and holds whoever steps on it, once", () => {
-  const { hits, held, list, run } = setup("archer", [[0, 8]]);
-  run(2, ["skill2"]);
-  assert.equal(hits.length, 0);
-  list[0].z = 1.2;
-  run(1);
-  assert.deepEqual([hits, held], [[[0, 20, false]], [[0, 2]]]);
+test("a Binding Arrow ties whoever stands near, holds them, and passes on a third of what one is dealt", () => {
+  const { h, hits, held, shots, list, run } = setup("archer", [[0, 6], [1, 7], [-2, 6], [0, -9]]);
+  run(0.3, ["skill2"]);
+  const a = shots[0];
+  assert.ok(a.dx === 0 && a.dz === 1, "at the nearest");
+  a.hit(list[0], { x: 0, z: 6, dx: 0, dz: 1 });
+  assert.deepEqual([hits.map((x) => x.slice(0, 2)), held], [[[0, 18], [1, 18], [2, 18]], [[0, 1.5], [1, 1.5], [2, 1.5]]]);
 });
 
 test("Shadow Double leaves a ghost, makes every hit a backstab and bursts at the end", () => {
@@ -114,11 +114,23 @@ test("a Flash Grenade comes down on the target and stuns round it", () => {
   assert.equal(hits.length, 2);
 });
 
-test("Flame Step blinks the way the Mage runs and burns where it stood; Ball Lightning strikes two at a time", () => {
-  const a = setup("mage", [[0, 1.5]]);
-  a.run(0.3, ["skill2"], [], { x: 0, y: -1 });
-  assert.ok(Math.hypot(a.h.x, a.h.z) > 5);
-  assert.deepEqual(a.hits, [[0, 22, true]]);
+test("Flame Step burns what it passes through; again, it swaps back and both ends burst", () => {
+  const { h, hits, run } = setup("mage", [[0, -3], [0, -6.5], [1.5, 0], [6, 6]]);
+  run(0.3, ["skill2"], [], { x: 0, y: 1 }); // the camera looks along -z... whichever way, it goes 6 m
+  const far = Math.hypot(h.x, h.z);
+  assert.ok(far > 5, `${far}`);
+  assert.equal(h.cooldowns[1], 0, "ready to swap back");
+  const n = hits.length;
+  run(0.3, ["skill2"]);
+  assert.ok(Math.hypot(h.x, h.z) < 0.7, "back at the flame");
+  assert.ok(hits.slice(n).some(([i, d, burn]) => i === 2 && d === 34 && burn), JSON.stringify(hits));
+  assert.ok(h.cooldowns[1] > 6);
+  const { hits: left, run: wait } = setup("mage", [[2.5, 0]]);
+  wait(4.4, ["skill2"], [], { x: 0, y: 1 });
+  assert.deepEqual(left, [[0, 34, true]], "left alone it bursts by itself");
+});
+
+test("Ball Lightning strikes two at a time", () => {
   const b = setup("mage", [[0, 3], [2, 3], [-2, 4], [0, 20]]);
   b.run(3.2, ["skill3"]);
   assert.ok(b.hits.length >= 14 && b.hits.every(([i, n]) => i < 3 && n === 7), JSON.stringify(b.hits));

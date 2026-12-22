@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
-import { ENEMIES, BOSSES, TURNS, GUARD } from "../src/core/combat.js";
+import { ENEMIES, BOSSES, TURNS } from "../src/core/combat.js";
 register("./stubs/hooks.mjs", import.meta.url);
 const { createEnemies } = await import("../src/game/enemies.js");
 
@@ -23,13 +23,13 @@ test("only so many knights strike at once; the rest circle out of reach", () => 
   assert.ok(struck.size >= 3, "they take turns");
 });
 
-test("a knight's first blow is a plain cut; later ones vary, the heavy one marked heavy", () => {
+test("a knight's first blow is a plain cut; later ones vary", () => {
   const { hero, run } = setup([["knight", 0, 1.5]]);
   const heavy = new Set();
-  hero.on = (e) => heavy.add(`${hero.taken.at(-1)[0]}${e.heavy ? "h" : ""}`);
+  hero.on = () => heavy.add(hero.taken.at(-1)[0]);
   run(60);
   assert.equal(hero.taken[0][0], ENEMIES.knight.dmg);
-  assert.deepEqual([...heavy].sort(), ["12", "18h"]);
+  assert.deepEqual([...heavy].sort(), [12, 18]);
 });
 
 test("archers shoot ahead of a running hero, straight at a standing one", () => {
@@ -55,13 +55,12 @@ test("a ruin mage's second cast is a rune: it bursts under a hero who stays, and
   }
 });
 
-test("a golem punches whoever stands before it after a slam, and a counter opens its stone front", () => {
+test("a golem punches whoever stands before it after a slam, and stunned its stone front is open", () => {
   const { en, es: [g], hero, run } = setup([["golem", 0, 2]]);
   g.facing = Math.PI; g.n = 1; g.cd = 0;
-  hero.on = (e) => { if (e) en.stagger(e, GUARD.stagger); };
   run(0.9);
   assert.deepEqual(hero.taken[0][0], ENEMIES.golem.punch.dmg);
-  assert.ok(g.falterT > 0);
+  en.hold(g, 1);
   en.damage(g, 20);
   assert.equal(g.maxHp - g.hp, 20, "all of it");
 });
@@ -92,16 +91,6 @@ test("the Regent: three cuts up close, a lunge from further, a leap from afar, f
   assert.equal(rain.hero.taken.filter((x) => x[0] === 12).length, 6);
 });
 
-test("countering all three of the Regent's cuts breaks it open, and the last blow of a chain is a heavy one", () => {
-  const { en, es: [b], hero, run } = setup([["hollow_regent", 0, 2]]);
-  b.moveCd = 0; b.slamCd = 9;
-  const heavies = [];
-  hero.on = (e) => { heavies.push(e.heavy); en.stagger(e, GUARD.stagger); };
-  run(2.4);
-  assert.deepEqual(heavies, [false, false, true]);
-  assert.ok(b.falterT > 1.5 && !b.seq);
-});
-
 test("the Goblin King's rush hits once, and into a wall he dazes himself", () => {
   const { es: [t], hero, run } = setup([["goblin_king", -5, 0]], 2, 0);
   Object.assign(t, { moveCd: 0, slamCd: 9, sweepCd: 9, n: 1 });
@@ -119,15 +108,9 @@ test("the Goblin King's rush hits once, and into a wall he dazes himself", () =>
   assert.deepEqual(c.hero.taken.map((x) => x[0]), [16]);
 });
 
-test("the Maw snaps at a hero in its face; a counter cracks its crown", () => {
-  for (const parry of [false, true]) {
-    const { en, es: [m], hero, run } = setup([["deep_maw", 0, 2]]);
-    Object.assign(m, { state: "up", t: 4, spits: 2, immune: false, y: 1.6, biteCd: 0 });
-    if (parry) hero.on = (e) => en.stagger(e, GUARD.stagger);
-    run(0.8);
-    assert.deepEqual(hero.taken.map((x) => x[0]), [16]);
-    assert.equal(m.state, parry ? "stuck" : "up");
-    en.damage(m, 40);
-    assert.equal(m.maxHp - m.hp, parry ? 40 : 10);
-  }
+test("the Maw snaps at a hero in its face", () => {
+  const { es: [m], hero, run } = setup([["deep_maw", 0, 2]]);
+  Object.assign(m, { state: "up", t: 4, spits: 2, immune: false, y: 1.6, biteCd: 0 });
+  run(0.8);
+  assert.deepEqual(hero.taken.map((x) => x[0]), [16]);
 });

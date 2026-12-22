@@ -1,13 +1,13 @@
 import { DEFAULT_KEYS } from "./core/keys.js";
 
 // Thin DOM wrapper: touch -> router, plus keyboard/mouse for desktop with rebindable keys (core/keys.js).
-// WASD moves. Attack and Guard are held; every other action is a press. Right-drag (or the mouse under shift lock) turns the
+// WASD moves. Attack is held; every other action is a press. Right-drag (or the mouse under shift lock) turns the
 // camera, so an action on M2 fires on a click without a drag.
 export function createInput(canvas, router) {
   const keys = new Set();
   const kbPressed = new Set(), mouseLook = { x: 0, y: 0 };
   let wheel = 0, dragging = false, dragPx = 0, usedTouch = false;
-  const held = new Map(); // "attack" and "guard" -> the key or button holding it
+  const held = new Map(); // "attack" -> the key or button holding it
   let KEYMAP = {}; // key or "mouseN" -> action
   const bind = (k) => { KEYMAP = Object.fromEntries(Object.entries(k).map(([a, code]) => [code, a])); };
   bind(DEFAULT_KEYS);
@@ -33,7 +33,7 @@ export function createInput(canvas, router) {
     const id = KEYMAP[code];
     if (!id) return;
     kbPressed.add(id);
-    if (id === "attack" || id === "guard") held.set(id, code);
+    if (id === "attack") held.set(id, code);
   };
   window.addEventListener("keydown", (e) => {
     const k = e.key.toLowerCase();
@@ -90,7 +90,7 @@ export function createInput(canvas, router) {
         s.move.x = x; s.move.y = y;
       }
       for (const id of held.keys()) s.held.add(id);
-      for (const id of kbPressed) { s.pressed.add(id); if (id === "attack" || id === "guard") s.held.add(id); }
+      for (const id of kbPressed) { s.pressed.add(id); if (id === "attack") s.held.add(id); }
       s.lookDelta.x += mouseLook.x; s.lookDelta.y += mouseLook.y;
       s.pinch += wheel;
       kbPressed.clear(); mouseLook.x = mouseLook.y = wheel = 0;

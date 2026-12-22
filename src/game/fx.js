@@ -10,7 +10,7 @@ export const CAPS = {
 
 const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9, ZAP = 10;
 // The heroes' own: a rifle tracer, a backstab mark, a punch's shock ring, Arrow Rain's volley, a smoke puff.
-const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18;
+const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18, FLAME = 19;
 const MOTE_MAX = 12; // particles in one burst
 const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16;
 // Blade trail: one ribbon of TRAIL_N segments; a sample lives TRAIL_LIFE s, the ribbon fades over TRAIL_FADE s after end().
@@ -301,6 +301,11 @@ export function createFx(scene, caps, ghost = null) {
     frost(x, z) { add(FROST, 0.5, x, z); }, // ice motes sinking round a slowed enemy
     // Gravity Well: a ring and motes spiralling into its middle for t s.
     well(x, z, r, t) { const f = add(WELL, t, x, z); if (f) f.r = r; },
+    // Flame Step: the flame it leaves, for t s; t 0 puts it out.
+    flame(x, z, t) {
+      if (t > 0) return void add(FLAME, t, x, z);
+      for (const f of live) if (f.kind === FLAME && Math.hypot(f.x - x, f.z - z) < 0.5) f.t = f.dur;
+    },
     // Palm Burst: a wide crescent low along the floor, and dust.
     cone(x, z, facing, range, arcDeg, color) { self.slash(x, z, facing, range, arcDeg, color, 0.35, 0.6, 0); self.dust(x, z); },
     // One fading cyan silhouette of the hero, in the rest pose, at (x, z) facing `facing`.
@@ -429,7 +434,7 @@ export function createFx(scene, caps, ghost = null) {
           pool.release(f);
           continue;
         }
-        f.t += (f.kind === STRIP || f.kind === RING || f.kind === BURN || f.kind === WELL) ? simDt : dt; // these age with the simulation they telegraph: a freeze-frame never shortens them
+        f.t += (f.kind === STRIP || f.kind === RING || f.kind === BURN || f.kind === WELL || f.kind === FLAME) ? simDt : dt; // these age with the simulation they telegraph: a freeze-frame never shortens them
         const p = f.t / f.dur, k = 1 - p;
         if (p >= 1 || (f.kind === BURN && !f.e.alive)) {
           if (f.kind === BURN) f.e.burnFx = null;
@@ -497,6 +502,13 @@ export function createFx(scene, caps, ghost = null) {
           for (let j = 0; j < SPIN_SPARKS - 1; j++) {
             const u = (f.t * 1.1 + j / 15) % 1, d = R * (1 - u) * (1 - u), a = f.seed + j * 2.4 + u * 5;
             put(f.x + Math.sin(a) * d, 0.2 + 0.8 * u, f.z + Math.cos(a) * d, 0.7 * u * on, 0.45 * u * on, 1.1 * u * on, 0.4);
+          }
+        } else if (f.kind === FLAME) { // a burning double of the hero, brighter as it is about to burst
+          const on = Math.min(1, p * 12) * (0.75 + 0.35 * p);
+          ring(f.x, f.z, 0.6 + 0.08 * Math.sin(f.t * 9), 0.9 * on, 1, 0.5, 0.15);
+          for (let j = 0; j < 12; j++) {
+            const u = (f.t * 0.9 + j / 12) % 1, a = f.seed + j * 2.4 + f.t * 2, d = 0.32 * (1 - u);
+            put(f.x + Math.sin(a) * d, 0.15 + 1.7 * u, f.z + Math.cos(a) * d, 1.3 * on * (1 - u * 0.5), 0.6 * on * (1 - u), 0.12 * on, 0.75 * (1 - u) + 0.2);
           }
         } else if (f.kind === BURN) {
           // Three flames licking up the body, circling it so they show from any side.

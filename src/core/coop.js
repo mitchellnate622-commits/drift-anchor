@@ -28,7 +28,7 @@ export function reviveStep(t, dt, down, heroes) {
 
 // A teammate's pose. The host sends each hero's animation state (hero.anim) as plain numbers with every snapshot;
 // a guest eases them on between snapshots and steps the legs itself, by the ground covered.
-const ACTS = ["none", "swing", "airslash", "dash", "skill", "guard"];
+const ACTS = ["none", "swing", "airslash", "dash", "skill"];
 const SENT = ["combo", "p", "hitFrac", "speed", "air", "vy", "ready", "hurtT", "landT", "deathP", "victoryP", "wingT"], EASED = new Set(["p", "speed", "air", "vy", "ready"]);
 export const newAnim = (kit) => ({ kit, t: 0, phase: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, speed: 0, air: 0, vy: 0, ready: 0, hurtT: 9, landT: 9, deathP: -1, victoryP: -1, wingT: -1 });
 export const packAnim = (a) => [Math.max(0, ACTS.indexOf(a.action)), ...SENT.map((k) => Math.round(Math.min(9, a[k]) * 100) / 100)]; // capped: JSON has no Infinity

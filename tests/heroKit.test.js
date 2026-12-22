@@ -197,74 +197,19 @@ test("a perfect dodge: dashing through a blow makes the next hit deal half again
   assert.deepEqual(dealt.slice(0, 2), [18, 12]);
 });
 
-// ---- The counter stance and blade clashes.
-const { GUARD } = await import("../src/core/combat.js");
+// ---- Blade clashes.
 // A hero facing one enemy at (0, 1.6); run(t, held, pressed) plays on.
 function duel(kind = "wanderer") {
   const hits = [], stagger = [], met = [], shots = [], launched = [], e = { x: 0, z: 1.6, y: 0, facing: Math.PI, radius: 0.5, hp: 500, maxHp: 500, alive: true, kind: "knight" };
   const enemies = { list: () => [e], stagger: (q, t) => stagger.push(t), launch(q, v) { launched.push(v); }, shove() {}, slow(q, t) { q.slowT = t; }, damage(q, n) { hits.push(n); } };
   const h = createHero({ add() {}, remove() {} }, computeStats({}, [], kind), { next: () => 0.99 }, kind);
   h.projectiles = { fire(o) { shots.push(o); return true; } };
-  h.onGuard = (how) => met.push(how);
+  h.onClash = () => met.push("clash");
   h.place(0, 0, 0);
   const run = (t, held = [], pressed = []) => { for (let i = 0; i < Math.round(t * 60); i++) h.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(held), pressed: new Set(i ? [] : pressed) }, cam, room, enemies, fx); };
   run(0.02);
   return { h, e, run, hits, stagger, met, shots, launched, lost: () => h.stats.maxHp - h.hp };
 }
-
-test("counter: a press just before a blow lands takes nothing, staggers the enemy and answers at once", () => {
-  for (const [kind, K] of Object.entries(KITS)) {
-    const p = duel(kind);
-    p.run(0.1, [], ["guard"]); p.h.hit(20, p.e);
-    assert.deepEqual([p.lost(), p.met, p.stagger], [0, ["parry"], [GUARD.stagger]], kind);
-    p.run(0.02); // no other press
-    if (K.counter.shots) assert.equal(p.shots.filter((s) => s.dmg === K.counter.dmg).length, 5, kind);
-    else assert.deepEqual(p.hits, [K.counter.dmg], kind);
-    if (K.counter.behind) assert.ok(p.h.z > p.e.z, "behind it");
-    if (K.counter.slow) assert.equal(p.e.slowT, 3);
-    if (K.counter.launch) assert.deepEqual(p.launched, [K.counter.launch]);
-    p.run(0.5);
-    assert.equal(p.hits.length + p.shots.length, K.counter.shots ? 5 : 1, `${kind}: once`);
-  }
-});
-
-test("the stance is short, can't be held or mashed, catches a blow from any side, but not a burst from the floor", () => {
-  const late = duel();
-  late.run(GUARD.window + 0.05, ["guard"], ["guard"]); late.h.hit(20, late.e);
-  assert.deepEqual([late.lost(), late.met], [20, []]);
-  late.run(0.1, [], ["guard"]); // too soon after a miss
-  assert.ok(!late.h.guarding);
-  late.run(GUARD.again); late.run(0.05, [], ["guard"]);
-  assert.ok(late.h.guarding);
-  const b = duel();
-  b.run(0.05, [], ["guard"]); b.h.hit(20);
-  assert.equal(b.lost(), 20);
-  const c = duel();
-  c.run(0.05, [], ["guard"]); c.h.hit(20, { ...c.e, z: -3 });
-  assert.equal(c.lost(), 0);
-});
-
-test("a caught blow leaves the next press ready, and a heavy one is answered harder", () => {
-  const p = duel();
-  p.run(0.05, [], ["guard"]); p.h.hit(20, p.e); p.run(0.4);
-  p.run(0.05, [], ["guard"]); p.h.hit(20, { ...p.e, heavy: true }); p.run(0.02);
-  const d = KITS.wanderer.counter.dmg;
-  assert.deepEqual([p.lost(), p.hits], [0, [d, d * GUARD.heavy]]);
-});
-
-test("no attack and slow steps while the stance is open", () => {
-  const p = duel();
-  p.run(0.3, ["attack"], ["guard"]);
-  assert.equal(p.hits.length, 0);
-  assert.equal(p.h.anim.action, "guard");
-});
-
-test("a countered shot flies back, twice as hard", () => {
-  const p = duel(), shot = { x: 0, z: 0.5, y: 1.2, dx: 0, dz: -1, speed: 12, dmg: 8, from: "enemy", home: 1, slope: 0, t: 1 };
-  p.run(0.05, [], ["guard"]);
-  assert.equal(p.h.hit(8, shot), true);
-  assert.deepEqual([shot.from, shot.dmg, shot.dz, shot.home], ["hero", 16, 1, 0]);
-});
 
 // ---- The Martial Artist and the Spear.
 test("the Martial Artist: attack out of a dash is a launching uppercut, tapped it is lightning", () => {

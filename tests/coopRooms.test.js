@@ -122,16 +122,6 @@ test("a shove slides an enemy back and a heavy one makes it falter; bosses and g
   assert.equal(k.x, 0); // faltering: no step toward the hero
 });
 
-test("a countered enemy stands open; a boss only on every third counter", () => {
-  const en = createEnemies({ add() {} });
-  const k = en.spawn("knight", 0, 0), b = en.spawn("hollow_regent", 5, 0);
-  en.stagger(k, 1.4); en.stagger(b, 1.4); en.stagger(b, 1.4);
-  assert.equal(k.falterT, 1.4);
-  assert.ok(!(b.falterT > 0));
-  en.stagger(b, 1.4);
-  assert.ok(b.falterT > 2);
-});
-
 test("launched, an enemy hangs helpless, comes down stunned, and only so many blows keep it up; bosses and golems stand", () => {
   const room = { solids: [], doors: [] }, en = createEnemies({ add() {} }), k = en.spawn("knight", 0, 0), far = { x: 0, z: 1.4, y: 0, hp: 1, dead: false, hit(d) { this.t = (this.t ?? 0) + d; } };
   for (const kind of ["golem", "hollow_regent", "bat"]) assert.equal(en.launch(en.spawn(kind, 6, 3), 8), false, kind);
