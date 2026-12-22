@@ -981,10 +981,11 @@ function enterWorld(d, index) {
   ui.showIntro(d.intro, worldNo() ? `World ${index + 1}: ${d.name}` : d.name);
 }
 
-// Compiles every program a fight can need (each enemy crowd and its outline, swing arcs) before the first room
+// Compiles every program a fight in this world can need (its enemies' crowds and outlines, swing arcs) before the first room
 // is shown, and draws one styled frame, so nothing compiles mid-fight.
 function warm() {
-  for (const k of kits) { k.group.visible = k.heroGroup.visible = true; k.enemies.warm(true); } // every co-op kit too
+  const kinds = [...def.enemies, def.boss, BOSSES[def.boss].summonKind];
+  for (const k of kits) { k.group.visible = k.heroGroup.visible = true; k.enemies.warm(true, kinds); } // every co-op kit too
 
   fx.slash(0, 0, 0, 1, 360, "#5ff4ff", 0.01); // the skill's full ring; the swing arc is built with the fx
   fx.warm(); // the blade trail and a dash afterimage
@@ -995,7 +996,7 @@ function warm() {
   r.compileAll([world, heroScene], camera);
   wings.visible = false;
   r.render(world, heroScene, camera, def.style, 0);
-  for (const k of kits) k.enemies.warm(false);
+  for (const k of kits) k.enemies.warm(false, kinds);
   fx.clear();
   projectiles.clear();
   useKit(curKit);

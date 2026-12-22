@@ -351,11 +351,11 @@ export function createEnemies(scene, quality = "low") {
       bars.begin(); bars.end();
       worm.reset();
     },
-    // Shows one instance of each kind (out of sight below the floor) so a warm-up frame compiles and draws
+    // Shows one instance of each of these kinds (out of sight below the floor) so a warm-up frame compiles and draws
     // every crowd's programs; warm(false) hides them again.
-    warm(on) {
+    warm(on, kinds) {
       p4.fill(0);
-      for (const k of KINDS) {
+      for (const k of kinds) {
         crowds[k].begin();
         if (on) { compose({ squashT: 0, s0: 1, facing: 0, x: 0, y: -50, z: 0 }); crowds[k].add(m16, p4); }
         crowds[k].end();
