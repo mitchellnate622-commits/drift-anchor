@@ -110,8 +110,11 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   if (act == 6) { arms = -2.8 * smoothstep(0.0, 0.75, t); b.x = -0.15 * smoothstep(0.0, 0.75, t); }
   else if (act == 3) { float down = smoothstep(0.0, 0.12, t), back = 1.0 - smoothstep(0.4, 1.0, t); arms = mix(-2.8, 0.2, down) * back; b.x = 0.3 * down * back; }
   else if (act == 0) { bo.y = -abs(sw) * 0.06; b.z = sw * 0.05; }
+  float fist = act == 1 ? 1.1 * smoothstep(0.0, 0.7, t) : act == 2 ? mix(1.1, -1.5, smoothstep(0.0, 0.1, t)) * (1.0 - smoothstep(0.4, 1.0, t)) : 0.0; // a punch: one arm drawn back, then out
+  twist = -0.35 * fist;
+  if (id == 1 || id == 2) twist = 0.0;
   if (id == 1) r.x = sw * 0.35 + 1.2 * d; else if (id == 2) r.x = -sw * 0.35 + 1.2 * d;
-  else if (id == 3) r.x = arms - sw * 0.3 * float(act == 0); else if (id == 4) r.x = arms + sw * 0.3 * float(act == 0);
+  else if (id == 3) r.x = arms - sw * 0.3 * float(act == 0); else if (id == 4) r.x = arms + fist + sw * 0.3 * float(act == 0);
   tilt = 0.5; sink = 0.5;
 #elif defined(ACTOR_BEETLE)
   // 1, 2 legs (three a side): a fast scuttle with the walk; it rears up over the tell and snaps down to nip.

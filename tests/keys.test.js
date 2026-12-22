@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_KEYS, keyLabel, rebind, cleanKeys } from "../src/core/keys.js";
 
-test("defaults: M1 attack, M2 skill, E guard, Q dash, Shift lock, Ctrl target, F1 view, Space jump", () => {
+test("defaults: M1 attack, M2 skill, R and T more skills, E guard, Q dash, Shift lock, Ctrl target, F1 view, Space jump", () => {
   assert.deepEqual(
     Object.fromEntries(Object.entries(DEFAULT_KEYS).map(([a, k]) => [a, keyLabel(k)])),
-    { attack: "M1", skill: "M2", guard: "E", dash: "Q", jump: "Space", lock: "Shift", target: "Ctrl", camera: "F1", shop: "B" },
+    { attack: "M1", skill: "M2", skill2: "R", skill3: "T", guard: "E", dash: "Q", jump: "Space", lock: "Shift", target: "Ctrl", camera: "F1", shop: "B" },
   );
 });
 

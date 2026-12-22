@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { computeStats } from "../src/core/loot.js";
+import { KITS, GUARD } from "../src/core/combat.js";
+register("./stubs/hooks.mjs", import.meta.url);
+const { createHero } = await import("../src/game/hero.js");
+
+// The skills beyond each hero's first (combat.js extra), played in node with fake enemies.
+const fx = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}) }), room = { solids: [], doors: [] }, cam = { yaw: Math.PI, firstPerson: false };
+function setup(kind, foes) {
+  const hits = [], shots = [], held = [], ghosts = [];
+  const list = foes.map(([x, z, more]) => ({ x, z, y: 0, facing: 0, radius: 0.5, hp: 500, maxHp: 500, alive: true, immune: false, ...more }));
+  const enemies = { list: () => list, shove() {}, slow() {}, stagger() {}, hold(e, t) { held.push([list.indexOf(e), t]); }, damage(e, n, burn) { hits.push([list.indexOf(e), n, !!burn]); } };
+  const h = createHero({ add() {}, remove() {} }, computeStats({}, [], kind), { next: () => 0.99 }, kind);
+  h.projectiles = { fire(o) { shots.push(o); return true; } };
+  h.onEcho = (...a) => ghosts.push(a);
+  h.place(0, 0, 0); // facing +z
+  const run = (t, pressed = [], on = [], move = { x: 0, y: 0 }) => { for (let i = 0; i < Math.round(t * 60); i++) h.update(1 / 60, { move, held: new Set(on), pressed: new Set(i ? [] : pressed) }, cam, room, enemies, fx); };
+  return { h, hits, shots, held, ghosts, list, run };
+}
+
+test("heroes have as many skills as fit them: the Samurai one, the Rogue and the Mage three", () => {
+  assert.deepEqual(Object.fromEntries(Object.values(KITS).map((k) => [k.id, 1 + k.extra.length])),
+    { wanderer: 2, archer: 2, rogue: 3, spear: 2, monk: 2, marksman: 2, samurai: 1, mage: 3 });
+  const s = setup("samurai", [[0, 1.5]]);
+  s.run(1, ["skill2", "skill3"]); // no such skills
+  assert.equal(s.hits.length, 0);
+  assert.equal(s.h.cooldowns.length, 1);
+});
+
+test("Anchorfall leaps onto a far enemy and slams; nothing hits the Wanderer on the way", () => {
+  const { h, hits, run } = setup("wanderer", [[0, 6], [0, 30]]);
+  run(0.3, ["skill2"]);
+  assert.ok(h.y > 0.5 && !hits.length);
+  h.hit(50);
+  assert.equal(h.hp, 100);
+  run(0.6);
+  assert.deepEqual(hits, [[0, 35, false]]);
+  assert.ok(h.z > 4 && h.y === 0);
+  assert.ok(h.cooldowns[1] > 8 && h.cooldowns[0] <= 0, "a cooldown of its own");
+});
+
+test("a Snare Trap waits, then hurts and holds whoever steps on it, once", () => {
+  const { hits, held, list, run } = setup("archer", [[0, 8]]);
+  run(2, ["skill2"]);
+  assert.equal(hits.length, 0);
+  list[0].z = 1.2;
+  run(1);
+  assert.deepEqual([hits, held], [[[0, 20, false]], [[0, 2]]]);
+});
+
+test("Shadow Double leaves a ghost, makes every hit a backstab and bursts at the end", () => {
+  const { hits, ghosts, run } = setup("rogue", [[0, 1.3, { facing: Math.PI }]]); // facing the Rogue
+  run(0.5, ["skill2"], ["attack"]);
+  assert.equal(ghosts.length, 1);
+  assert.equal(hits[0][1], 12);
+  run(1.7);
+  assert.equal(hits.at(-1)[1], 30);
+});
+
+test("Silent Step slips through a line; each is cut a breath later", () => {
+  const { h, hits, run } = setup("rogue", [[0, 2], [0.5, 4], [5, 2]]);
+  run(0.3, ["skill3"]);
+  assert.ok(h.z > 5.5 && !hits.length);
+  run(0.5);
+  assert.deepEqual(hits.map((x) => x.slice(0, 2)), [[0, 30], [1, 30]]);
+});
+
+test("Spinning Wall cuts all round while the Spear walks, and turns shots back", () => {
+  const { h, hits, run } = setup("spear", [[0, 1.5], [0, -1.5]]);
+  run(0.5, ["skill2"], [], { x: 1, y: 0 });
+  assert.ok(Math.abs(h.x) > 1, "walking");
+  const shot = { from: "enemy", x: 0, z: 1, y: 1.2, dx: 0, dz: -1, speed: 10, dmg: 8, slope: 0 };
+  assert.equal(h.hit(8, shot), true);
+  assert.equal(shot.from, "hero");
+  assert.equal(h.hp, h.stats.maxHp);
+  run(1);
+  assert.equal(hits.filter(([i]) => i === 0).length >= 3, true);
+});
+
+test("Storm of Fists: seven blows, a harder last one, and Flow", () => {
+  const { hits, run } = setup("monk", [[0, 1.3]]);
+  run(1.2, ["skill2"]);
+  assert.deepEqual(hits.map((x) => x[1]), [7, 7, 7, 7, 7, 7, 7, 18]);
+});
+
+test("a Flash Grenade comes down on the target and stuns round it", () => {
+  const { hits, held, shots, run } = setup("marksman", [[0, 6], [1, 7], [0, -8]]);
+  run(0.1, ["skill2"]);
+  const g = shots[0], S = g.speed, d = Math.hypot(g.dx, g.dz);
+  assert.equal(g.kind, "grenade");
+  assert.ok(Math.hypot(g.dx + g.x, g.dz + g.z - 6) < 1.5, "aimed at an enemy");
+  const T = d / S, y = g.y + g.slope * d - 0.5 * g.g * T * T;
+  assert.ok(Math.abs(y) < 0.05, `on the floor at the target (${y})`);
+  g.land({ x: 0, z: 6, dx: 0, dz: 1 });
+  assert.deepEqual(held.map((x) => x[0]).sort(), [0, 1]);
+  assert.equal(hits.length, 2);
+});
+
+test("Flame Step blinks the way the Mage runs and burns where it stood; Ball Lightning strikes two at a time", () => {
+  const a = setup("mage", [[0, 1.5]]);
+  a.run(0.3, ["skill2"], [], { x: 0, y: -1 });
+  assert.ok(Math.hypot(a.h.x, a.h.z) > 5);
+  assert.deepEqual(a.hits, [[0, 22, true]]);
+  const b = setup("mage", [[0, 3], [2, 3], [-2, 4], [0, 20]]);
+  b.run(3.2, ["skill3"]);
+  assert.ok(b.hits.length >= 14 && b.hits.every(([i, n]) => i < 3 && n === 7), JSON.stringify(b.hits));
+});
+
+test("a heavy blow gets more through a guard than a plain one", () => {
+  const take = (heavy) => { const { h, list, run } = setup("wanderer", [[0, 1.5, { heavy }]]); run(0.6, ["guard"], ["guard"]); h.hit(20, list[0]); return 100 - h.hp; };
+  assert.equal(take(false), 20 * GUARD.chip);
+  assert.equal(take(true), 20 * GUARD.heavy);
+});

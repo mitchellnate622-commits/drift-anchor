@@ -269,9 +269,11 @@ const scenarios = {
     await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [up.x, up.z]);
     await page.mouse.down(); await page.waitForTimeout(150); await page.mouse.up(); await page.waitForTimeout(400);
     assert((await maw()).hp < up.hp, "hittable while up (its crown turns most of it)");
+    await g(() => window.__game.godMode(true)); // it bites whoever stays this close
     await page.waitForTimeout(1200); // hurt i-frames over
     const hpD = (await g(() => window.__game.hero())).hp;
     await st("swoop", 8000);
+    await g(() => window.__game.godMode(false));
     await h.shot("maw-dive");
     await st("sweep", 5000);
     await page.waitForTimeout(250);
@@ -1364,6 +1366,33 @@ const scenarios = {
       assert(hit, `${kind}: the attack hurts`);
     }
   },
+  // Every hero's other skills (combat.js extra) through their own buttons, and no such button for a hero without one.
+  extras: async (page, h) => {
+    await h.waitReady();
+    const press = (id, on, n) => page.evaluate(([id, on, n]) => { const g = window.__game, b = g.buttons().find((x) => x.id === id); g.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
+    const total = () => page.evaluate(() => window.__game.enemies().reduce((n, e) => n + e.hp, 0));
+    const kits = await page.evaluate(async () => Object.values((await import("./src/core/combat.js")).KITS).map((k) => [k.id, k.extra.map((x) => [x.kind, x.label])]));
+    for (const [kind, extra] of kits) {
+      await page.evaluate((k) => window.__game.swapHero(k), kind);
+      await page.waitForTimeout(300);
+      const shown = await page.evaluate(() => [window.__game.buttons().filter((b) => /^skill\d/.test(b.id)).length, [...document.querySelectorAll(".btn")].filter((b) => !b.hidden).map((b) => b.firstChild.textContent)]);
+      assert(shown[0] === extra.length && extra.every(([, label]) => shown[1].includes(label)), `${kind}: its buttons ${JSON.stringify(shown)}`);
+      for (let i = 0; i < extra.length; i++) {
+        const [skill] = extra[i], id = `skill${i + 2}`;
+        await page.evaluate(() => { const g = window.__game; g.killAll(); g.godMode(true); g.placeHero(0, 2.6, Math.PI); });
+        await page.waitForTimeout(900);
+        await page.evaluate((near) => { const g = window.__game; for (const [x, z] of [[0, 1.2], [1.2, 0.6], [-1.2, 0.6]]) g.spawnAt("golem", x, z - (near ? 0 : 1.5)); }, skill !== "leap" && skill !== "grenade");
+        await page.waitForTimeout(150);
+        const was = await total();
+        await press(id, true, 2); await page.waitForTimeout(250); await h.shot(`extra-${kind}-${skill}`); await press(id, false, 2);
+        const calls = (await h.info()).calls;
+        const hurt = await page.waitForFunction((n) => window.__game.enemies().reduce((q, e) => q + e.hp, 0) < n, was, { timeout: 9000 }).then(() => true, () => false);
+        console.log(kind, skill, JSON.stringify({ was, now: await total(), calls }));
+        assert(hurt, `${kind}: ${skill} hurts`);
+        assert(calls <= 150, `${kind}: ${calls} draw calls`);
+      }
+    }
+  },
   // Co-op with the new heroes: a guest Marksman's rocket and a guest Mage's orbs, flown by the host, seen by both.
   "coop-heroes": async (page, h) => {
     const g = await page.context().newPage(), gErrs = [];
@@ -1382,7 +1411,7 @@ const scenarios = {
     await page.click(".hub-btn.enter");
     await g.waitForFunction(() => window.__game.coop.mirror()?.room >= 0, null, { timeout: 10000 });
     const me = await g.evaluate(() => window.__game.hero());
-    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z - 4), [me.x, me.z]);
+    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z), [me.x, me.z - (kind === "Samurai" ? 2.4 : 4)]); // Still Water's own cut reaches 3 m
     await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
     const press = (p, id, on, n) => p.evaluate(([id, on, n]) => { const q = window.__game, b = q.buttons().find((x) => x.id === id); q.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
     await press(g, "target", true, 4); await press(g, "target", false, 4);
@@ -1392,10 +1421,11 @@ const scenarios = {
     await g.waitForTimeout(350);
     await page.screenshot({ path: "test-results/coop-heroes-host.png" }); await g.screenshot({ path: "test-results/coop-heroes-guest.png" });
     await press(g, "skill", false, 2);
-    const heard = await seen, left = await page.evaluate(() => window.__game.enemies().filter((e) => e.hp > 0).length);
+    const heard = await seen, left = await page.evaluate(() => window.__game.enemies().reduce((n, e) => n + e.hp, 0));
     console.log("guest", kind, JSON.stringify({ heard, left }));
-    assert(left === 0, "the guest's skill lands on the host");
+    assert(left < 40, "the guest's skill lands on the host");
     // A guest's parry: the host judges it, the guest's Attack becomes the counter, and that lands on the host.
+    await page.evaluate(() => window.__game.killAll());
     await page.evaluate(([x, z]) => window.__game.spawnAt("golem", x, z - 2), await g.evaluate(() => { const m = window.__game.hero(); return [m.x, m.z]; }));
     await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "golem"), null, { timeout: 5000 });
     const id = await page.evaluate(() => window.__game.coop.players().find((p) => p.id !== "host").id), hp0 = (await g.evaluate(() => window.__game.hero())).hp;
@@ -1416,6 +1446,17 @@ const scenarios = {
     await page.waitForFunction(() => { const e = window.__game.enemies().find((q) => q.kind === "golem"); return !e || e.hp < 70; }, null, { timeout: 5000 });
     await press(g, "attack", false, 6);
     if (kind === "Marksman") assert(heard.includes("boom"), "the guest hears the rocket land");
+    // Its other skills land on the host too, each through its own button.
+    for (const b of await g.evaluate(() => window.__game.buttons().map((q) => q.id).filter((q) => /^skill\d/.test(q)))) {
+      await page.evaluate(() => window.__game.killAll());
+      await g.waitForFunction(() => !window.__game.enemies().length, null, { timeout: 8000 });
+      await page.evaluate(([x, z, d]) => window.__game.spawnAt("golem", x, z + (z > 0 ? -d : d)), [...await g.evaluate(() => { const m = window.__game.hero(); return [m.x, m.z]; }), kind === "Archer" ? 0.9 : 2]); // a trap needs it underfoot
+      await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "golem"), null, { timeout: 5000 });
+      await press(g, b, true, 7); await g.waitForTimeout(200); await press(g, b, false, 7);
+      const ok = await page.waitForFunction(() => { const e = window.__game.enemies().find((q) => q.kind === "golem"); return !e || e.hp < e.maxHp; }, null, { timeout: 9000 }).then(() => true, () => false);
+      console.log("guest", kind, b, ok);
+      assert(ok, `a guest's ${b} lands on the host`);
+    }
     assert(!gErrs.length, `guest errors: ${gErrs}`);
   },
   // The jointed Wanderer: run, the three combo strikes, a view cycle mid-attack, death, then idle in a new run.

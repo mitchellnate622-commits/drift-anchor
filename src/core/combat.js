@@ -3,8 +3,9 @@ export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 2 };
 // arrives late); pressing again within `again` s only blocks. Held, it blocks from the front: `chip` of the damage gets
 // through, at `move` of the walking speed. A parry staggers the attacker for `stagger` s and opens the hero's counter
 // for `counterT` s; a boss staggers on every `posture`-th parry, for `bossStagger` s. clash: the share of a swing on
-// each side of its hit in which it meets an enemy's blade. Ground attacks (the rings) can't be guarded: jump or dash.
-export const GUARD = { parry: 0.25, grace: 0.12, again: 0.5, arcDeg: 200, chip: 0.3, move: 0.45, reach: 5, counterT: 1.5, stagger: 1.4, posture: 3, bossStagger: 2.2, clash: 0.12 };
+// each side of its hit in which it meets an enemy's blade. heavy: the share that gets through from an enemy's heavy
+// blow. Ground attacks (the rings) can't be guarded: jump or dash.
+export const GUARD = { parry: 0.25, grace: 0.12, again: 0.5, arcDeg: 200, chip: 0.3, heavy: 0.6, move: 0.45, reach: 5, counterT: 1.5, stagger: 1.4, posture: 3, bossStagger: 2.2, clash: 0.12 };
 // Jump: up at v m/s under gravity g (about 1.6 m high, 0.75 s in the air: clears the 1.1 m blocks with room). Attack in the air: one air slash per
 // jump, a flat sweep that lunges forward (lunge m/s for lungeT s) and lifts the hero (vy at least lift); it hits
 // fliers too (hits are judged flat).
@@ -78,6 +79,19 @@ counter("monk", "Iron Palm", "34, and the enemy is thrown back.", { dmg: 34, ran
 counter("marksman", "Hip Fire", "a blast for 45 to everything close ahead.", { dmg: 45, range: 4, arcDeg: 60, push: 60, kick: 1.2 });
 counter("samurai", "Severing Draw", "one long cut for 50.", { dmg: 50, range: 3.6, arcDeg: 150, lunge: 2.5 });
 counter("mage", "Frost Nova", "26 to everything within 3.5 m, slowed for 3 s.", { dmg: 26, range: 3.5, arcDeg: 360, slow: 3 });
+// More skills, for the heroes they fit: none, one or two each, with a button and a cooldown of their own. kind picks it in
+// hero.js (cast); label: its button. hold: s an enemy stands fast.
+for (const id in KITS) KITS[id].extra = [];
+const extra = (id, skill) => KITS[id].extra.push({ ...skill, text: `${skill.name}: ${skill.text}` });
+extra("wanderer", { kind: "leap", label: "Leap", name: "Anchorfall", dmg: 35, radius: 2.8, range: 7, time: 0.6, cd: 10, text: "leap up to 7 m onto your target and slam for 35 within 2.8 m." });
+extra("archer", { kind: "trap", label: "Snare", name: "Snare Trap", dmg: 20, radius: 2.4, trip: 1.1, arm: 0.4, life: 12, hold: 2, cd: 10, text: "the first enemy to step on it springs it: 20 to all within 2.4 m, held for 2 s." });
+extra("rogue", { kind: "double", label: "Double", name: "Shadow Double", dmg: 30, radius: 2.5, time: 2, cd: 11, text: "enemies turn on a double for 2 s, then it bursts for 30. Your hits count as from behind meanwhile." });
+extra("rogue", { kind: "pass", label: "Slip", name: "Silent Step", dmg: 30, dist: 7, width: 1.3, time: 0.16, delay: 0.5, cd: 9, text: "slip through everything within 7 m; a breath later each one is cut for 30." });
+extra("spear", { kind: "whirl", label: "Whirl", name: "Spinning Wall", dmg: 9, radius: 2.8, time: 1.2, every: 0.2, cd: 10, text: "walk while you spin: 6 cuts of 9 within 2.8 m, and shots fly back." });
+extra("monk", { kind: "fists", label: "Fists", name: "Storm of Fists", dmg: 7, hits: 7, every: 0.12, last: 18, range: 2.4, arcDeg: 90, push: 60, cd: 9, text: "7 blows of 7 and a last one of 18 that throws them back. Each adds Flow." });
+extra("marksman", { kind: "grenade", label: "Flash", name: "Flash Grenade", dmg: 12, radius: 3.2, range: 9, flight: 0.6, hold: 2, cd: 10, text: "12 to all within 3.2 m, stunned for 2 s." });
+extra("mage", { kind: "blink", label: "Blink", name: "Flame Step", dmg: 22, radius: 2.6, dist: 5.5, cd: 8, text: "blink 5.5 m the way you move. Fire bursts where you stood: 22 within 2.6 m, and it burns." });
+extra("mage", { kind: "ball", label: "Storm", name: "Ball Lightning", dmg: 7, speed: 2.6, time: 3, every: 0.3, range: 4, n: 2, cd: 12, text: "a slow ball of lightning that strikes the 2 nearest enemies within 4 m for 7, ten times." });
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
 export const perHit = (v, i) => (Array.isArray(v) ? v[i] : v); // a melee number for combo hit i
@@ -86,10 +100,14 @@ export function behind(hero, e) {
   const dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
   return d > 1e-6 && (dx * Math.sin(e.facing ?? 0) + dz * Math.cos(e.facing ?? 0)) / d < -0.35;
 }
+// At most TURNS melee enemies go for one hero at a time; the rest circle and wait for an opening.
+export const TURNS = 2;
 export const ENEMIES = {
-  knight: { hp: 40, dmg: 12, speed: 2.6, range: 1.6, windup: 0.5 },
+  // After a first plain cut a knight also cuts twice (`again` s apart) or winds up a heavy blow: `rush` m forward, from up
+  // to `reach` m away.
+  knight: { hp: 40, dmg: 12, speed: 2.6, range: 1.6, windup: 0.5, again: 0.42, heavy: { dmg: 18, windup: 0.95, rush: 1.8, reach: 3.2 } },
   gargoyle: { hp: 25, dmg: 10, speed: 5, swoopCd: 2.5 },
-  archer: { hp: 20, dmg: 8, arrowSpeed: 12, fireCd: 2, keepDist: 6 },
+  archer: { hp: 20, dmg: 8, arrowSpeed: 12, fireCd: 2, keepDist: 6 }, // every third shot is a pair, led at a running hero
   // The Hollow Deep. A burrower tunnels under its target, warns (a ring) for `warn` s, erupts within `radius`, then
   // stays up (hittable) for `up` s. A shardling throws 3 shards `spread` degrees apart. Bats come 3 to a slot.
   burrower: { hp: 30, dmg: 14, speed: 3.4, warn: 0.8, radius: 1.0, up: 1.0, rest: 1.5 },
@@ -100,8 +118,8 @@ export const ENEMIES = {
   // blink `blink` m away. A stone golem's front (its shell) takes `shell` of each hit; it slams a ring of `radius`
   // round itself after a `windup` s ring (jump it). Beetles come 3 to a slot, zigzag in and nip after a `windup` s rear.
   goblin: { hp: 18, dmg: 8, speed: 4.4, range: 1.3, windup: 0.35, flee: 1.4 },
-  mage: { hp: 24, dmg: 10, orbSpeed: 5, home: 1.2, fireCd: 3, keepDist: 7, blinkAt: 2.5, blink: 6, blinkCd: 4 },
-  golem: { hp: 70, dmg: 16, speed: 1.8, radius: 2.2, windup: 0.9, cd: 2.5, shell: 0.5 },
+  mage: { hp: 24, dmg: 10, orbSpeed: 5, home: 1.2, fireCd: 3, keepDist: 7, blinkAt: 2.5, blink: 6, blinkCd: 4, rune: { dmg: 12, radius: 1.7, warn: 1.1 } }, // rune: every other cast, a ring under you
+  golem: { hp: 70, dmg: 16, speed: 1.8, radius: 2.2, windup: 0.9, cd: 2.5, shell: 0.5, punch: { dmg: 14, range: 2.6, arc: 80, windup: 0.7 } }, // punch: if you stand before it after a slam
   beetle: { hp: 10, dmg: 5, speed: 4.6, range: 0.9, windup: 0.25, cd: 1.2 },
 };
 // Each world's boss. At summonAt of its health a boss calls `summon` slots of summonKind (a bat slot is 3 bats).
@@ -110,14 +128,31 @@ export const ENEMIES = {
 // shockwave ring along the floor (jump it), and is stuck head-down in the floor for `stuck` s. Up, the crown takes
 // only `crown` of each hit; stuck, the crown is cracked and it takes full damage.
 export const BOSSES = {
-  hollow_regent: { id: "hollow_regent", name: "The Hollow Regent", hp: 600, slam: { dmg: 20, radius: 3.5, cd: 4 }, sweep: { dmg: 15, range: 5, cd: 6 }, summonAt: 0.5, summon: 2, summonKind: "knight" },
+  hollow_regent: { id: "hollow_regent", name: "The Hollow Regent", hp: 600, slam: { dmg: 20, radius: 3.5, cd: 4 }, sweep: { dmg: 15, range: 5, cd: 6 }, summonAt: 0.5, summon: 2, summonKind: "knight", moveCd: 3.5,
+    moves: {
+      chain: [{ a: "sweep", t: 0.65, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "sweep", t: 0.5, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "slam", t: 0.85, blade: { dmg: 18, range: 4.6, arc: 60, heavy: true }, rec: 1.1 }],
+      lunge: [{ a: "slam", t: 0.95, rush: 0.26, speed: 17, blade: { dmg: 16, range: 3, arc: 110 }, rec: 0.9 }],
+      leap: [{ a: "slam", t: 1.05, leap: 3, ground: { dmg: 18, radius: 3 }, rec: 0.9 }],
+      blades: [{ a: "slam", t: 0.8, rain: { n: 6, every: 0.4, dmg: 12, radius: 1.5, warn: 0.9 }, rec: 0.5 }],
+    } },
   deep_maw: { id: "deep_maw", name: "The Deep Maw", hp: 450, chase: 2.2, speed: 5, erupt: { dmg: 22, radius: 1.6, warn: 1.2 }, up: 4,
-    spit: { n: 5, spread: 40, dmg: 8, speed: 10, tell: 0.8, at: [0.8, 2.4] }, crown: 0.25, dive: { time: 1.3, height: 4, dmg: 18, ring: 6, speed: 7 }, stuck: 3, summonAt: 0.5, summon: 2, summonKind: "bat" },
+    spit: { n: 5, spread: 40, dmg: 8, speed: 10, tell: 0.8, at: [0.8, 2.4] }, crown: 0.25, dive: { time: 1.3, height: 4, dmg: 18, ring: 6, speed: 7 }, stuck: 3, summonAt: 0.5, summon: 2, summonKind: "bat",
+    bite: { dmg: 16, range: 3.4, arc: 90, windup: 0.7, cd: 2.2 }, rain: { n: 5, every: 0.35, dmg: 10, radius: 1.4, warn: 0.9 } },
   // The Mossback Troll: sweeps its club (wind-up `windup` s, jump it) when close, else throws a boulder that lands where
   // its ring was after `flight` s (two at once after it calls its goblins). Unhit for `regen.after` s, it heals `per`/s.
   troll: { id: "troll", name: "The Mossback Troll", hp: 650, speed: 2, sweep: { dmg: 18, range: 3.2, arc: 160, windup: 0.7, cd: 3.5 },
-    rock: { dmg: 20, radius: 1.8, windup: 0.6, flight: 1.1, cd: 4.5 }, regen: { after: 3, per: 6 }, summonAt: 0.5, summon: 2, summonKind: "goblin" },
+    rock: { dmg: 20, radius: 1.8, windup: 0.6, flight: 1.1, cd: 4.5 }, regen: { after: 3, per: 6 }, summonAt: 0.5, summon: 2, summonKind: "goblin", moveCd: 4.5,
+    moves: {
+      flurry: [{ a: "sweep", t: 0.75, blade: { dmg: 14, range: 3.2, arc: 160 } }, { a: "sweep", t: 0.55, blade: { dmg: 14, range: 3.2, arc: 160 } }, { a: "sweep", t: 0.8, rush: 0.2, speed: 8, blade: { dmg: 18, range: 3.4, arc: 160, heavy: true }, rec: 1.1 }],
+      stomp: [{ a: "draw", t: 0.8, ground: { dmg: 16, radius: 3 }, rec: 0.8 }],
+      charge: [{ a: "sweep", t: 0.9 }, { a: "none", t: 1.4, ram: { speed: 9, dmg: 18, dazed: 1.8 }, rec: 0.8 }],
+    } },
 };
+// moves: a boss's longer attacks, one every moveCd s, picked by where you stand (enemies.js). Steps run in order, each a
+// wind-up of t s in pose `a`, then its blow: blade (can be guarded; heavy ones only half), ground (a ring: jump or leave
+// it), rain (a run of rings that follow you), ram (runs straight on; into a wall leaves it dazed). rush: it bursts
+// forward for the last `rush` s; leap: it jumps, so high, to where the ring is. rec: s it stands open at the end.
+// After half its health it winds up faster, and the Regent and the Maw call down rain. The Maw's bite, parried, cracks its crown.
 export const BOSS = BOSSES.hollow_regent; // the keep's (older callers)
 export const isBoss = (kind) => kind in BOSSES;
 

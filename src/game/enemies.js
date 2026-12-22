@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
-import { GUARD, ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround, aimSlope, inBody, SHOT_Y, behind } from "../core/combat.js";
+import { GUARD, TURNS, ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround, aimSlope, inBody, SHOT_Y, behind } from "../core/combat.js";
 import { collide } from "../core/collide.js";
 import { enemyPose, ACTIONS, GOBLIN_STAB, GOLEM_REC, TROLL_REC } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
@@ -124,6 +124,7 @@ export function createEnemies(scene, quality = "low") {
   const worm = createWormBody(scene); // the Deep Maw's body and shockwave (its head is a crowd enemy)
   const bars = createBars(scene, 48), barY = {}; // barY: a kind's height above its feet (model top + a gap)
   for (const k of KINDS) { const g = enemyTemplate(k).geometry; g.computeBoundingBox(); barY[k] = g.boundingBox.max.y * enemyTemplate(k).scale + 0.3; }
+  const seen = new WeakMap(); // hero -> its position and speed last frame
   let simT = 0; // pose clock: advances only with update()
   const solo = [null], noGhosts = [];
   let heroes = solo, ghosts = noGhosts; // this frame's heroes and Echo Step ghosts
@@ -176,9 +177,9 @@ export function createEnemies(scene, quality = "low") {
         kind, x, z, y: 0, facing: Math.PI, hp, maxHp: hp, alive: true, by: null, pose: null,
         radius: RADIUS[kind], flying: kind === "gargoyle" || kind === "bat", blobR: tpl.blobR, s0: tpl.scale,
         immune: kind === "burrower" || kind === "deep_maw", // underground: no damage, not targeted, not in the way (until it surfaces)
-        state: "move", t: 0, cd: 0.5 + Math.random() * 1.2, hitT: 0, flashT: 0, squashT: 0, dieT: 0, act: 0, actP: 0, // cd below an archer's 1.75 s "just shot" pose
+        state: "move", t: 0, cd: 0.5 + Math.random() * 1.2, hitT: 0, flashT: -1, squashT: 0, dieT: 0, act: 0, actP: 0, // cd below an archer's 1.75 s "just shot" pose
         burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, aimX: 0, aimZ: 0,
-        dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0,
+        dx: 0, dz: 0, orbit: Math.random() * 6.28, cx: 0, cz: 0, next: "slam", slamCd: 2, sweepCd: 3, summoned: false, staggerT: 0, n: 0, moveCd: def.moveCd ?? 0, // n: attacks made (which one comes next)
       };
       list.push(e);
       return e;
@@ -198,10 +199,22 @@ export function createEnemies(scene, quality = "low") {
       if (self.puppet || !e.alive) return;
       if (isBoss(e.kind)) {
         e.posture = (e.posture ?? 0) + 1;
+        if (e.kind === "deep_maw") { // its bite turned aside: the crown cracks and its head drops
+          if (e.state === "bite") { e.state = "stuck"; e.t = BOSSES.deep_maw.stuck; e.y = -0.3; fx?.shared?.("dust", e.x, e.z); self.onSound?.("rumble"); }
+          return;
+        }
         if (e.posture < GUARD.posture) return;
         e.posture = 0; t = GUARD.bossStagger;
         fx?.shared?.("ring", e.x, e.z, 1.6, t);
       }
+      interrupt(e);
+      e.falterT = Math.max(e.falterT ?? 0, t);
+    },
+    // Snared or stunned: e stands fast for t s, its wind-up lost. Bosses only slow.
+    hold(e, t) {
+      if (self.puppet || !e.alive || e.immune) return;
+      if (isBoss(e.kind)) return self.slow(e, t);
+      if (e.state === "windup" || e.state === "punch") interrupt(e);
       e.falterT = Math.max(e.falterT ?? 0, t);
     },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
@@ -214,9 +227,9 @@ export function createEnemies(scene, quality = "low") {
 
       if (self.by) e.by = self.by;
       // The Maw's crystal crown, or a golem's stone front facing whoever hit it, turns most of a hit (grey number).
-      let crown = !sure && e.kind === "deep_maw" && e.state === "up";
+      let crown = !sure && e.kind === "deep_maw" && (e.state === "up" || e.state === "bite");
       if (crown) n = Math.max(1, Math.round(n * BOSSES.deep_maw.crown));
-      else if (!sure && e.kind === "golem") {
+      else if (!sure && e.kind === "golem" && !(e.falterT > 0)) { // parried, it stands open
         const h = self.by ?? nearestHero(e);
         if (h && !behind(h, e) && Math.hypot(h.x - e.x, h.z - e.z) > 1e-6
           && ((h.x - e.x) * Math.sin(e.facing) + (h.z - e.z) * Math.cos(e.facing)) / Math.hypot(h.x - e.x, h.z - e.z) > 0.35) {
@@ -225,7 +238,7 @@ export function createEnemies(scene, quality = "low") {
       }
       e.hp -= n;
       e.hitT = 0;
-      e.flashT = FLASH;
+      if (e.flashT < FLASH - 0.34) e.flashT = FLASH; // at most 3 white flashes a second, however fast the blows
       e.squashT = SQUASH;
       fx?.damageNumber(e.x, e.z, n, crown);
       fx?.hitSpark(e.x, e.z, n);
@@ -250,6 +263,13 @@ export function createEnemies(scene, quality = "low") {
       simT += dt;
       ghosts = decoys ? decoys.list() : noGhosts;
       if (Array.isArray(hero)) heroes = hero; else { solo[0] = hero; heroes = solo; }
+      for (const h of heroes) { // how each hero is moving, for lead()
+        if (!h || !(dt > 0)) continue;
+        const v = seen.get(h) ?? { x: h.x, z: h.z, vx: 0, vz: 0 }, k = Math.min(1, dt * 8), jump = Math.hypot(h.x - v.x, h.z - v.z) > 8 * dt + 0.05; // a dash or a blink is not a run
+        v.vx += ((jump ? 0 : (h.x - v.x) / dt) - v.vx) * k; v.vz += ((jump ? 0 : (h.z - v.z) / dt) - v.vz) * k;
+        v.x = h.x; v.z = h.z;
+        seen.set(h, v);
+      }
       blobs.begin();
       for (let i = 0; i < heroes.length; i++) if (!heroes[i].dead) blobs.add(heroes[i].x, heroes[i].z, 0.45);
       for (let i = 0; i < list.length && !self.puppet; i++) {
@@ -269,8 +289,10 @@ export function createEnemies(scene, quality = "low") {
           e.kx *= k; e.kz *= k;
           if (Math.abs(e.kx) + Math.abs(e.kz) < 0.05) e.kx = e.kz = 0;
         }
+        e.prey = hero;
+        if (e.rain || e.drops?.length) fall(e, dt);
         if (e.falterT > 0) e.falterT -= dt;
-        else if (!hero) e.state = "move";
+        else if (!hero) { e.state = "move"; if (e.seq) { e.seq = null; e.y = 0; } }
         else if (!e.idle) AI[e.kind](e, e.slowT > 0 ? dt * (isBoss(e.kind) ? 0.8 : 0.5) : dt, hero, projectiles); // idle: test-only static crowds
         collide(e, e.radius, room.solids, room.doors, e.flying || e.immune); // fliers and a burrower underground pass over/under props
       }
@@ -298,7 +320,7 @@ export function createEnemies(scene, quality = "low") {
         e.act = out[1]; e.actP = out[2]; // for the test hooks and telegraphs
         const hero = e.act === ACTIONS.draw && target(e);
         if (hero) { // the archer's aim line, tracking the hero until the shot
-          e.aimX = hero.x; e.aimZ = hero.z;
+          [e.aimX, e.aimZ] = e.kind === "archer" ? lead(hero, Math.hypot(hero.x - e.x, hero.z - e.z) / ENEMIES.archer.arrowSpeed) : [hero.x, hero.z];
           const dx = e.aimX - e.x, dz = e.aimZ - e.z, l = Math.hypot(dx, dz) || 1;
           fx?.bowLine(e.x + (dx / l) * 0.5, e.z + (dz / l) * 0.5, e.aimX, e.aimZ, e.actP);
         }
@@ -387,6 +409,120 @@ export function createEnemies(scene, quality = "low") {
       } });
   }
 
+  // Where a running hero will be in t s, if it keeps on (share of it: a change of step still throws the aim off).
+  function lead(h, t, share = 0.6) {
+    const v = seen.get(h);
+    return v ? [h.x + v.vx * t * share, h.z + v.vz * t * share] : [h.x, h.z];
+  }
+  // Broken off: whatever it was winding up is lost.
+  function interrupt(e) {
+    if (["windup", "punch", "step"].includes(e.state)) { e.state = "recover"; e.t = 0.3; if (!e.flying) e.y = 0; }
+    e.again = false; e.seq = null;
+  }
+  // Melee enemies take turns: at most TURNS wind up or swoop at one hero at a time.
+  const striking = (o) => o.state === "windup" || o.state === "swoop" || o.state === "punch" || o.again; // again: a second cut is still to come
+  const myTurn = (e) => list.reduce((n, o) => n + (o !== e && o.alive && o.prey === e.prey && striking(o) ? 1 : 0), 0) < TURNS;
+  // Waiting for its turn: keeps r m off and works its way round to the hero's back.
+  function circle(e, hero, r, speed, dt) {
+    const dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz) || 1, off = (hero.facing ?? 0) + Math.PI - Math.atan2(-dx, -dz);
+    const w = Math.atan2(Math.sin(off), Math.cos(off)), side = Math.abs(w) < 0.4 ? 0 : Math.sign(w), k = Math.max(-1, Math.min(1, d - r));
+    if (side || Math.abs(k) > 0.2) step(e, (dx * k - dz * side) / d, (dz * k + dx * side) / d, speed, dt);
+    turn(e, hero.x, hero.z);
+  }
+  // Sees a swing coming from close by and hops back out of it, at most every cd s. True while it is still backing off.
+  function hop(e, hero, dt, cd) {
+    e.hopT = (e.hopT ?? 0) - dt;
+    const a = hero.anim, dx = e.x - hero.x, dz = e.z - hero.z, d = Math.hypot(dx, dz) || 1;
+    if (e.hopT > 0) return e.hopT > cd - 0.5;
+    if (a?.action !== "swing" || a.p > 0.3 || d > 2.6 || !inSwing(hero, e, 2.6, 140)) return false;
+    e.hopT = cd;
+    e.kx = (dx / d) * (1.7 / SLIDE); e.kz = (dz / d) * (1.7 / SLIDE);
+    fx?.dust(e.x, e.z);
+    return true;
+  }
+  // Rings that burst after a moment: a ruin mage's rune, the Regent's falling blades, the Maw's crystals. Rain follows
+  // the heroes: each ring opens where one of them is heading. Jump or leave them.
+  function drop(e, x, z, R, falling) {
+    x = clampX(x); z = clampZ(z);
+    (e.drops ??= []).push({ x, z, t: R.warn, R });
+    fx?.ring(x, z, R.radius, R.warn);
+    if (falling) fx?.volley(x, z, R.radius, R.warn);
+  }
+  function fall(e, dt) {
+    const up = heroes.filter((h) => h && !h.dead);
+    if (e.rain && (e.rain.t -= dt) <= 0) {
+      const h = up[e.rain.left % (up.length || 1)];
+      e.rain.t = e.rain.R.every;
+      if (h) drop(e, ...lead(h, e.rain.R.warn, 0.5), e.rain.R, true);
+      if (--e.rain.left <= 0) e.rain = null;
+    }
+    for (let i = (e.drops?.length ?? 0) - 1; i >= 0; i--) {
+      const q = e.drops[i];
+      if ((q.t -= dt) > 0) continue;
+      e.drops.splice(i, 1);
+      fx?.zap(q.x, q.z, q.R.radius); fx?.hitSpark(q.x, q.z, q.R.dmg * 2);
+      for (const h of up) if (Math.hypot(h.x - q.x, h.z - q.z) <= q.R.radius && !clearsGround(h, DODGE.slam)) h.hit(q.R.dmg);
+    }
+  }
+  // A blade's blow on every hero it reaches; heavy: gets through half a guard (hero.js reads e.heavy).
+  function cut(e, B, high, color) {
+    e.heavy = !!B.heavy;
+    fx?.slash(e.x, e.z, e.facing, B.range, B.arc, color, 0.3);
+    for (const h of heroes) if (h && !h.dead && inSwing(e, h, B.range, B.arc) && !clears(h, high)) h.hit(B.dmg, e);
+    e.heavy = false;
+  }
+  // A boss's longer moves (combat.js BOSSES moves): begin one, then act() runs its steps.
+  function begin(e, hero, name) { e.seq = BOSSES[e.kind].moves[name]; e.i = -1; e.n++; next(e, hero); }
+  function next(e, hero) {
+    const last = e.seq[e.i], S = e.seq[++e.i];
+    if (!S) { e.state = "recover"; e.t = last.rec ?? 0.7; e.seq = null; e.threw = false; return; }
+    e.state = "step"; e.t = e.dur = S.t * (e.summoned && !S.ram ? 0.85 : 1);
+    if (S.ground) {
+      const [x, z] = S.leap ? lead(hero, e.t, 0.5) : [e.x, e.z];
+      e.x0 = e.x; e.z0 = e.z; e.cx = S.leap ? clampX(x) : x; e.cz = S.leap ? clampZ(z) : z;
+      fx?.ring(e.cx, e.cz, S.ground.radius, e.t);
+    }
+    if (S.ram) { e.rammed = []; e.ax = null; }
+  }
+  function act(e, dt, hero) {
+    const S = e.seq[e.i], fwd = [Math.sin(e.facing), Math.cos(e.facing)];
+    if (S.ram) { // straight on, steering a little; a wall or a prop stops it cold
+      if (e.ax != null && Math.hypot(e.x - e.ax, e.z - e.az) < S.ram.speed * e.adt * 0.4) {
+        interrupt(e); e.falterT = S.ram.dazed;
+        fx?.dust(e.x, e.z); fx?.hitSpark(e.x + fwd[0], e.z + fwd[1], 40); self.onSound?.("rumble"); self.onSlamLanded?.();
+        return;
+      }
+      turnSlow(e, hero.x, hero.z, 0.5, dt);
+      e.ax = e.x; e.az = e.z; e.adt = dt;
+      step(e, fwd[0], fwd[1], S.ram.speed, dt);
+      if ((e.dust = (e.dust ?? 0) - dt) <= 0) { e.dust = 0.15; fx?.dust(e.x, e.z); }
+      for (const h of heroes) if (!h.dead && !e.rammed.includes(h) && Math.hypot(h.x - e.x, h.z - e.z) < e.radius + 0.7 && !clears(h, DODGE.blade)) { e.rammed.push(h); h.hit(S.ram.dmg, e); }
+      if (e.state !== "step") return; // broken by a parry
+    } else if (S.leap) {
+      const u = Math.max(0, (1 - e.t / e.dur - 0.35) / 0.65);
+      turn(e, e.cx, e.cz);
+      e.x = e.x0 + (e.cx - e.x0) * u; e.z = e.z0 + (e.cz - e.z0) * u; e.y = Math.max(0, Math.sin(Math.PI * Math.min(1, u))) * S.leap;
+    } else if (S.rush && e.t <= S.rush) { if (Math.hypot(hero.x - e.x, hero.z - e.z) > e.radius + 0.9) step(e, fwd[0], fwd[1], S.speed, dt); }
+    else if (!S.ground && e.t > 0.12) turn(e, hero.x, hero.z);
+    if (S.blade) tell(e, dt, 2.4, 0.9, 0.6);
+    if (e.t > 0) return;
+    if (S.blade) cut(e, S.blade, DODGE.sweep, e.kind === "troll" ? "#9be05a" : "#ff8a3d");
+    if (S.rain) e.rain = { left: S.rain.n, t: 0, R: S.rain };
+    if (S.ground) {
+      e.y = 0;
+      fx?.hitSpark(e.cx, e.cz, S.ground.dmg * 2); fx?.dust(e.cx, e.cz);
+      self.onSound?.("rumble"); self.onSlamLanded?.();
+      for (const h of heroes) if (!h.dead && Math.hypot(h.x - e.cx, h.z - e.cz) <= S.ground.radius && !clearsGround(h, DODGE.slam)) h.hit(S.ground.dmg);
+    }
+    if (e.state === "step") next(e, hero); // not if a parry just broke it
+  }
+  // Time for a longer move? One every moveCd s of walking about, sooner after half its health.
+  function ready(e, dt) {
+    if ((e.moveCd -= dt) > 0) return false;
+    e.moveCd = BOSSES[e.kind].moveCd * (e.summoned ? 0.7 : 1);
+    return true;
+  }
+
   // The glint that says "guard now": TELL s before the blow, on the weapon (ahead and to the side in the model, m).
   function tell(e, dt, y, ahead, side) {
     if (e.t > TELL || e.t + dt <= TELL) return;
@@ -399,21 +535,28 @@ export function createEnemies(scene, quality = "low") {
       e.t -= dt;
       if (e.state === "move") {
         turn(e, hero.x, hero.z);
-        if (d > K.range) step(e, dx, dz, K.speed, dt);
-        else {
-          e.state = "windup"; e.t = K.windup;
-        }
+        const turnNow = d < K.heavy.reach && myTurn(e), pick = e.n ? Math.random() : 1; // the first cut is always a plain one
+        if (turnNow && (d <= K.range || (pick < dt * 0.8 && d > 2.2))) { // from further off, now and then, only the heavy one
+          e.big = d > K.range || pick < 0.25; e.again = !e.big && pick < 0.6;
+          e.n++;
+          e.state = "windup"; e.t = e.dur = e.big ? K.heavy.windup : K.windup;
+        } else if (d > K.range + 1.6 || (turnNow && d > K.range)) step(e, dx, dz, K.speed, dt);
+        else circle(e, hero, K.range + 1.3, K.speed * 0.5, dt);
       } else if (e.state === "windup") {
         turn(e, hero.x, hero.z);
         tell(e, dt, 1.62, 0.53, 0.42);
-        e.y = 0.08 * Math.sin((1 - e.t / K.windup) * Math.PI); // a little hop as it raises the blade
+        e.y = 0.08 * Math.sin((1 - e.t / e.dur) * Math.PI); // a little hop as it raises the blade
+        if (e.big && e.t <= 0.2 && d > 1.1) step(e, dx, dz, K.heavy.rush / 0.2, dt); // the heavy one comes at you
         if (e.t <= 0) {
           e.y = 0;
-          fx?.slash(e.x, e.z, e.facing, K.range, 90, "#ff5a4a", 0.18);
-          if (inSwing(e, hero, K.range + 0.4, 100) && !clears(hero, DODGE.blade)) hero.hit(K.dmg, e);
           e.state = "recover"; e.t = 0.7;
+          fx?.slash(e.x, e.z, e.facing, K.range, 90, "#ff5a4a", 0.18);
+          e.heavy = e.big;
+          if (inSwing(e, hero, K.range + 0.4, 100) && !clears(hero, DODGE.blade)) hero.hit(e.big ? K.heavy.dmg : K.dmg, e);
+          e.heavy = false;
         }
-      } else if (e.t <= 0) e.state = "move";
+      } else if (e.again && e.t < 0.55) { e.again = false; e.state = "windup"; e.t = e.dur = K.again; } // straight into the second cut
+      else if (e.t <= 0) e.state = "move";
     },
     // Also the bat's (smaller orbit, its own numbers and heights, a jittery wobble).
     gargoyle(e, dt, hero, _p, G = ENEMIES.gargoyle, hover = 0.9, low = 0.15, orbitR = 4) {
@@ -423,7 +566,7 @@ export function createEnemies(scene, quality = "low") {
         step(e, tx - e.x, tz - e.z, G.speed * 0.6, dt);
         turn(e, hero.x, hero.z);
         e.y = hover + 0.15 * Math.sin(e.orbit * 4);
-        if (e.cd <= 0 && Math.hypot(hero.x - e.x, hero.z - e.z) < 9) {
+        if (e.cd <= 0 && Math.hypot(hero.x - e.x, hero.z - e.z) < 9 && myTurn(e)) {
           e.state = "swoop"; e.hitDone = false;
           const l = Math.hypot(hero.x - e.x, hero.z - e.z) || 1;
           e.dx = (hero.x - e.x) / l; e.dz = (hero.z - e.z) / l;
@@ -458,7 +601,8 @@ export function createEnemies(scene, quality = "low") {
         step(e, hero.x - e.x, hero.z - e.z, W.speed, dt);
         if ((e.dust = (e.dust ?? 0) - dt) <= 0) { e.dust = 0.18; fx?.dust(e.x, e.z); }
         if ((e.chaseT = (e.chaseT ?? W.chase) - dt) <= 0) {
-          e.state = "warn"; e.t = W.erupt.warn; e.cx = Math.max(-7.5, Math.min(7.5, hero.x)); e.cz = Math.max(-4.5, Math.min(4.5, hero.z));
+          const [x, z] = lead(hero, W.erupt.warn, 0.4);
+          e.state = "warn"; e.t = W.erupt.warn; e.cx = clampX(x); e.cz = clampZ(z);
           fx?.ring(e.cx, e.cz, W.erupt.radius, W.erupt.warn);
         }
       } else if (e.state === "warn") {
@@ -475,13 +619,19 @@ export function createEnemies(scene, quality = "low") {
       } else if (e.state === "up") {
         turn(e, hero.x, hero.z);
         e.y = 1.6 + Math.sin(simT * 3) * 0.1;
+        e.biteCd = (e.biteCd ?? 1) - dt;
+        if (e.biteCd <= 0 && e.t > 0.8 && Math.hypot(hero.x - e.x, hero.z - e.z) < W.bite.range - 0.6) { // too close: it snaps (parry it)
+          e.left = e.t; e.state = "bite"; e.t = W.bite.windup;
+          return;
+        }
         // It rears back (the tell), then spits a fan of crown gems, at each time in spit.at. The gems leave its mouth
         // short of a hero standing in its face, so up close they hit too.
         if (e.spits < W.spit.at.length && W.up - e.t >= W.spit.at[e.spits]) {
           e.spits++;
           const d = Math.hypot(hero.x - e.x, hero.z - e.z), a0 = Math.atan2(hero.x - e.x, hero.z - e.z), r = Math.min(1.2, d * 0.5);
-          for (let k = 0; k < W.spit.n; k++) {
-            const a = a0 + ((k / (W.spit.n - 1) - 0.5) * W.spit.spread * Math.PI) / 180;
+          const all = e.summoned && e.spits === W.spit.at.length, n = all ? 14 : W.spit.n; // past half its health the last fan goes all round
+          for (let k = 0; k < n; k++) {
+            const a = a0 + (all ? (k / n) * Math.PI * 2 : ((k / (n - 1) - 0.5) * W.spit.spread * Math.PI) / 180);
             projectiles.fire({ x: e.x + Math.sin(a) * r, z: e.z + Math.cos(a) * r, dx: Math.sin(a), dz: Math.cos(a), speed: W.spit.speed, dmg: W.spit.dmg, from: "enemy", kind: "shard",
               slope: aimSlope(SHOT_Y, hero, Math.max(0.5, d - r)) }); // where the hero is (no lead): a sidestep, dash or jump beats it
           }
@@ -490,6 +640,13 @@ export function createEnemies(scene, quality = "low") {
           e.state = "dive"; e.t = W.dive.time; e.immune = true; e.sx = e.x; e.sz = e.z;
           e.tx = Math.max(-7.5, Math.min(7.5, hero.x)); e.tz = Math.max(-4.5, Math.min(4.5, hero.z));
           e.facing = Math.atan2(e.tx - e.sx, e.tz - e.sz);
+        }
+      } else if (e.state === "bite") {
+        if (e.t > 0.12) turn(e, hero.x, hero.z);
+        tell(e, dt, 2.6, 1.0, 0);
+        if (e.t <= 0) {
+          cut(e, W.bite, DODGE.sweep, "#7fe6ff");
+          if (e.state === "bite") { e.state = "up"; e.t = e.left; e.biteCd = W.bite.cd; } // not if the parry cracked its crown
         }
       } else if (e.state === "dive") {
         const u = 1 - Math.max(0, e.t) / W.dive.time;
@@ -502,7 +659,7 @@ export function createEnemies(scene, quality = "low") {
         each((h) => {
           if (!e.ringHit.includes(h) && Math.abs(Math.hypot(h.x - e.x, h.z - e.z) - e.ringR) < 0.5 && !clearsGround(h, DODGE.slam)) { e.ringHit.push(h); h.hit(W.dive.dmg); }
         });
-        if (e.ringR >= W.dive.ring) { e.state = "stuck"; e.t = W.stuck; e.immune = false; e.y = -0.3; } // its head wedged in the floor: punish it
+        if (e.ringR >= W.dive.ring) { if (e.summoned) e.rain = { left: W.rain.n, t: 0, R: W.rain }; e.state = "stuck"; e.t = W.stuck; e.immune = false; e.y = -0.3; } // its head wedged in the floor: punish it
       } else if (e.state === "stuck") {
         e.y = -0.3; // half out of the floor (above the -0.5 "underground" line damage uses)
         if (e.t <= 0) { e.state = "move"; e.chaseT = W.chase; }
@@ -518,7 +675,7 @@ export function createEnemies(scene, quality = "low") {
         step(e, hero.x - e.x, hero.z - e.z, B.speed, dt);
         if ((e.dust = (e.dust ?? 0) - dt) <= 0) { e.dust = 0.3; fx?.dust(e.x, e.z); }
         if (e.cd <= 0 && Math.hypot(hero.x - e.x, hero.z - e.z) < 1.2) {
-          e.state = "warn"; e.t = B.warn; e.cx = hero.x; e.cz = hero.z;
+          e.state = "warn"; e.t = B.warn; [e.cx, e.cz] = lead(hero, B.warn, 0.5); // ahead of a hero who runs
           fx?.ring(e.cx, e.cz, B.radius, B.warn);
         }
       } else if (e.state === "warn") {
@@ -546,6 +703,11 @@ export function createEnemies(scene, quality = "low") {
       if (d >= 13) e.cd = Math.max(e.cd, 0.65); // out of range: waits, arm down
       if (e.cd <= 0 && d < 13 && d > 0.01) {
         e.cd = S.fireCd;
+        if (e.n++ % 2) { // every other time three in a row, each slower, at where you are running
+          const [x, z] = lead(hero, d / S.shardSpeed, 0.8);
+          for (let k = 0; k < 3; k++) projectiles.fire({ x: e.x + (dx / d) * 0.5, z: e.z + (dz / d) * 0.5, dx: x - e.x, dz: z - e.z, speed: S.shardSpeed * (1.2 - k * 0.25), dmg: S.dmg, from: "enemy", kind: "shard", slope: aimSlope(SHOT_Y, hero, d, S.shardSpeed) });
+          return;
+        }
         const a0 = Math.atan2(dx, dz);
         for (let k = -1; k <= 1; k++) {
           const a = a0 + (k * S.spread * Math.PI) / 180;
@@ -557,13 +719,15 @@ export function createEnemies(scene, quality = "low") {
       const A = ENEMIES.archer, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
       e.cd -= dt;
       turn(e, hero.x, hero.z);
+      hop(e, hero, dt, 5);
       if (d < A.keepDist - 1) step(e, -dx, -dz, 2.4, dt);
       else if (d > A.keepDist + 2) step(e, dx, dz, 2.4, dt);
       else step(e, dz, -dx, 0.8, dt); // strafe
       if (d >= 14) e.cd = Math.max(e.cd, 0.65); // out of range: no drawn bow and aim line with no shot coming
       if (e.cd <= 0 && d < 14 && d > 0.01) {
-        e.cd = A.fireCd;
-        projectiles.fire({ x: e.x + (dx / d) * 0.5, z: e.z + (dz / d) * 0.5, dx, dz, speed: A.arrowSpeed, dmg: A.dmg, from: "enemy", slope: aimSlope(SHOT_Y, hero, d, A.arrowSpeed) }); // leads a jump
+        e.cd = ++e.n % 3 ? A.fireCd : 0.4;
+        const [x, z] = lead(hero, d / A.arrowSpeed);
+        projectiles.fire({ x: e.x + (dx / d) * 0.5, z: e.z + (dz / d) * 0.5, dx: x - e.x, dz: z - e.z, speed: A.arrowSpeed, dmg: A.dmg, from: "enemy", slope: aimSlope(SHOT_Y, hero, d, A.arrowSpeed) }); // leads a jump
       }
     },
     // Darts in, stabs after a short tell, then runs off for a moment before it comes again.
@@ -572,7 +736,9 @@ export function createEnemies(scene, quality = "low") {
       e.t -= dt;
       if (e.state === "move") {
         turn(e, hero.x, hero.z);
-        if (d > G.range) step(e, dx, dz, G.speed, dt);
+        if (hop(e, hero, dt, 4)) return;
+        if (d < 3.4 && !myTurn(e)) circle(e, hero, 2.8, G.speed * 0.7, dt);
+        else if (d > G.range) step(e, dx, dz, G.speed, dt);
         else {
           e.state = "windup"; e.t = G.windup;
           fx?.glint(e.x + 0.3 * Math.sin(e.facing), 0.9, e.z + 0.3 * Math.cos(e.facing));
@@ -616,6 +782,7 @@ export function createEnemies(scene, quality = "low") {
       if (d >= 15) e.cd = Math.max(e.cd, 0.65);
       if (e.cd <= 0 && d > 0.01) {
         e.cd = M.fireCd;
+        if (e.n++ % 2) return drop(e, ...lead(hero, M.rune.warn, 0.4), M.rune); // every other cast: a rune under you
         projectiles.fire({ x: e.x + (dx / d) * 0.6, z: e.z + (dz / d) * 0.6, dx, dz, speed: M.orbSpeed, dmg: M.dmg, from: "enemy", kind: "orb", home: M.home, slope: aimSlope(SHOT_Y, hero, d) });
       }
     },
@@ -626,7 +793,16 @@ export function createEnemies(scene, quality = "low") {
       if (e.state === "move") {
         turnSlow(e, hero.x, hero.z, 1.5, dt);
         if (d > G.radius - 0.6) step(e, Math.sin(e.facing), Math.cos(e.facing), G.speed, dt); // walks where it faces
-        if (d < G.radius - 0.2 && e.cd <= 0) { e.state = "windup"; e.t = G.windup; fx?.ring(e.x, e.z, G.radius, G.windup); }
+        const F = G.punch;
+        if (e.n % 2 && e.cd <= 0 && d < F.range - 0.3 && inSwing(e, hero, F.range, 60)) { e.state = "punch"; e.t = F.windup; e.n++; }
+        else if (d < G.radius - 0.2 && e.cd <= 0) { e.n = 1; e.state = "windup"; e.t = G.windup; fx?.ring(e.x, e.z, G.radius, G.windup); }
+      } else if (e.state === "punch") { // a straight blow at whoever stands before it: guard it
+        turnSlow(e, hero.x, hero.z, 1, dt);
+        tell(e, dt, 1.5, 0.6, 0.7);
+        if (e.t <= 0) {
+          e.state = "punched"; e.t = GOLEM_REC; e.cd = G.cd * 0.5;
+          cut(e, G.punch, DODGE.blade, "#c8d0b0");
+        }
       } else if (e.state === "windup") {
         if (e.t <= 0) {
           fx?.hitSpark(e.x, e.z, G.dmg * 2); fx?.dust(e.x, e.z);
@@ -642,6 +818,7 @@ export function createEnemies(scene, quality = "low") {
       e.t -= dt; e.orbit += dt * 7;
       if (e.state === "move") {
         const w = Math.sin(e.orbit) * 0.9; // the zigzag, sideways to its path
+        if (d < 2.4 && !myTurn(e)) return circle(e, hero, 2, B.speed * 0.6, dt);
         step(e, dx / d - (dz / d) * w, dz / d + (dx / d) * w, B.speed, dt);
         turn(e, hero.x, hero.z);
         if (d < B.range) { e.state = "windup"; e.t = B.windup; }
@@ -658,6 +835,7 @@ export function createEnemies(scene, quality = "low") {
     },
     // The Mossback Troll (BOSSES.troll): sweeps its club up close, else hurls boulders that land on their rings.
     // Left alone for regen.after s it knits back together (green numbers).
+    // Now and then a longer move: a run across the room (into a wall it dazes itself), a stomp or three sweeps.
     troll(e, dt, hero, projectiles) {
       const T = BOSSES.troll, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
       e.t -= dt; e.slamCd -= dt; e.sweepCd -= dt; e.hitT += dt;
@@ -668,6 +846,7 @@ export function createEnemies(scene, quality = "low") {
       if (e.state === "move") {
         turn(e, hero.x, hero.z);
         if (d > 2.6) step(e, dx, dz, T.speed, dt);
+        if (ready(e, dt)) return begin(e, hero, d > 4.5 ? "charge" : e.n % 2 ? "stomp" : "flurry");
         if (d < T.sweep.range && e.sweepCd <= 0) { e.state = "sweep"; e.t = T.sweep.windup; }
         else if (d > 4 && e.slamCd <= 0) { // slamCd: the boulder's cooldown
           e.state = "throw"; e.t = T.rock.windup;
@@ -679,13 +858,13 @@ export function createEnemies(scene, quality = "low") {
             fx?.ring(tx, tz, T.rock.radius, T.rock.windup + T.rock.flight);
           }
         }
-      } else if (e.state === "sweep") {
+      } else if (e.state === "step") act(e, dt, hero);
+      else if (e.state === "sweep") {
         turn(e, hero.x, hero.z);
         tell(e, dt, 2.4, 0.9, 0.6);
         if (e.t <= 0) {
-          fx?.slash(e.x, e.z, e.facing, T.sweep.range, T.sweep.arc, "#9be05a", 0.3);
-          for (let i = 0; i < heroes.length; i++) { const h = heroes[i]; if (!h.dead && inSwing(e, h, T.sweep.range, T.sweep.arc) && !clears(h, DODGE.sweep)) h.hit(T.sweep.dmg, e); }
           e.state = "recover"; e.t = TROLL_REC; e.sweepCd = T.sweep.cd; e.threw = false;
+          cut(e, T.sweep, DODGE.sweep, "#9be05a");
         }
       } else if (e.state === "throw") {
         if (e.t <= 0) {
@@ -700,13 +879,15 @@ export function createEnemies(scene, quality = "low") {
       if (e.state === "move") {
         turn(e, hero.x, hero.z);
         if (d > 2.2) step(e, dx, dz, 1.5, dt);
+        if (ready(e, dt)) return begin(e, hero, e.summoned && e.n % 3 === 0 ? "blades" : d > 5.5 ? "leap" : d > 3.2 ? "lunge" : "chain");
         if (e.next === "slam" && e.slamCd <= 0) {
           e.state = "slam"; e.t = 0.8; e.cx = hero.x; e.cz = hero.z;
           fx?.ring(e.cx, e.cz, BOSS.slam.radius, 0.8); // telegraph: the ring fills over 0.8 s
         } else if (e.next === "sweep" && e.sweepCd <= 0 && d < BOSS.sweep.range + 0.5) {
           e.state = "sweep"; e.t = 0.6;
         }
-      } else if (e.state === "slam") {
+      } else if (e.state === "step") act(e, dt, hero);
+      else if (e.state === "slam") {
         if (e.t <= 0) {
           fx?.hitSpark(e.cx, e.cz, BOSS.slam.dmg * 2); // a slam reads bigger than its damage
           self.onSlamLanded?.();
@@ -717,9 +898,8 @@ export function createEnemies(scene, quality = "low") {
         turn(e, hero.x, hero.z);
         tell(e, dt, 2.4, 0.9, 0.6);
         if (e.t <= 0) {
-          fx?.slash(e.x, e.z, e.facing, BOSS.sweep.range, 180, "#ff8a3d", 0.3);
-          for (const h of heroes) if (!h.dead && inSwing(e, h, BOSS.sweep.range, 180) && !clears(h, DODGE.sweep)) h.hit(BOSS.sweep.dmg, e);
           e.state = "recover"; e.t = 0.7; e.sweepCd = BOSS.sweep.cd; e.next = "slam";
+          cut(e, { ...BOSS.sweep, arc: 180 }, DODGE.sweep, "#ff8a3d");
         }
       } else if (e.t <= 0) e.state = "move";
     },

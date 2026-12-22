@@ -147,6 +147,7 @@ function swapHero(id) {
   hero.setKind(id);
   hero.setStats(computeStats({}, [], id));
   hero.reset({ facing: -0.4 });
+  relayout = true; // its own skill buttons
   heroShadow.group.removeFromParent();
   heroShadow = heroShadowProxy(hero.obj);
   heroShadow.group.visible = r.dynamicShadows;
@@ -193,7 +194,7 @@ function moveFx() {
 const netKind = test && params.get("net") === "bc" ? "bc" : "peer"; // bc: two pages in one browser (e2e)
 const TINTS = ["#ffffff", "#ffd27a", "#ff9ab0", "#a8ff9a"]; // by join order; the host keeps the Wanderer's colours
 const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)], KIDX = Object.fromEntries(KINDS.map((k, i) => [k, i]));
-const KEYS = new Set(["attack", "guard", "dash", "skill", "jump"]);
+const KEYS = new Set(["attack", "guard", "dash", "skill", "skill2", "skill3", "jump"]);
 const IDLE = { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() };
 let net = null, mirror = null, lobby = null, lobbyStatus = "", snapT = 0, nid = 0;
 const events = [];
@@ -538,6 +539,7 @@ function applySnapshot(s) {
     hero.syncCounter(!!ct);
     M.myRev = revP;
     const err = Math.hypot(x - hero.x, z - hero.z); // the host's word wins; small drift eases back
+    if (hero.rushing) continue; // its own dash or blink: the host is only just seeing it
     if (err > 1.5) hero.place(x, z, hero.facing);
     else if (err > 0.3) { hero.x += (x - hero.x) * 0.3; hero.z += (z - hero.z) * 0.3; }
   }
@@ -607,7 +609,7 @@ function guestFrame(s, dt) {
     M.pressed.clear();
   }
   const e = M.econ;
-  ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: e.m, skillCd: hero.skillCooldown, dash: hero.dashCharges, counter: hero.countering, perks: e.pk, perksRev: e.pv, shopOk: true });
+  ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: e.m, cooldowns: hero.cooldowns, extra: hero.kit.extra, dash: hero.dashCharges, counter: hero.countering, perks: e.pk, perksRev: e.pv, shopOk: true });
 }
 function guestEnd(m) {
   if (!mirror || state !== "run") return;
@@ -637,7 +639,7 @@ function guestQuit() { // a guest's Abandon: leave the game, banked as a loss
 }
 
 // On-screen buttons, CSS px from the canvas's bottom-right corner: [id, right, bottom, radius].
-const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["guard", 186, 162, 34], ["camera", 72, 266, 22],
+const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["skill2", 146, 240, 28], ["skill3", 214, 234, 28], ["guard", 186, 162, 34], ["camera", 72, 266, 22],
   ["lock", 262, 118, 26], ["target", 278, 196, 28], ["jump", 292, 46, 30]];
 const router = createTouchRouter();
 const input = createInput(canvas, router);
@@ -648,8 +650,9 @@ const layoutButtons = (w, h) => {
     btnEls[i].style.left = `${q.x}px`; btnEls[i].style.top = `${q.y}px`;
   });
   btnEls[BUTTONS.findIndex(([id]) => id === "lock")].classList.toggle("on", !!save.settings.shiftLock);
-  input.setButtons(b);
-  return b;
+  const has = b.filter(({ id }) => !/^skill\d/.test(id) || hero.kit.extra.length > id[5] - 2); // no touch area for a skill this hero lacks
+  input.setButtons(has);
+  return has;
 };
 let buttons = [], relayout = true;
 
@@ -1037,7 +1040,7 @@ r.three.setAnimationLoop((t) => {
       moveFx();
       shake = f;
       if (hold?.()) { hold = null; paused = true; }
-      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, counter: hero.countering, perks: run.perks, perksRev: run.perksRev, shopOk: run.shopOpenable() });
+      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, cooldowns: hero.cooldowns, extra: hero.kit.extra, dash: hero.dashCharges, counter: hero.countering, perks: run.perks, perksRev: run.perksRev, shopOk: run.shopOpenable() });
     }
     // Paused: draw once (the frame behind the menu), then stop rendering to save battery.
     if (!portrait && (live || !drawnPaused)) drawRun(run.room(), paused ? 0 : dt, t);

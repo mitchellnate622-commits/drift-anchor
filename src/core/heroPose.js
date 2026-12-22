@@ -138,6 +138,7 @@ function kitAction(kit, q, action, p, c, h) {
   if (action === "guard") { blockPose(kit, q); return true; }
   if (kit === "archer") {
     if (action !== "swing" && action !== "skill") return false;
+    if (action === "skill" && c === 2) return kneel(q, p); // Snare Trap
     const sk = action === "skill", hit = sk ? 0.45 : h, d = p < hit ? smooth(p / hit) : 0; // Arrow Rain: loosed high
     bowDraw(q, p < hit ? d : 1 - smooth((p - hit - 0.2) / 0.3), sk ? 0.95 : 0);
     if (p >= hit) { // the string snaps back and the hand flies past the ear
@@ -149,6 +150,11 @@ function kitAction(kit, q, action, p, c, h) {
   }
   if (kit === "marksman") {
     if (action === "swing") rifleAim(q, kick(p, h));
+    else if (action === "skill" && c === 2) { // Flash Grenade: the left arm back over the shoulder, then through
+      const v = smooth(p / 0.55);
+      rifleAim(q, 0); turnTo(q, lerp(-0.8, 0.4, v)); fist(q, "r", -0.2, 0.05, 0.25); aim(q, -0.8, 0);
+      q.lArm.x = lerp(-2.9, -0.7, v); q.lArm.y = 0; q.lArm.z = 0.3; q.lFore.x = lerp(-1.5, -0.1, v); q.lean = 0.25 * v; q.lThigh.x = -0.5; q.rThigh.x = 0.4;
+    }
     else if (action === "skill") { // the launcher up on the shoulder, braced; the rocket leaves about a third of the way in
       const up = smooth(p / 0.25), r = 1.6 * kick(p, 0.36);
       rifleAim(q, r); fist(q, "r", lerp(-0.1, -0.08, up), lerp(0.1, 0.4, up) + 0.03 * r, lerp(0.3, 0.3, up) - 0.08 * r); aim(q, lerp(-0.9, 0, up) - 0.25 * r, 0);
@@ -159,6 +165,11 @@ function kitAction(kit, q, action, p, c, h) {
   }
   if (kit === "spear") {
     if (action === "dash") return crouchDash(q, p);
+    if (action === "skill" && c === 2) { // Spinning Wall: the spear level at arm's length, round and round
+      q.hips.y = TAU * 3 * p; q.lean = 0.1; q.y = -0.08; q.head.y = 0;
+      fist(q, "r", -0.02, 0.28, 0.42); q.slide = -0.2; aim(q, 0, 1.5); q.lThigh.x = -0.4; q.rThigh.x = 0.35; q.lShin.x = 0.3; q.rShin.x = 0.25; q.coat.z = 0.5; q.scarf.z = 0.6;
+      return true;
+    }
     if (action === "skill" || (action === "swing" && c < 2)) { // a lunging thrust; Skewer Charge holds it
       const v = action === "skill" ? 1 : u, w = Math.max(0, v);
       q.lean = 0.12 + (action === "skill" ? 0.4 : 0.2) * w; q.y = -0.1 * w;
@@ -263,6 +274,13 @@ function slashArm(q, side, k, u) {
   const w = (u + 0.3) / 1.3, a = q[side + "Arm"];
   a.x = -1.4; a.y = k * lerp(1.35, -0.75, w); a.z = 0; q[side + "Fore"].x = lerp(-0.9, -0.05, w);
   q.spine.y = k * lerp(0.45, -0.55, w); q.head.y = -q.spine.y;
+}
+// Down on one knee, the left hand to the floor and up again.
+function kneel(q, p) {
+  const k = Math.sin(Math.PI * clamp(p, 0, 1));
+  q.y = -0.42 * k; q.lean = 0.7 * k; q.head.x = -0.3 * k; q.lThigh.x = -1.3 * k; q.lShin.x = 1.7 * k; q.rThigh.x = 0.1 * k; q.rShin.x = 1.5 * k;
+  q.rArm.x = -0.9 * k; q.rFore.x = -0.3; q.pull = q.grab = 0;
+  return true;
 }
 function tuck(q) { q.lean = 0.4; q.lThigh.x = 0.25; q.lShin.x = 1.5; q.rThigh.x = -0.3; q.rShin.x = 1.25; q.coat.x = 0.9; q.scarf.x = 1.4; } // knees up in the air
 // A dash with a long weapon: low and leaning in, the weapon kept where the guard holds it.

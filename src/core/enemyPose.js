@@ -24,12 +24,14 @@ export function enemyPose(e, t, out) {
   const s = e.state;
   if (e.dieT > 0) { a = A.die; p = 1 - e.dieT / DIE; }
   else if (e.kind === "knight") {
-    if (s === "windup") { a = A.windup; p = 1 - e.t / ENEMIES.knight.windup; }
+    if (s === "windup") { a = A.windup; p = 1 - e.t / (e.dur ?? ENEMIES.knight.windup); }
     else if (s === "recover") {
       const r = KREC - STRIKE;
       if (e.t > r) { a = A.strike; p = 1 - (e.t - r) / STRIKE; } else { a = A.recover; p = 1 - e.t / r; }
     }
-  } else if (e.kind === "burrower") {
+  } else if (s === "step") { a = A[e.seq[e.i].a]; p = 1 - e.t / e.dur; } // a boss's move (BOSSES moves)
+  else if (e.falterT > 0 && (e.kind === "troll" || e.kind === BOSS.id)) { a = A.stagger; p = 0.5; } // broken open: slumped
+  else if (e.kind === "burrower") {
     const B = ENEMIES.burrower;
     if (s === "warn") { a = A.windup; p = 1 - e.t / B.warn; }
     else if (s === "erupt") { a = A.strike; p = 1 - e.t / 0.2; }
@@ -45,6 +47,7 @@ export function enemyPose(e, t, out) {
     const W = BOSSES.deep_maw;
     let spitAt;
     if (s === "warn") { a = A.windup; p = 1 - e.t / W.erupt.warn; }
+    else if (s === "bite") { a = A.draw; p = 1 - e.t / W.bite.windup; }
     else if (s === "erupt") { a = A.strike; p = 1 - e.t / 0.3; }
     else if (s === "up" && (spitAt = W.spit.at.find((t) => W.up - e.t < t && W.up - e.t >= t - W.spit.tell)) !== undefined) { a = A.draw; p = (W.up - e.t - spitAt + W.spit.tell) / W.spit.tell; } // rearing back to spit
     else if (s === "up") { a = A.recover; p = 1 - e.t / W.up; }
@@ -63,6 +66,8 @@ export function enemyPose(e, t, out) {
     else if (e.cd > rec) { a = A.recover; p = 1 - (e.cd - rec) / SHOT_REC; }
   } else if (e.kind === "golem") {
     if (s === "windup") { a = A.slam; p = 1 - e.t / ENEMIES.golem.windup; }
+    else if (s === "punch") { a = A.windup; p = 1 - e.t / ENEMIES.golem.punch.windup; }
+    else if (s === "punched") { a = A.strike; p = 1 - e.t / GOLEM_REC; }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / GOLEM_REC; }
   } else if (e.kind === "troll") {
     const T = BOSSES.troll;
