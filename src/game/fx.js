@@ -124,7 +124,20 @@ export function createFx(scene, caps, ghost = null) {
   );
   rings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(caps.effects * 6), 3);
   rings.count = 0;
-  for (const o of [points, lines, digits, rings]) { o.frustumCulled = false; scene.add(o); }
+  // Lanes: a lit strip on the floor along an enemy's coming dash or beam, filling as it nears; laser: the beam itself, two
+  // crossed quads. Drawn for one frame, from the enemy's pose (so a co-op guest draws the same).
+  const lanes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5),
+    new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide }), 32);
+  lanes.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(96), 3);
+  lanes.count = 0;
+  let nLane = 0;
+  const lm = new THREE.Matrix4(), lq = new THREE.Quaternion(), le = new THREE.Euler(), lp = new THREE.Vector3(), ls = new THREE.Vector3(), lc = new THREE.Color();
+  const strip = (x, y, z, f, len, w, roll, r, g, b) => {
+    if (nLane >= 32) return;
+    lanes.setMatrixAt(nLane, lm.compose(lp.set(x, y, z), lq.setFromEuler(le.set(0, f, roll, "YXZ")), ls.set(w, 1, len)));
+    lanes.setColorAt(nLane++, lc.setRGB(r, g, b));
+  };
+  for (const o of [points, lines, digits, rings, lanes]) { o.frustumCulled = false; scene.add(o); }
 
   // Swing arcs: crescents a few meshes reused round-robin, one geometry per arc width. Each vertex knows how far
   // along the swing it is (a: 0 where the swing starts, on the hero's right, 1 where it ends) and across the crescent (w: 0 inside, 1 at
@@ -400,6 +413,15 @@ export function createFx(scene, caps, ghost = null) {
       const f = add(ARC, 0.22, from.x, from.z);
       if (f) { f.x1 = to.x; f.z1 = to.z; }
     },
+    lane(x, z, f, len, w, p) {
+      const [r, g, b] = DANGER;
+      strip(x, 0.035, z, f, len, w, 0, 0.14 * r, 0.14 * g, 0.14 * b);
+      strip(x, 0.045, z, f, Math.max(0.01, len * p), w, 0, 0.26 * r, 0.26 * g, 0.26 * b);
+    },
+    laser(x, z, f, len, w) {
+      for (const roll of [0, Math.PI / 2]) { strip(x, 0.9, z, f, len, w, roll, 1, 0.12, 0.3); strip(x, 0.9, z, f, len, w * 0.35, roll, 1, 0.9, 0.95); }
+      strip(x, 0.04, z, f, len, w * 2.2, 0, 0.5, 0.06, 0.16); // its light on the floor
+    },
     ring(x, z, r, t) {
       const f = add(RING, t, x, z);
       if (f) f.r = r;
@@ -625,6 +647,8 @@ export function createFx(scene, caps, ghost = null) {
       }
 
       flush(pGeom, np); flush(lGeom, nl); flush(dGeom, nd);
+      lanes.count = nLane; nLane = 0;
+      lanes.instanceMatrix.needsUpdate = lanes.instanceColor.needsUpdate = true;
       rings.count = nr;
       rings.instanceMatrix.needsUpdate = true;
       rings.instanceColor.needsUpdate = true;

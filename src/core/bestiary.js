@@ -2,7 +2,7 @@ import { ENEMIES, BOSSES, KITS } from "./combat.js";
 
 // Mob Info sheets: one entry per enemy kind. dmg and spd are plain words written from the combat numbers (the hero
 // runs 5 m/s); health comes straight from combat.js.
-const KEEP = "The Ashen Keep", DEEP = "The Hollow Deep", RUIN = "The Verdant Ruin";
+const KEEP = "The Ashen Keep", DEEP = "The Hollow Deep", RUIN = "The Verdant Ruin", CITY = "The Neon Sprawl";
 export const MOBS = {
   knight: { name: "Knight", world: KEEP, dmg: "12 per sword swing, 18 for a heavy one", spd: "Slower than you",
     lore: "Ash-forged sentries still marching their rounds, long after the keep fell into the Drift.",
@@ -43,6 +43,21 @@ export const MOBS = {
   goblin_king: { name: "Gnash, the Goblin King", world: RUIN, dmg: "9 to 11 per cut, 18 for the heavy one, 14 per bomb", spd: "Nearly as fast as you",
     lore: "He found a crown in the ruin and nobody was left to say it wasn't his. At half health he calls the goblins who believed him.",
     tips: ["His spin leaves him dizzy: run from it, then hit back.", "Gone in smoke? He comes out behind you. Dash or jump at once.", "Step aside when he rushes: into a wall, he dazes himself.", "A ring marks where each bomb lands. After half his health he throws three."] },
+  ganger: { name: "Street Blade", world: CITY, dmg: "13 per dash", spd: "A little slower than you, far faster when it dashes",
+    lore: "Runners who sold their legs for quicker ones, then their patience for a sharper blade.",
+    tips: ["A lit line shows where it will dash: step off it, or jump.", "Now and then it dashes straight back: wait for the second line.", "It rests after a dash. That's your turn."] },
+  gunner: { name: "Chrome Gunner", world: CITY, dmg: "6 per bullet, 6 bullets a burst", spd: "Much slower than you",
+    lore: "Hired by nobody in particular. The gun decides who to point at.",
+    tips: ["A red line means it's taking aim.", "Its burst sweeps across you, once from each side: jump it, or run through the gap behind the bullets.", "Up close, or stunned, it can't finish aiming."] },
+  drone: { name: "Skyeye Drone", world: CITY, dmg: "9 per beam", spd: "Slower than you",
+    lore: "They used to deliver parcels. Now they deliver warnings, once.",
+    tips: ["Leave the lit line before it fires.", "It sinks low to cool off after each beam: hit it then.", "Up high, only shots and air slashes reach it."] },
+  riot: { name: "Riot Unit", world: CITY, dmg: "15 per charge", spd: "Much slower than you, and slow to turn",
+    lore: "Peacekeepers. The peace left years ago and nobody told them.",
+    tips: ["Its shield takes every hit from the front: get behind it.", "Or break the shield: 40 damage does it, and it stands dazed.", "Its charge runs down a lit line: step aside and strike its back."] },
+  zero_day: { name: "Zero-Day, the Last Upgrade", world: CITY, dmg: "10 to 20 per cut, 14 per flash step, 16 for the laser, 12 per missile", spd: "Slower than you, until it flash steps",
+    lore: "It traded one part of itself at a time for something better. Somewhere along the way there was no one left to say stop.",
+    tips: ["Lit lines on the floor are its flash steps, three in a row: off the line, or jump.", "The laser starts at one side of you and sweeps across: jump as it reaches you. Then it overheats: strike.", "Missile rings follow where you are heading: keep turning.", "After half its health it calls drones, and the laser comes back the other way."] },
 };
 export const MOB_IDS = Object.keys(MOBS);
 export const mobHp = (kind) => (BOSSES[kind] ?? ENEMIES[kind]).hp;

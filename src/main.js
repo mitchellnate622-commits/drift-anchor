@@ -428,7 +428,7 @@ function sendSnapshots(dt) {
     const sim = p.sim, { enemies: en, projectiles: pr, decoys: dc } = sim.kit;
     if (!bySim.has(sim)) bySim.set(sim, {
       ...base, r: sim.id, rf: run.riftOpen && sim.cur.type === "boss" ? 1 : 0, dr: sim.room.doors.filter((d) => d.isOpen).map((d) => d.dir).join(""),
-      e: en.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), e.flashT > 0 ? 1 : 0, e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp))]),
+      e: en.list().map((e) => [e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing), r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), (e.flashT > 0 ? 1 : 0) + (e.broken ? 2 : 0), e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp))]),
       pr: pr.pack([]), ev: ev.filter((x) => x[1] < 0 || x[1] === sim.id), dc: dc.list().map((d) => [r2(d.x), r2(d.z), r2(d.f), r2(d.t)]),
     });
     net.link.send(p.id, { ...bySim.get(sim), me: { m: p.motesEarned, o: p.offers, pb: p.perksBought, rr: p.rerollsThisVisit, pk: p.perks, pv: p.perksRev } });
@@ -916,7 +916,7 @@ function startRun(seed, boons = [], guests = [], endless = false) {
   cam.preset("third"); // a new run starts behind the hero, whatever view the last one ended in
   cam.yaw = hero.facing + Math.PI;
   const coop = guests.length > 0;
-  // Every run goes Keep, Hollow Deep, Verdant Ruin, in WORLD_IDS order (the player's rule).
+  // Every run goes Keep, Hollow Deep, Verdant Ruin, Neon Sprawl, in WORLD_IDS order (the player's rule).
   // Test-only: ?world= leads the order instead, ?worlds=n stops the run after n worlds (single-floor scenarios).
   const order = worldOrder(WORLD_IDS, test && params.get("world")).slice(0, (test && Number(params.get("worlds"))) || WORLD_IDS.length);
   applyWorld(WORLDS[order[0]]);
@@ -1240,7 +1240,7 @@ function testHooks() {
     skillKind: () => hero.skillKind,
     // An idle enemy at an exact spot, for aiming checks.
     addBlock(x, z, w, h, d) { run.room().solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, wall: false, h }); }, // collision only
-    spawnAt(kind, x, z) { const e = enemies.spawn(kind, x, z); e.idle = true; if (e.flying) e.y = kind === "bat" ? 1.35 : 0.9; }, // fliers at their hover height (enemies.js)
+    spawnAt(kind, x, z) { const e = enemies.spawn(kind, x, z); e.idle = true; if (e.flying) e.y = kind === "bat" ? 1.35 : kind === "drone" ? 1.7 : 0.9; }, // fliers at their hover height (enemies.js)
     setSetting,
     aim: () => ({ shiftLock: hero.shiftLock, mode: hero.targetMode, lockOn: hero.locking, target: hero.target ? [hero.target.x, hero.target.z] : null, marker: marker.visible,
       camOff: hero.target ? Math.abs(Math.atan2(Math.sin(Math.atan2(hero.x - hero.target.x, hero.z - hero.target.z) - cam.yaw), Math.cos(Math.atan2(hero.x - hero.target.x, hero.z - hero.target.z) - cam.yaw))) : null }),

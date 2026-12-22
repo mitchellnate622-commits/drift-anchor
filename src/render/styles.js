@@ -10,8 +10,9 @@ export const STYLES = {
   caves: style([0.86, 0.94, 1.12], 0.025, 0.5, 32, "#07060d", "#0d0b16", "#a8c4ff", "#3a3a6a", [0.008, 0.008, 0.03], 1.0, 0.4, 0.15),
   // The Drift (hub): the post pass is a plain copy, so the hub keeps the hero's own look.
   hub: style([1, 1, 1], 0, 0, 255, "#120e16", "#0a0912", "#e8e0ff", "#2a2034"),
+  // The Neon Sprawl: a violet night, its signs glowing hard.
+  scifi: style([1.02, 0.98, 1.08], 0.02, 0.36, 32, "#0a0814", "#1c1033", "#9fc4ff", "#4a3a7a", [0.012, 0.004, 0.035], 0.9, 0.5, 0.25),
   // Placeholders for later worlds (unused in the slice).
-  scifi: style([0.9, 1.0, 1.1], 0.02, 0.3, 8, "#0a1420", "#1c2a3a", "#cfe8ff", "#304060"),
   postapoc: style([1.05, 0.98, 0.85], 0.08, 0.45, 6, "#1e1a14", "#9a8a6a", "#ffd9a0", "#5a5040"),
   // The Verdant Ruin: an autumn birch wood in lavender mist, a warm rose grade.
   overgrown: style([1.05, 0.96, 1.04], 0.02, 0.34, 32, "#2a1422", "#b9a0c6", "#ffd9d0", "#7a5a80", [0.03, 0.0, 0.05], 0.4, 0.6, 0.4),

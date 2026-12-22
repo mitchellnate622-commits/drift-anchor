@@ -1,6 +1,6 @@
 import { makeHero, applyHeroPose, poseWings } from "../world/models.js";
 import { createPose, heroPose, copyPose, crossfade, strideStep } from "../core/heroPose.js";
-import { HERO, JUMP, CLASH, kitOf, perHit, behind, hitDamage, takeDamage, inSwing, reachY, isBoss, launches, aloft } from "../core/combat.js";
+import { HERO, JUMP, CLASH, kitOf, perHit, behind, hitDamage, takeDamage, inSwing, reachY, isBoss, heavy, launches, aloft } from "../core/combat.js";
 import { pickTarget, rayToWall, rayHits } from "../core/aim.js";
 import { collide, moveCollide, groundAt } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
@@ -849,7 +849,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       W.t -= dt;
       for (const e of list) { // bosses and stone golems stand fast
         const dx = W.x - e.x, dz = W.z - e.z, d = Math.hypot(dx, dz);
-        if (!e.alive || e.immune || isBoss(e.kind) || e.kind === "golem" || d > K.radius + e.radius || d < 0.3) continue;
+        if (!e.alive || e.immune || isBoss(e.kind) || heavy(e.kind) || d > K.radius + e.radius || d < 0.3) continue;
         const k = Math.min(d - 0.3, K.pull * dt) / d;
         e.x += dx * k; e.z += dz * k;
       }

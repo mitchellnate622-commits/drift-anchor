@@ -766,6 +766,150 @@ const BUILDERS = {
     for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.add(gold, place(Cone(0.03, 0.12, 4), 0.04 + Math.sin(a) * 0.16, 1.53 - Math.sin(a) * 0.026, 0.045 + Math.cos(a) * 0.16)); }
     k.add(fuse, place(Ico(0.03), 0.02, 1.44, 0.215));
   },
+  // The Neon Sprawl. A street blade: a runner in a hooded jacket on sprung steel legs (1, 2), one arm a long blade (3).
+  ganger(k) {
+    const coat = mat("#5b638f"), trim = mat("#c23a6a"), steel = mat("#aab6c8"), dark = mat("#14141c"), skin = mat("#b98a72");
+    const pink = mat("#ff2f8e", true), cyan = mat("#38ecff", true);
+    for (const x of [-1, 1]) {
+      const leg = x < 0 ? 1 : 2;
+      k.add(dark, place(Cyl(0.1, 0.075, 0.42, 7), 0.12 * x, 0.68), leg);
+      k.add(steel, place(Box(0.06, 0.34, 0.07), 0.12 * x, 0.38, -0.07, 0.45), leg); // the sprung shin, bent back
+      k.add(steel, place(Box(0.055, 0.3, 0.06), 0.12 * x, 0.15, -0.04, -0.55), leg);
+      k.add(dark, place(Box(0.1, 0.05, 0.24), 0.12 * x, 0.03, 0.05), leg);
+      k.add(pink, place(Box(0.03, 0.12, 0.03), 0.12 * x + 0.055 * x, 0.68, 0.06), leg);
+      k.add(coat, place(Sphere(0.11, 8, 6), 0.27 * x, 1.4), x > 0 ? 3 : 4);
+      k.add(x > 0 ? steel : coat, place(Cyl(0.065, 0.055, 0.32, 7), 0.29 * x, 1.22), x > 0 ? 3 : 4);
+      k.add(x > 0 ? steel : skin, place(Cyl(0.05, 0.045, 0.28, 7), 0.3 * x, 0.96, 0.05, -0.3), x > 0 ? 3 : 4);
+      k.add(trim, place(Box(0.05, 0.42, 0.02), 0.1 * x, 1.24, 0.17, 0, 0, 0.12 * x));
+    }
+    k.add(steel, place(Box(0.03, 0.09, 0.78), 0.3, 0.84, 0.46), 3); // the blade, its edge lit
+    k.add(cyan, place(Box(0.036, 0.022, 0.8), 0.3, 0.79, 0.47), 3);
+    k.add(dark, place(Box(0.1, 0.12, 0.14), 0.3, 0.86, 0.08), 3);
+    k.add(coat, place(Cyl(0.23, 0.17, 0.5, 8), 0, 1.2, 0, 0, 0, 0, 1, 1, 0.75));
+    k.add(coat, place(Cyl(0.18, 0.28, 0.34, 8, true), 0, 0.86, -0.02, 0, 0, 0, 1, 1, 0.8)); // the jacket's skirt
+    k.add(pink, place(Box(0.2, 0.05, 0.02), 0, 1.34, -0.18));
+    k.add(skin, place(Sphere(0.13, 9, 7), 0, 1.6, 0.03));
+    k.add(coat, place(Sphere(0.165, 9, 7), 0, 1.62, -0.03, 0, 0, 0, 1, 1.08, 1));
+    k.add(dark, place(Box(0.2, 0.1, 0.06), 0, 1.55, 0.13));
+    k.add(pink, place(Box(0.2, 0.035, 0.03), 0, 1.64, 0.155)); // the visor
+  },
+  // A chrome gunner: broad and plated, a long coat, a heavy gun in both hands (3 the gun arm, 4 the other).
+  gunner(k) {
+    const coat = mat("#6d559c"), plate = mat("#a9b2c6"), dark = mat("#171620"), gun = mat("#3a3f4c");
+    const yellow = mat("#ffd83a", true), pink = mat("#ff2f8e", true);
+    for (const x of [-1, 1]) {
+      const leg = x < 0 ? 1 : 2, arm = x > 0 ? 3 : 4;
+      k.add(dark, place(Cyl(0.12, 0.1, 0.45, 7), 0.14 * x, 0.62), leg);
+      k.add(plate, place(Cyl(0.09, 0.115, 0.36, 7), 0.14 * x, 0.24), leg);
+      k.add(dark, place(Box(0.15, 0.08, 0.28), 0.14 * x, 0.04, 0.04), leg);
+      k.add(plate, place(Sphere(0.15, 9, 7), 0.33 * x, 1.42, 0, 0, 0, 0, 1, 0.85, 1), arm);
+      k.add(coat, place(Cyl(0.085, 0.07, 0.34, 7), 0.35 * x, 1.2), arm);
+      k.add(plate, place(Cyl(0.07, 0.06, 0.3, 7), 0.35 * x, 0.92), arm);
+      k.add(coat, place(Box(0.2, 0.78, 0.04), 0.15 * x, 0.72, -0.2, 0.12, 0, 0.08 * x)); // the coat's tails
+      k.add(yellow, place(Box(0.03, 0.24, 0.02), 0.13 * x, 1.24, 0.2));
+    }
+    k.add(gun, place(Box(0.11, 0.62, 0.15), 0.3, 0.62, 0.02), 3); // the gun hangs along the arm, muzzle down, so it points when the arm comes up
+    k.add(gun, place(Cyl(0.04, 0.04, 0.34, 8), 0.3, 0.2, 0.03), 3);
+    k.add(dark, place(Box(0.07, 0.12, 0.26), 0.3, 0.7, -0.14), 3);
+    k.add(pink, place(Box(0.02, 0.4, 0.05), 0.362, 0.62, 0.03), 3);
+    k.add(coat, place(Cyl(0.3, 0.22, 0.56, 9), 0, 1.2, 0, 0, 0, 0, 1, 1, 0.75));
+    k.add(dark, place(Box(0.3, 0.3, 0.1), 0, 1.26, 0.17));
+    k.add(plate, place(Cyl(0.24, 0.24, 0.1, 9), 0, 0.92, 0, 0, 0, 0, 1, 1, 0.8));
+    k.add(plate, place(Sphere(0.15, 10, 8), 0, 1.66, 0.02, 0, 0, 0, 0.95, 1.1, 1));
+    k.add(dark, place(Box(0.22, 0.1, 0.08), 0, 1.66, 0.13));
+    for (const [x, y] of [[-0.06, 1.68], [0.06, 1.68], [0, 1.635]]) k.add(yellow, place(Sphere(0.022, 6, 5), x, y, 0.18)); // three lenses
+    k.add(dark, place(Box(0.03, 0.2, 0.03), -0.13, 1.84, -0.04, 0, 0, 0.15));
+  },
+  // A delivery drone gone bad: a flat body with one big lens, a ring of light, two shrouded rotors (1, 2).
+  drone(k) {
+    const shell = mat("#c9ced8"), dark = mat("#22232e"), blade = mat("#5a6070"), pink = mat("#ff2f8e", true), cyan = mat("#38ecff", true);
+    k.add(shell, place(Sphere(0.24, 12, 8), 0, 0.3, 0, 0, 0, 0, 1.05, 0.6, 1.15));
+    k.add(dark, place(Box(0.2, 0.07, 0.44), 0, 0.2, 0));
+    k.add(dark, place(Cyl(0.12, 0.13, 0.1, 10), 0, 0.3, 0.25, Math.PI / 2));
+    k.add(pink, place(Sphere(0.085, 9, 7), 0, 0.3, 0.29)); // the lens
+    k.add(dark, place(Cyl(0.03, 0.045, 0.24, 7), 0, 0.12, 0.2, Math.PI / 2)); // the emitter under it
+    for (const x of [-1, 1]) {
+      k.add(dark, place(Box(0.26, 0.04, 0.07), 0.3 * x, 0.34));
+      k.add(shell, place(Torus(0.2, 0.03, 5, 14), 0.52 * x, 0.36, 0, Math.PI / 2));
+      k.add(cyan, place(Torus(0.2, 0.012, 4, 14), 0.52 * x, 0.325, 0, Math.PI / 2));
+      k.add(blade, place(Box(0.36, 0.012, 0.05), 0.52 * x, 0.38), x < 0 ? 1 : 2);
+      k.add(blade, place(Box(0.05, 0.012, 0.36), 0.52 * x, 0.38), x < 0 ? 1 : 2);
+      k.add(pink, place(Box(0.03, 0.03, 0.08), 0.12 * x, 0.36, -0.25));
+    }
+  },
+  // A riot unit: a squat armoured machine, blue and white, behind a tall shield of hard light (5).
+  riot(k) {
+    const blue = mat("#2f4478"), white = mat("#c6ccd8"), dark = mat("#1a1c28"), red = mat("#ff4030", true), cyan = mat("#38ecff", true);
+    for (const x of [-1, 1]) {
+      const leg = x < 0 ? 1 : 2, arm = x > 0 ? 3 : 4;
+      k.add(dark, place(Cyl(0.13, 0.13, 0.34, 8), 0.2 * x, 0.56), leg);
+      k.add(blue, place(Box(0.24, 0.36, 0.28), 0.2 * x, 0.25, 0.01), leg);
+      k.add(white, place(Box(0.26, 0.1, 0.38), 0.2 * x, 0.05, 0.05), leg);
+      k.add(blue, place(Box(0.3, 0.28, 0.34), 0.5 * x, 1.42), arm);
+      k.add(white, place(Box(0.32, 0.06, 0.36), 0.5 * x, 1.57), arm);
+      k.add(dark, place(Cyl(0.09, 0.09, 0.4, 8), 0.52 * x, 1.12), arm);
+      k.add(white, place(Box(0.2, 0.34, 0.22), 0.52 * x, 0.82, 0.05), arm);
+      k.add(red, place(Box(0.09, 0.07, 0.05), 0.17 * x, 1.98, -0.02)); // the lamps on its head
+    }
+    k.add(blue, place(Cyl(0.42, 0.3, 0.62, 8), 0, 1.22, 0, 0, Math.PI / 8, 0, 1, 1, 0.75));
+    k.add(white, place(Box(0.5, 0.2, 0.08), 0, 1.36, 0.29));
+    k.add(dark, place(Cyl(0.26, 0.26, 0.16, 8), 0, 0.82));
+    k.add(white, place(Box(0.34, 0.3, 0.34), 0, 1.76, 0.02));
+    k.add(dark, place(Box(0.3, 0.1, 0.06), 0, 1.78, 0.19));
+    k.add(cyan, place(Box(0.24, 0.035, 0.03), 0, 1.78, 0.215));
+    // The shield: a lit frame and bars rather than a solid pane, so its owner shows through.
+    for (const x of [-0.44, 0.44]) k.add(cyan, place(Box(0.05, 1.4, 0.04), x - 0.1, 0.98, 0.62), 5);
+    for (const y of [0.3, 1.66]) k.add(cyan, place(Box(0.92, 0.05, 0.04), -0.1, y, 0.62), 5);
+    for (let i = 0; i < 6; i++) k.add(cyan, place(Box(0.84, 0.018, 0.02), -0.1, 0.5 + i * 0.2, 0.62), 5);
+    k.add(dark, place(Box(0.3, 0.4, 0.05), -0.1, 1.0, 0.59), 5);
+  },
+  // Zero-Day: a tall chrome body on hooked legs with hardly a person left in it. A cannon for its right arm (3), a blade as
+  // long as a man for its left (4), a fan of antennae behind a cracked white mask. Authored at 1x, scaled up.
+  zero_day(k) {
+    const chrome = mat("#a4adc0"), plate = mat("#5c6594"), dark = mat("#1c1c2a"), bone = mat("#e8e6ee"), wire = mat("#7a2a4a");
+    const pink = mat("#ff2f6e", true), cyan = mat("#38ecff", true);
+    for (const x of [-1, 1]) {
+      const leg = x < 0 ? 1 : 2;
+      k.add(plate, place(Cyl(0.13, 0.09, 0.36, 8), 0.15 * x, 0.66, 0.02, -0.15), leg);
+      k.add(chrome, place(Sphere(0.085, 8, 6), 0.15 * x, 0.48, 0.05), leg);
+      k.add(chrome, place(Box(0.09, 0.34, 0.1), 0.15 * x, 0.34, -0.03, 0.4), leg);
+      k.add(chrome, place(Box(0.075, 0.24, 0.08), 0.15 * x, 0.14, -0.04, -0.5), leg);
+      k.add(dark, place(Box(0.13, 0.06, 0.32), 0.15 * x, 0.03, 0.08), leg);
+      k.add(pink, place(Box(0.03, 0.2, 0.02), 0.15 * x + 0.07 * x, 0.66, 0.1), leg);
+      k.add(plate, place(Sphere(0.17, 10, 7), 0.37 * x, 1.42, -0.01, 0, 0, 0.3 * x, 1.1, 0.8, 1), x > 0 ? 3 : 4);
+      k.add(pink, place(Torus(0.12, 0.014, 4, 12), 0.4 * x, 1.47, 0, Math.PI / 2, 0.3 * x, 0), x > 0 ? 3 : 4);
+      k.add(chrome, place(Box(0.03, 0.3, 0.12), 0.1 * x, 1.12, 0.17, 0, 0, 0.3 * x)); // ribs
+      for (const [a, l] of [[0.5, 0.62], [0.95, 0.5], [1.35, 0.36]]) k.add(dark, place(Box(0.03, l, 0.05), Math.sin(a) * 0.32 * x, 1.62 + Math.cos(a) * 0.34, -0.17, -0.3, 0, -a * x)); // the fan behind its head
+      k.add(cyan, place(Box(0.022, 0.022, 0.03), Math.sin(0.5) * 0.62 * x, 1.62 + Math.cos(0.5) * 0.64, -0.27));
+    }
+    // The cannon arm: a drum, three barrels and a lit throat.
+    k.add(plate, place(Cyl(0.09, 0.1, 0.3, 8), 0.42, 1.2), 3);
+    k.add(chrome, place(Cyl(0.13, 0.12, 0.34, 10), 0.42, 0.92), 3);
+    k.add(dark, place(Cyl(0.145, 0.145, 0.07, 10), 0.42, 1.0), 3);
+    for (let i = 0; i < 3; i++) k.add(dark, place(Cyl(0.035, 0.035, 0.34, 7), 0.42 + Math.sin(i * 2.09) * 0.065, 0.62, Math.cos(i * 2.09) * 0.065), 3);
+    k.add(pink, place(Cyl(0.05, 0.03, 0.3, 8), 0.42, 0.62), 3);
+    // The blade arm.
+    k.add(chrome, place(Cyl(0.07, 0.06, 0.32, 8), -0.42, 1.18), 4);
+    k.add(plate, place(Cyl(0.075, 0.085, 0.26, 8), -0.42, 0.92, 0.04, -0.3), 4);
+    k.add(chrome, place(Box(0.035, 0.15, 1.05), -0.42, 0.82, 0.62), 4);
+    k.add(chrome, place(Cone(0.106, 0.3, 4), -0.42, 0.82, 1.29, Math.PI / 2, Math.PI / 4, 0, 0.24, 1, 1), 4);
+    k.add(pink, place(Box(0.042, 0.03, 1.15), -0.42, 0.74, 0.66), 4);
+    k.add(dark, place(Box(0.06, 0.2, 0.2), -0.42, 0.83, 0.12), 4);
+    // The body: a plated chest round a lit core, a spine of wires, hardly a waist.
+    k.add(plate, place(Cyl(0.32, 0.17, 0.46, 9), 0, 1.3, 0, 0, 0, 0, 1, 1, 0.72));
+    k.add(chrome, place(Cyl(0.09, 0.09, 0.26, 8), 0, 0.98));
+    for (const x of [-0.07, 0, 0.07]) k.add(wire, place(Cyl(0.02, 0.02, 0.36, 5), x, 0.98, -0.1, 0.15));
+    k.add(plate, place(Cyl(0.2, 0.15, 0.16, 8), 0, 0.82, 0, 0, 0, 0, 1, 1, 0.8));
+    k.add(dark, place(Cyl(0.105, 0.105, 0.05, 10), 0, 1.33, 0.225, Math.PI / 2));
+    k.add(pink, place(Sphere(0.075, 9, 7), 0, 1.33, 0.235));
+    k.add(dark, place(Cyl(0.06, 0.08, 0.14, 7), 0, 1.57));
+    k.add(dark, place(Sphere(0.14, 10, 8), 0, 1.72, 0, 0, 0, 0, 0.95, 1.15, 1.05));
+    k.add(bone, place(Sphere(0.128, 10, 8), 0, 1.72, 0.045, 0, 0, 0, 0.9, 1.2, 0.95)); // the mask: one eye whole, one a cracked slit
+    k.add(dark, place(Box(0.09, 0.035, 0.03), -0.045, 1.745, 0.155, 0, 0, -0.2));
+    k.add(pink, place(Box(0.07, 0.02, 0.03), -0.045, 1.745, 0.165, 0, 0, -0.2));
+    k.add(pink, place(Sphere(0.026, 7, 5), 0.05, 1.745, 0.155));
+    k.add(pink, place(Box(0.014, 0.16, 0.02), 0.052, 1.67, 0.157, 0.12, 0, 0.12));
+  },
   // A giant animated suit of armor with nothing inside but embers. Authored at 1x, scaled up.
   hollow_regent(k) {
     const steel = mat("#686f92"), gold = mat("#d0a548"), cape = mat("#5a2742"), dark = mat("#141218"), ember = mat("#ff8a3d", true);
@@ -803,9 +947,9 @@ const BUILDERS = {
     k.add(gold, place(Ico(0.05), 0, 1.38, 0.42), 5);
   },
 };
-const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5, golem: 1.25, goblin_king: 1.5 };
+const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5, golem: 1.25, goblin_king: 1.5, drone: 1.2, zero_day: 1.5 };
 const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75, deep_maw: 0.9,
-  goblin: 0.38, mage: 0.42, golem: 0.62, beetle: 0.32, goblin_king: 0.55 };
+  goblin: 0.38, mage: 0.42, golem: 0.62, beetle: 0.32, goblin_king: 0.55, ganger: 0.42, gunner: 0.46, drone: 0.4, riot: 0.6, zero_day: 0.6 };
 
 // Joint pivots per kind, in the model's own (unscaled) space, indexed by part id; [0] is the root the whole
 // body leans and sinks about. Knight [5] is the sword hand (the wrist turns the blade inside the arm's swing).
@@ -822,6 +966,11 @@ export const ENEMY_PIVOTS = {
   mage: [[0, 0, 0], [0.24, 1.45, 0.08], [-0.24, 1.45, 0.08]],
   golem: [[0, 0, 0], [-0.22, 0.6, 0], [0.22, 0.6, 0], [0.6, 1.5, 0], [-0.6, 1.5, 0]],
   beetle: [[0, 0, 0], [-0.12, 0.16, 0], [0.12, 0.16, 0]],
+  ganger: [[0, 0, 0], [-0.12, 0.88, 0], [0.12, 0.88, 0], [0.27, 1.4, 0], [-0.27, 1.4, 0]],
+  gunner: [[0, 0, 0], [-0.14, 0.84, 0], [0.14, 0.84, 0], [0.34, 1.42, 0], [-0.34, 1.42, 0]],
+  drone: [[0, 0.3, 0], [-0.52, 0.38, 0], [0.52, 0.38, 0]],
+  riot: [[0, 0, 0], [-0.2, 0.7, 0], [0.2, 0.7, 0], [0.5, 1.4, 0], [-0.5, 1.4, 0], [-0.5, 1.4, 0]],
+  zero_day: [[0, 0, 0], [-0.15, 0.82, 0], [0.15, 0.82, 0], [0.38, 1.42, 0], [-0.38, 1.42, 0]],
   goblin_king: [[0, 0, 0], [-0.13, 0.55, 0], [0.13, 0.55, 0], [0.27, 1.0, 0.02], [-0.27, 1.0, 0.02]],
 };
 export const GLOW_PART = 16; // added to a glowing piece's part id

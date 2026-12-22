@@ -1,14 +1,16 @@
 import { ENEMIES, BOSS, BOSSES } from "./combat.js";
 
-export const ACTIONS = { none: 0, windup: 1, strike: 2, recover: 3, swoop: 4, draw: 5, slam: 6, sweep: 7, stagger: 8, die: 9 };
+export const ACTIONS = { none: 0, windup: 1, strike: 2, recover: 3, swoop: 4, draw: 5, slam: 6, sweep: 7, stagger: 8, die: 9, flop: 10, curl: 11 };
 const A = ACTIONS, DIE = 0.35, STAGGER = 0.6, DRAW = 0.6, SHOT_REC = 0.25, STRIKE = 0.15, KREC = 0.7;
 // Fliers flap at a set pace while they move (hovering too); walkers' legs follow the ground they actually cover.
-const FLAP = { gargoyle: ENEMIES.gargoyle.speed * 0.6, bat: ENEMIES.bat.speed * 0.6 };
+const FLAP = { gargoyle: ENEMIES.gargoyle.speed * 0.6, bat: ENEMIES.bat.speed * 0.6, drone: 6 };
 const STRIDE = 2.5, STEP_MAX = 0.5; // walk radians per world unit travelled; a jump past STEP_MAX (spawn, blink) is no step
 export const GOBLIN_STAB = 0.25, BEETLE_NIP = 0.2, GOLEM_REC = 1.0;
+export const LIE = 1.5, FALL = 0.35; // co-op: a fallen enemy lies sprawled (flop) or curled on its side (curl) this long, down after FALL s
+const LANED = new Set(["ganger", "drone", "riot"]); // they light a lane on the floor over the wind-up
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
-// Writes [walk, action, p, flash] into out. Mutates the enemy record (owned by the game) only for
+// Writes [walk, action, p, flash (+2 broken)] into out. Mutates the enemy record (owned by the game) only for
 // bookkeeping: e.walkPh / e.lastT / e.lastX / e.lastZ (a walker's phase advances with the distance it moved, a flier's
 // by (t - lastT) * its flap pace while state is "move")
 // and e.actState / e.actT0 (timer at entry to the current state, for gargoyle swoop progress).
@@ -22,7 +24,8 @@ export function enemyPose(e, t, out) {
   else if (e.alive !== false && moved < STEP_MAX) e.walkPh = (e.walkPh || 0) + moved * STRIDE;
   let a = A.none, p = 0;
   const s = e.state;
-  if (e.dieT > 0) { a = A.die; p = 1 - e.dieT / DIE; }
+  if (e.dieT > 0 && e.lie) { a = e.lie; p = (LIE - e.dieT) / FALL; }
+  else if (e.dieT > 0) { a = A.die; p = 1 - e.dieT / DIE; }
   else if (e.kind === "knight") {
     if (s === "windup") { a = A.windup; p = 1 - e.t / (e.dur ?? ENEMIES.knight.windup); }
     else if (s === "recover") {
@@ -30,7 +33,7 @@ export function enemyPose(e, t, out) {
       if (e.t > r) { a = A.strike; p = 1 - (e.t - r) / STRIKE; } else { a = A.recover; p = 1 - e.t / r; }
     }
   } else if (s === "step") { a = A[e.seq[e.i].a]; p = 1 - e.t / e.dur; } // a boss's move (BOSSES moves)
-  else if (e.falterT > 0 && (e.kind === "goblin_king" || e.kind === BOSS.id)) { a = A.stagger; p = 0.5; } // broken open: slumped
+  else if (e.falterT > 0 && (e.kind === "goblin_king" || e.kind === "zero_day" || e.kind === BOSS.id)) { a = A.stagger; p = 0.5; } // broken open: slumped
   else if (e.kind === "burrower") {
     const B = ENEMIES.burrower;
     if (s === "warn") { a = A.windup; p = 1 - e.t / B.warn; }
@@ -69,7 +72,15 @@ export function enemyPose(e, t, out) {
     else if (s === "punch") { a = A.windup; p = 1 - e.t / ENEMIES.golem.punch.windup; }
     else if (s === "punched") { a = A.strike; p = 1 - e.t / GOLEM_REC; }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / GOLEM_REC; }
-  } else if (e.kind === "goblin_king") {
+  } else if (LANED.has(e.kind)) {
+    const K = ENEMIES[e.kind];
+    if (s === "windup") { a = A.windup; p = 1 - e.t / (e.dur ?? K.windup); }
+    else if (s === "lunge") { a = A.strike; p = 1 - e.t / K.dash; }
+    else if (s === "recover") { a = A.recover; p = 1 - e.t / (K.rest ?? K.hot); }
+  } else if (e.kind === "gunner") {
+    if (s === "aim") { a = A.draw; p = 1 - e.t / ENEMIES.gunner.aim; }
+    else if (s === "burst") { a = A.strike; p = 0.5; }
+  } else if (e.kind === "goblin_king" || e.kind === "zero_day") {
     if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / (e.dur || 0.7); }
   } else if (e.kind === BOSS.id) {
@@ -78,6 +89,6 @@ export function enemyPose(e, t, out) {
     else if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / (e.next === "sweep" ? 0.6 : 0.7); } // next=sweep means a slam just ended
   }
-  out[0] = e.walkPh || 0; out[1] = a; out[2] = clamp01(p); out[3] = e.flashT > 0 ? 1 : 0;
+  out[0] = e.walkPh || 0; out[1] = a; out[2] = clamp01(p); out[3] = (e.flashT > 0 ? 1 : 0) + (e.broken ? 2 : 0); // 2: a riot unit's shield is gone
   return out;
 }

@@ -5,10 +5,11 @@ import { ENEMY_PIVOTS, GLOW_PART } from "../world/models.js";
 
 const DEFINE = { knight: "ACTOR_KNIGHT", gargoyle: "ACTOR_GARGOYLE", archer: "ACTOR_ARCHER", hollow_regent: "ACTOR_REGENT",
   burrower: "ACTOR_BURROWER", shardling: "ACTOR_SHARDLING", bat: "ACTOR_GARGOYLE", deep_maw: "ACTOR_MAW",
-  goblin: "ACTOR_GOBLIN", mage: "ACTOR_MAGE", golem: "ACTOR_GOLEM", beetle: "ACTOR_BEETLE", goblin_king: "ACTOR_KING" }; // a bat flaps like a gargoyle
+  goblin: "ACTOR_GOBLIN", mage: "ACTOR_MAGE", golem: "ACTOR_GOLEM", beetle: "ACTOR_BEETLE", goblin_king: "ACTOR_KING",
+  ganger: "ACTOR_GOBLIN", gunner: "ACTOR_GUNNER", drone: "ACTOR_DRONE", riot: "ACTOR_RIOT", zero_day: "ACTOR_ZERO" }; // some share a rig: a bat flaps like a gargoyle, a street blade cuts like a goblin
 
 // Bends an enemy's limbs in the vertex shader. aPart is the vertex's part id (+16 on glowing pieces), aPose the
-// instance's enemyPose out: (walk phase, action id from core/enemyPose ACTIONS, action progress 0..1, flash).
+// instance's enemyPose out: (walk phase, action id from core/enemyPose ACTIONS, action progress 0..1, flash (+2 broken)).
 // Each part turns (Euler r, YZX) about its pivot, then the whole body (b, bo) about uPivots[0].
 // The death sink and tilt are here (action die); position, facing and the hit squash are in the instance matrix.
 // Shared by the toon material and its outline, so the outline bends with the limbs.
@@ -124,7 +125,29 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   else if (act == 2) b.x = mix(-0.55, 0.25, t);
   else if (act == 0) bo.y = abs(sin(w)) * 0.02;
   tilt = -1.2; sink = 0.15; // dies on its back
-#elif defined(ACTOR_KING)
+#elif defined(ACTOR_GUNNER)
+  // 1, 2 legs; 3 the gun arm, 4 the other hand: both come up to aim and shake through the burst.
+  float e = act == 5 ? smoothstep(0.0, 0.4, t) : act == 2 ? 1.0 : 0.0, jolt = act == 2 ? sin(aPose.x + p.y) * 0.04 : 0.0;
+  if (id == 1) r.x = sw * 0.6; else if (id == 2) r.x = -sw * 0.6;
+  else if (id == 3) r.x = mix(-0.35 - sw * 0.15, -1.5, e) + jolt + 0.6 * d; else if (id == 4) r = vec3(mix(-0.35 + sw * 0.15, -1.35, e) + 0.6 * d, 0.0, -0.45 * e);
+  b.x = 0.08 * e; bo.y = abs(sw) * 0.05 * (1.0 - e) - 0.06 * e;
+#elif defined(ACTOR_DRONE)
+  // 1, 2 rotors, always turning; it tips forward to fire and hangs crooked while it cools.
+  if (id > 0) r.y = (id == 1 ? 1.0 : -1.0) * (aPose.x * 3.0 + t * 25.0);
+  if (act == 1) { b.x = 0.35 * smoothstep(0.0, 0.5, t); bo += vec3(0.02 * sin(t * 90.0), 0.0, 0.0) * t; }
+  else if (act == 3) { b.z = 0.35 * (1.0 - smoothstep(0.6, 1.0, t)); b.x = 0.2 * (1.0 - t); }
+  else b.z = sw * 0.08;
+  tilt = 1.6; sink = 0.5;
+#elif defined(ACTOR_RIOT)
+  // 1, 2 legs; 3 the free arm; 4 the shield arm and 5 its shield, folded away to nothing once broken.
+  float push = act == 1 ? 0.35 * smoothstep(0.0, 0.7, t) : act == 2 ? -0.35 : act == 3 ? -0.35 * (1.0 - smoothstep(0.0, 0.5, t)) : 0.0;
+  if (aPose.w > 1.5) { push = 0.9; b.z = 0.08 * sin(aPose.x + 1.0); if (id == 5) { p = uPivots[5]; } }
+  if (id == 1) r.x = sw * 0.4 + 0.9 * d; else if (id == 2) r.x = -sw * 0.4 + 0.9 * d;
+  else if (id == 3) r.x = -0.2 + sw * 0.3 + 0.5 * push; else if (id >= 4) { r.x = push + 0.5 * d; off.z = -0.5 * push; }
+  b.x = act == 1 ? -0.12 * smoothstep(0.0, 0.7, t) : act == 2 ? 0.25 : 0.04;
+  bo.y = -abs(sw) * 0.05;
+  tilt = 0.9; sink = 0.45;
+#elif defined(ACTOR_KING) || defined(ACTOR_ZERO)
   // 1, 2 legs; 3, 4 arms, a cleaver each. windup: both up and crossed, then down; sweep: wound to the side and lashed
   // across; swoop: arms out, the whole of him spinning; draw: the left arm back, then thrown forward; slam: up and over.
   vec3 right = vec3(sw * 0.6, 0.0, 0.0), left = vec3(-sw * 0.6, 0.0, 0.0);
@@ -138,6 +161,10 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   } else if (act == 7) {
     float wind = smoothstep(0.0, 0.6, t), lash = smoothstep(0.7, 1.0, t);
     right = vec3(-1.35 * wind, 0.0, 0.5 * lash); left = vec3(-1.1 * wind, 0.0, -0.5 * lash); twist = mix(1.1 * wind, -0.8, lash); b.x = 0.1 + 0.2 * lash;
+#ifdef ACTOR_ZERO
+  } else if (act == 4) { // the cannon arm (3) locked straight out, braced by a wide stance
+    float up = smoothstep(0.0, 0.25, t); right = vec3(-1.55 * up, 0.0, 0.0); left = vec3(0.5 * up, 0.0, -0.4 * up); leg = 0.35 * up; b.x = -0.05 + 0.02 * sin(t * 160.0); bo.y = -0.05 * up;
+#endif
   } else if (act == 4) {
     float out1 = smoothstep(0.0, 0.08, t); right = vec3(-0.2, 0.0, 1.35 * out1); left = vec3(-0.2, 0.0, -1.35 * out1); b.y = t * 37.7; b.x = 0.1; b.z = 0.12 * sin(t * 30.0); leg = sin(t * 50.0) * 0.5;
   } else if (act == 5) {
@@ -170,6 +197,25 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   tilt = 0.35; sink = 0.62;
   bo.y -= 0.9 * d * d * d * d; // then crumbles into the floor
 #endif
+  if (act >= 10) { // co-op's two ways to lie: sprawled face down, an arm behind the back and a leg out (10), or curled on one side (11)
+    float k = smoothstep(0.0, 1.0, t), side = sign(uPivots[id].x), hop = sin(t * 3.1416) * 0.25;
+    bool flop = act == 10;
+    r = vec3(0.0); off = vec3(0.0); twist = 0.0;
+    b = flop ? vec3(1.45, 0.0, 0.3) : vec3(0.15, 0.0, 1.5);
+    bo = vec3(0.0, max(0.0, 0.26 - uPivots[0].y) - max(0.0, uPivots[0].y - 0.3) + hop, 0.0);
+#if defined(ACTOR_KNIGHT) || defined(ACTOR_GOBLIN) || defined(ACTOR_GUNNER) || defined(ACTOR_GOLEM) || defined(ACTOR_RIOT) || defined(ACTOR_KING) || defined(ACTOR_ZERO) || defined(ACTOR_REGENT)
+    if (id == 1) r = flop ? vec3(0.1, 0.0, -0.1) : vec3(-1.35, 0.0, 0.0);
+    else if (id == 2) r = flop ? vec3(0.15, 0.0, 0.85) : vec3(-0.7, 0.0, 0.0);
+    else if (id == 3) r = flop ? vec3(0.1, 0.0, side * 2.3) : vec3(-1.5, 0.0, 0.0);
+    else if (id == 4) r = flop ? vec3(0.75, 0.0, -side * 0.6) : vec3(0.55, 0.0, side * 0.2);
+#elif defined(ACTOR_ARCHER) || defined(ACTOR_MAGE)
+    if (id == 1) r = flop ? vec3(0.0, 0.0, side * 2.3) : vec3(-1.4, 0.0, 0.0);
+    else if (id == 2) r = flop ? vec3(0.7, 0.0, -side * 0.5) : vec3(0.5, 0.0, 0.0);
+#else
+    b = vec3(0.0, 0.0, flop ? 1.4 : -1.4); // the small and the winged: over on one side or the other
+#endif
+    r *= k; b *= k; bo.y *= k;
+  }
   b.x += tilt * d * d;
   bo.y -= sink * min(1.0, d * 2.0);
   if (id > 0) {
@@ -201,7 +247,7 @@ export function createActorMaterial(kind) {
       .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
         vec3 actorPos = position;
         actorDeform(actorPos, objectNormal);
-        vFlash = aPose.w;
+        vFlash = mod(aPose.w, 2.0);
         vGlow = actorGlow();`)
       .replace("#include <begin_vertex>", "vec3 transformed = actorPos;");
     s.fragmentShader = s.fragmentShader

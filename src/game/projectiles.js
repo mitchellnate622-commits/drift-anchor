@@ -41,9 +41,9 @@ function spearGeometry() {
   return g;
 }
 
-const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock", "rocket", "fire", "frost", "spark", "grenade", "ball", "spear", "stuck", "bomb"];
-const SPEED = { bolt: 26, orb: 0, rock: 0, grenade: 0, bomb: 0, ball: 2.6, spear: 26, stuck: 0, rocket: 17, fire: 16, frost: 16, spark: 16 }; // a guest flies the heroes' shots at their own speed
-const SPELL = { fire: new THREE.Color("#ff8a3a"), frost: new THREE.Color("#8fe4ff"), spark: new THREE.Color("#d9a6ff"), ball: new THREE.Color("#c9b4ff"), bomb: new THREE.Color("#ff7a3a") };
+const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock", "rocket", "fire", "frost", "spark", "grenade", "ball", "spear", "stuck", "bomb", "slug"];
+const SPEED = { bolt: 26, orb: 0, rock: 0, grenade: 0, bomb: 0, ball: 2.6, spear: 26, stuck: 0, rocket: 17, slug: 13, fire: 16, frost: 16, spark: 16 }; // a guest flies the heroes' shots at their own speed
+const SPELL = { fire: new THREE.Color("#ff8a3a"), frost: new THREE.Color("#8fe4ff"), spark: new THREE.Color("#d9a6ff"), ball: new THREE.Color("#c9b4ff"), bomb: new THREE.Color("#ff7a3a"), slug: new THREE.Color("#ff4fa8") };
 
 // All projectiles (arrows) in one instanced draw, capped by the quality preset.
 export function createProjectiles(scene, cap) {

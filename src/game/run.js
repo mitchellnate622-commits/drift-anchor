@@ -360,6 +360,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     const fresh = !sims.has(id), sim = sims.get(id) ?? openSim(id);
     sim.players.push(p);
     p.sim = sim;
+    sim.kit.enemies.lying = coop;
     p.fx = fxFor(p.id, sim.kit);
     p.hero.projectiles = sim.kit.projectiles;
     p.rerollsThisVisit = 0; // a shop "visit" is a room

@@ -127,7 +127,17 @@ export const ENEMIES = {
   mage: { hp: 24, dmg: 10, orbSpeed: 5, home: 1.2, fireCd: 3, keepDist: 7, blinkAt: 2.5, blink: 6, blinkCd: 4, rune: { dmg: 12, radius: 1.7, warn: 1.1 } }, // rune: every other cast, a ring under you
   golem: { hp: 70, dmg: 16, speed: 1.8, radius: 2.2, windup: 0.9, cd: 2.5, shell: 0.5, punch: { dmg: 14, range: 2.6, arc: 80, windup: 0.7 } }, // punch: if you stand before it after a slam
   beetle: { hp: 10, dmg: 5, speed: 4.6, range: 0.9, windup: 0.25, cd: 1.2 },
+  // The Neon Sprawl. lane: a line lit on the floor before the blow, `len` m by `w` m, its aim fixed for the last `lock` s:
+  // leave it. A street blade dashes along it, now and then twice. A gunner aims for `aim` s, then sweeps `n` shots
+  // across `spread` degrees. Drones come 2 to a slot, fire a beam from up high, then hang low and hot for `hot` s. A riot
+  // unit's shield takes every hit from the front until it breaks (`shield` damage), which dazes it for `dazed` s.
+  ganger: { hp: 32, dmg: 13, speed: 4.2, reach: 4, windup: 0.65, lock: 0.25, again: 0.45, lane: { len: 5, w: 0.9 }, dash: 0.18, rest: 1.1 },
+  gunner: { hp: 26, dmg: 6, speed: 2.2, shotSpeed: 13, fireCd: 2.6, keepDist: 6.5, aim: 0.8, n: 6, every: 0.09, spread: 34 },
+  drone: { hp: 14, dmg: 9, speed: 3.6, hover: 1.7, low: 0.3, fireCd: 2.4, windup: 0.95, lock: 0.35, lane: { len: 13, w: 0.7 }, hot: 1.6 },
+  riot: { hp: 60, dmg: 15, speed: 2.1, shield: 40, dazed: 2.2, reach: 3, windup: 0.75, lock: 0.2, lane: { len: 3.6, w: 1.4 }, dash: 0.3, rest: 1.3 },
 };
+// Too heavy to be launched, dragged or knocked back.
+export const heavy = (kind) => kind === "golem" || kind === "riot";
 // Each world's boss. At summonAt of its health a boss calls `summon` slots of summonKind (a bat slot is 3 bats).
 // The Deep Maw: burrows (chase s), erupts under a hero after a ring (warn s), stays up (up s) and spits 5 gems from
 // its crystal crown at each time in spit.at (each after a `tell` s rear-back), then dives in an arc and sends a
@@ -159,17 +169,31 @@ export const BOSSES = {
       rush: [{ a: "draw", t: 0.7 }, { a: "windup", t: 1.2, ram: { speed: 10, dmg: 16, dazed: 2 }, rec: 0.6 }],
       vanish: [{ a: "none", t: 0.7, vanish: 1.7 }, { a: "windup", t: 0.55, blade: { dmg: 16, range: 2.8, arc: 140 }, rec: 0.9 }],
     } },
+  // Zero-Day: a blade for one arm, a cannon for the other. Cuts up close; its moves: a combo, three flash steps along lit
+  // lines, a laser that sweeps the street (jump it; it overheats after, and is dazed), missiles and a shock landing.
+  zero_day: { id: "zero_day", name: "Zero-Day, the Last Upgrade", hp: 700, speed: 3.4, summonAt: 0.5, summon: 1, summonKind: "drone", moveCd: 4.5, cutCd: 2,
+    lane: { len: 9, w: 1.3 }, laser: { len: 17, w: 0.7, dmg: 16, arc: 150, tell: 0.7 },
+    moves: {
+      cuts: [{ a: "windup", t: 0.5, blade: { dmg: 12, range: 3, arc: 130 } }, { a: "sweep", t: 0.4, blade: { dmg: 12, range: 3, arc: 150 }, rec: 0.7 }],
+      combo: [{ a: "windup", t: 0.6, blade: { dmg: 10, range: 3, arc: 130 } }, { a: "sweep", t: 0.36, rush: 0.18, speed: 8, blade: { dmg: 10, range: 3, arc: 150 } }, { a: "slam", t: 0.8, rush: 0.2, speed: 11, blade: { dmg: 20, range: 3.3, arc: 90 }, rec: 1.2 }],
+      flash: [{ a: "draw", t: 0.85, lane: { dmg: 14, lock: 0.35 } }, { a: "draw", t: 0.6, lane: { dmg: 14, lock: 0.3 } }, { a: "draw", t: 0.6, lane: { dmg: 14, lock: 0.3 }, rec: 1.1 }],
+      laser: [{ a: "swoop", t: 2.3, laser: true, dizzy: 2.4 }],
+      laser2: [{ a: "swoop", t: 2.3, laser: true }, { a: "swoop", t: 2.3, laser: true, dizzy: 2.4 }], // after half its health: there and back
+      missiles: [{ a: "slam", t: 0.8, rain: { n: 7, every: 0.3, dmg: 12, radius: 1.5, warn: 1 }, rec: 0.6 }],
+      shock: [{ a: "slam", t: 1, leap: 3.2, ground: { dmg: 18, radius: 3 }, rec: 0.9 }],
+    } },
 };
 // moves: a boss's longer attacks, one every moveCd s, picked by where you stand (enemies.js). Steps run in order, each a
 // wind-up of t s in pose `a`, then its blow: blade, ground (a ring: jump or leave
 // it), rain (a run of rings that follow you), ram (runs straight on; into a wall leaves it dazed), spin (comes after you,
-// cutting all round), bombs (so many, 2 more after half its health), vanish (gone, then so far behind you). rush: it bursts
+// cutting all round), bombs (so many, 2 more after half its health), lane (a
+// flash step along a lit line), laser (a beam swept across its front), vanish (gone, then so far behind you). rush: it bursts
 // forward for the last `rush` s; leap: it jumps, so high, to where the ring is. rec: s it stands open at the end (dizzy:
 // dazed; back: it springs away).
 // After half its health it winds up faster, and the Regent and the Maw call down rain.
 export const BOSS = BOSSES.hollow_regent; // the keep's (older callers)
 export const isBoss = (kind) => kind in BOSSES;
-export const launches = (e) => !e.flying && !isBoss(e.kind) && e.kind !== "golem"; // can be knocked into the air
+export const launches = (e) => !e.flying && !isBoss(e.kind) && !heavy(e.kind); // can be knocked into the air
 export const aloft = (e) => !e.flying && e.y > 0.3; // in the air, and not on wings
 
 // ctx: the target's and the hero's health fractions, for Executioner and Last Stand (both in the damageMul bracket).
