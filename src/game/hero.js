@@ -1,6 +1,6 @@
 import { makeHero, applyHeroPose, poseWings } from "../world/models.js";
 import { createPose, heroPose, copyPose, crossfade, strideStep } from "../core/heroPose.js";
-import { HERO, JUMP, kitOf, perHit, behind, hitDamage, takeDamage, inSwing, reachY, isBoss } from "../core/combat.js";
+import { HERO, JUMP, GUARD, kitOf, perHit, behind, hitDamage, takeDamage, inSwing, reachY, isBoss } from "../core/combat.js";
 import { pickTarget, rayToWall, rayHits } from "../core/aim.js";
 import { collide, moveCollide, groundAt } from "../core/collide.js";
 import { createRng } from "../core/rng.js";
@@ -34,6 +34,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   let backNext = false, flurry = null, flow = 0, chargeT = 0, spare = false, shots = 0, iai = false, sheathed = false, stance = null, well = null, E = null, FX = null, RM = null;
   const chargeHit = [], lineHits = [], jobs = [];
   let perfectT = 0, pushAt = null; // perfectT: s left of a perfect dodge's stronger hit; pushAt: where a blow pushes enemies away from
+  // Guard: s held (-1: down), s left of this press's parry, s until a press can parry again; after a parry, s left to
+  // counter and whom.
+  let guardT = -1, parryT = 0, guardRest = 0, counterT = 0, foe = null;
   const later = (t, run) => { const q = { t, run, hold: false }; jobs.push(q); return q; }; // hold: no attack until it is done
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
   const anim = { ready: 0, wingT: -1, air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1, cut: 0 };
@@ -51,6 +54,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     onSound: null, // (name, kit) for "swing", "skill", "dash", "rocket" and "hurt"
     onDash: null, // (x, z, facing) when a dash starts
     onSwing: null, // (combo) when a swing starts
+    onGuard: null, // ("parry" | "block" | "clash") when a blow is met
+    grace: 0, // a co-op guest's longer parry window
     onAnchor: null, // () when Second Anchor saves the hero
     anchor: 0, // Second Anchor saves left (the run sets it from its boons)
     skillKind: "spin", // "spin" (Spin slash) or "thunder" (Thunder Strike, from the thunder_rite boon)
@@ -84,6 +89,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       self.x = x; self.z = z; self.facing = facing;
       self.y = vy = lungeT = 0; airSwing = false; land(); // doors and resets land on the floor
       dashT = chargeT = 0; jobs.length = 0; flurry = stance = well = null; // nothing carries through a door (a dash, a charge, a pending Arrow Rain)
+      guardT = -1; parryT = counterT = 0; foe = null;
       self.target = null; // a new room's enemies are new records
       ironReady = true; // Iron Skin: one free hit per room
       px = x; pz = z; pf = facing; // a teleport is not a run
@@ -100,7 +106,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
       backNext = spare = iai = sheathed = false; flow = chargeT = shots = 0;
       spite = leech = 0; meteor = false; // nothing queued from the last run's final frame
-      skillCd = dashT = iT = hurtT = shieldCd = 0;
+      skillCd = dashT = iT = hurtT = shieldCd = guardRest = 0;
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
       skillT = fadeT = 0;
       lastAction = "none";
@@ -119,10 +125,21 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       if (ready) shieldCd = 0;
       else if (shieldCd <= 0) { shieldCd = 10; self.onBulwark?.(); }
     },
-    hit(dmg) {
+    get guarding() { return guardT >= 0; },
+    get countering() { return counterT > 0; }, // Attack is the counter now
+    syncCounter(on) { on = on && swingT <= 0; if (on && counterT <= 0) self.onGuard?.("parry"); counterT = on ? Math.max(counterT, 0.2) : 0; }, // a guest: the host decides (not again while its counter is still under way)
+    // from: the enemy whose blade it is, or the shot itself; none for what can't be guarded (ground attacks).
+    // True: a shot was turned round and flies on.
+    hit(dmg, from = null) {
       if (self.dead || anim.victoryP >= 0) return; // a boulder still in the air cannot kill a winner
       if (dashT > 0 && !perfectT) { perfectT = 2; FX?.shared("glint", self.x, self.y + 1.2, self.z); E?.onSound?.("parry"); } // a perfect dodge
       if (stance && iT <= 0) { stance.turned = true; iT = 0.5; return; } // Still Water: answered in update, where the enemies are
+      if (from && iT <= 0) {
+        const met = meet(from);
+        if (met === "parry") return from.from === "hero"; // a shot, turned round
+        if (met === "clash") return;
+        if (met === "block") dmg = Math.max(1, dmg * GUARD.chip);
+      }
       if (self.bulwarkReady && !(iT > 0 || self.god)) { // Bulwark takes any one hit, before Second Anchor
         shieldCd = 10;
         self.onBulwark?.();
@@ -178,6 +195,17 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         self.onDash?.(self.x, self.z, Math.atan2(dashDx, dashDz));
         if (s.echoStep) self.onEcho?.(self.x, self.z, self.facing); // the run leaves a ghost here
       }
+      // The guard comes up at once, cutting a swing short; a dash or a skill drops it.
+      if (counterT > 0) counterT -= dt;
+      parryT -= dt; guardRest -= dt;
+      const free = dashT <= 0 && skillT <= 0 && !busy() && !jobs.some((j) => j.hold);
+      if (free && guardT < 0 && (input.pressed.has("guard") || input.held.has("guard"))) {
+        guardT = 0;
+        parryT = guardRest <= 0 ? GUARD.parry + self.grace : 0;
+        guardRest = GUARD.again;
+        swingT = 0; hitDone = true; airSwing = iai = false; combo = 0;
+      } else if (free && guardT >= 0 && (input.held.has("guard") || parryT > 0)) guardT += dt;
+      else guardT = -1;
       if (lungeT > 0) { // an air slash or the Samurai's draw carries the hero forward
         const k = lungeV * Math.min(dt, lungeT);
         moveCollide(self, Math.sin(self.facing) * k, Math.cos(self.facing) * k, R, room.solids, room.doors);
@@ -190,8 +218,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         if (dashT <= 0 && s.dashTrail) fx.fireStrip(dashX0, dashZ0, self.x, self.z);
       } else if (chargeT > 0) charge(dt, room, enemies, fx); // Skewer Charge carries the Spear forward
       else if (moving && !busy()) {
-        self.x += vx * s.moveSpeed * flowK * dt;
-        self.z += vz * s.moveSpeed * flowK * dt;
+        const v = s.moveSpeed * flowK * (guardT >= 0 ? GUARD.move : 1) * dt;
+        self.x += vx * v;
+        self.z += vz * v;
         if (swingT <= 0) self.facing = Math.atan2(vx, vz);
       }
       collide(self, R, room.solids, room.doors);
@@ -208,10 +237,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       const camAim = cam.firstPerson || self.shiftLock;
       if (swingT <= 0 && !busy()) {
         if (t) self.facing = Math.atan2(t.x - self.x, t.z - self.z); // locked on: face the target, strafe around it
+        else if (guardT >= 0 && nearest(list, GUARD.reach)[0]) { const e = nearest(list, GUARD.reach)[0]; self.facing = Math.atan2(e.x - self.x, e.z - self.z); } // the guard turns to the nearest enemy
         else if (camAim) self.facing = Math.atan2(fwd.x, fwd.z); // shift lock: the body looks where the camera does
       }
+      if (counterT > 0 && free && swingT <= 0 && (input.pressed.has("attack") || input.held.has("attack"))) counter(list, room);
       const inAir = self.y > groundAt(self.x, self.z, self.y, room.solids) + 0.3, A = JUMP.air;
-      if (swingT <= 0 && !busy() && !jobs.some((j) => j.hold) && input.held.has("attack") && !(inAir && M && airSlashes <= 0)) {
+      if (swingT <= 0 && guardT < 0 && !busy() && !jobs.some((j) => j.hold) && input.held.has("attack") && !(inAir && M && airSlashes <= 0)) {
         // Aim: the locked target first; with shift lock (or in first person) the camera's forward, nudged to
         // the assist target; otherwise where the hero moves or faces. With no target, magnetism snaps to the
         // nearest enemy within 1.5x melee range (a shot's whole range) and +-60 degrees.
@@ -377,6 +408,87 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   function land() { onGround = true; airJumps = self.stats.jumps - 1; airSlashes = self.stats.jumps; anim.wingT = -1; }
   const bladeColor = () => (self.stats.emberBlade ? EMBER : glow);
 
+  // A blow from `from` (an enemy or a shot) lands on a hero who can be hit: parried, clashed, blocked, or not met.
+  function meet(from) {
+    const shot = from.from === "enemy", M = kit.melee, to = Math.atan2(from.x - self.x, from.z - self.z);
+    const say = (how, sound) => { E?.onSound?.(sound); self.onGuard?.(how); };
+    const spark = (r) => FX?.shared("clash", self.x + Math.sin(to) * 0.7, self.y + 1.2, self.z + Math.cos(to) * 0.7, r);
+    if (parryT > 0) {
+      parryT = guardRest = 0; // the next blow can be parried at once too
+      iT = 0.3; counterT = GUARD.counterT; foe = shot ? null : from;
+      self.facing = to;
+      spark(1);
+      say("parry", "parry");
+      if (!shot) { E.stagger?.(from, GUARD.stagger); return "parry"; }
+      const list = E?.list() ?? [], back = { x: -from.dx, z: -from.dz }, e = list[pickTarget(self, back, list, false)]; // back at whoever stands where it came from
+      const l = Math.hypot(back.x, back.z) || 1, dx = e ? e.x - from.x : back.x / l, dz = e ? e.z - from.z : back.z / l, d = Math.hypot(dx, dz) || 1;
+      Object.assign(from, { from: "hero", dx: dx / d, dz: dz / d, speed: from.speed * 1.5, dmg: from.dmg * 2, slope: e ? (e.y + 1 - from.y) / d : 0, home: 0, t: 0, hit: landShot });
+      return "parry";
+    }
+    if (guardT >= 0 && inSwing(self, from, 99, GUARD.arcDeg)) {
+      spark(0.5);
+      shove(to, 0.35);
+      say("block", "block");
+      return "block";
+    }
+    // Blade on blade: a swing at its hit as the enemy's lands.
+    if (!shot && M && swingT > 0 && !airSwing && Math.abs(swingT - hitAt) <= GUARD.clash * swingDur && inSwing(self, from, 99, 120)) {
+      iT = 0.25;
+      spark(0.8);
+      shove(to, 0.5);
+      E.shove?.(from, from.x - self.x, from.z - self.z, 20); // heavy enough to make it falter
+      say("clash", "clash");
+      return "clash";
+    }
+    return "";
+  }
+  const shove = (to, d) => { if (RM) moveCollide(self, -Math.sin(to) * d, -Math.cos(to) * d, R, RM.solids, RM.doors); };
+  // The hero's own answer to a parry (combat.js counter), struck at once; the swing pose follows through.
+  function counter(list, room) {
+    const C = kit.counter, e = foe?.alive ? foe : nearest(list, 8)[0];
+    counterT = parryT = 0; guardT = -1; foe = null;
+    if (e) {
+      self.facing = Math.atan2(e.x - self.x, e.z - self.z);
+      if (C.behind) stepBehind(e, room);
+      else if (C.lunge) { const d = Math.max(0, Math.min(C.lunge, dist(e) - e.radius - 1)); FX.afterimage(self.x, self.z, self.facing); moveCollide(self, Math.sin(self.facing) * d, Math.cos(self.facing) * d, R, room.solids, room.doors); }
+    }
+    px = self.x; pz = self.z; // a step this quick is not a run
+    iT = Math.max(iT, 0.3);
+    const M = kit.melee;
+    swingDur = swingT = 0.4; hitAt = swingDur * 0.7; hitDone = true; airSwing = false; sinceSwing = 0;
+    iai = !!M?.iai; combo = M ? M.combo.length - 1 : 0;
+    self.onSound?.("swing", kit.id); self.onSound?.("skill", kit.id);
+    let landed = 0;
+    killed = false;
+    if (C.shots) for (let n = 0; n < C.shots; n++) {
+      const a = self.facing + (n - (C.shots - 1) / 2) * 0.17;
+      self.projectiles?.fire({ x: self.x + Math.sin(a) * 0.4, z: self.z + Math.cos(a) * 0.4, dx: Math.sin(a), dz: Math.cos(a), speed: kit.shot.speed, dmg: C.dmg, from: "hero", kind: "bolt", y: self.y + 1.2, hit: landShot });
+    } else {
+      if (C.slow) FX.zap(self.x, self.z, C.range); else FX.slash(self.x, self.z, self.facing, C.range, C.arcDeg, bladeColor(), 0.35, self.y + 1);
+      for (let j = list.length - 1; j >= 0; j--) {
+        const q = list[j];
+        if (!q.alive || !reachY(q, self.y, true) || !inSwing(self, q, C.range + q.radius, C.arcDeg)) continue;
+        const d = strike(q, C.dmg, E, FX);
+        landed = Math.max(landed, d);
+        if (d && C.push) E.shove?.(q, q.x - self.x, q.z - self.z, C.push);
+        if (d && C.slow && q.alive) { E.slow?.(q, C.slow); FX.frost(q.x, q.z); }
+      }
+    }
+    if (C.kick) shove(self.facing, C.kick);
+    if (landed) self.onHitLanded?.(landed, true, killed);
+  }
+  // A blink to just behind e, facing it (Shadow Flurry, Shadowstep).
+  function stepBehind(e, room) {
+    const back = e.radius + 0.7;
+    FX.afterimage(self.x, self.z, self.facing);
+    self.x = e.x - Math.sin(e.facing ?? 0) * back; self.z = e.z - Math.cos(e.facing ?? 0) * back;
+    self.y = Math.max(self.y, groundAt(self.x, self.z, self.y, room.solids));
+    collide(self, R, room.solids, room.doors);
+    self.facing = Math.atan2(e.x - self.x, e.z - self.z);
+    px = self.x; pz = self.z; // a blink is not a run
+    return back;
+  }
+
   // Strikes every living enemy within r of (x, z); low: only those a ground swing reaches. Returns the most dealt to one.
   function blast(x, z, r, dmg, low = false) {
     const list = E.list();
@@ -410,13 +522,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         if (!e || F.n-- <= 0) flurry = null;
         else {
           F.seen.push(F.last = e);
-          const back = e.radius + 0.7;
-          FX.afterimage(self.x, self.z, self.facing);
-          self.x = e.x - Math.sin(e.facing ?? 0) * back; self.z = e.z - Math.cos(e.facing ?? 0) * back;
-          self.y = Math.max(self.y, groundAt(self.x, self.z, self.y, room.solids));
-          collide(self, R, room.solids, room.doors);
-          self.facing = Math.atan2(e.x - self.x, e.z - self.z);
-          px = self.x; pz = self.z; // a blink is not a run
+          const back = stepBehind(e, room);
           FX.slash(self.x, self.z, self.facing, back + 0.8, 130, bladeColor(), 0.16, self.y + 1, F.n % 2 ? 0.7 : Math.PI - 0.7);
           FX.backstab(e.x, e.z);
           self.onSound?.("swing", kit.id);
@@ -494,6 +600,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     if (o) { FX.tracer(e.x, e.z, o.x, o.z, bladeColor(), 1.2); strike(o, kit.shot.dmg, E, FX); } // Ricochet
     return d;
   });
+  const landShot = asMe((e, p) => strike(e, p.dmg, E, FX));
   // The Mage's orbs: fire burns, frost slows, spark jumps on; with Prism each does all three.
   const spellHit = asMe((e, p) => {
     const S = kit.shot, s = self.stats, is = (k) => s.prism || p.kind === k;
@@ -585,6 +692,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     if (skillT > 0) { a.action = "skill"; a.p = 1 - skillT / skillDur; a.combo = 0; }
     else if (a.cut > 0) { a.action = "skill"; a.p = 1 - a.cut / 0.3; a.combo = 1; }
     else if (swingT > 0) { a.action = airSwing ? "airslash" : "swing"; a.p = 1 - swingT / swingDur; a.combo = airSwing ? 0 : iai ? 3 : combo; a.hitFrac = 1 - hitAt / swingDur; } // a swing under a dash keeps its pose and trail
+    else if (guardT >= 0) { a.action = "guard"; a.p = Math.min(0.5, 0.04 + guardT * 2); a.combo = 0; } // up in a tenth of a second, then held
     else if (dashT > 0) { a.action = "dash"; a.p = 1 - dashT / HERO.dashTime; }
     else { a.action = "none"; a.p = 0; }
     if (a.action !== lastAction) { copyPose(pose, from); fadeT = FADE; lastAction = a.action; } // e.g. a dash mid-swing
@@ -604,7 +712,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   const TARGET_RANGE = 20;
   const dist = (e) => Math.hypot(e.x - self.x, e.z - self.z);
   // Living enemies within lock range, nearest first (only on a Target press or a re-pick: allocation is fine).
-  const nearest = (list) => list.filter((e) => e.alive && !e.immune && dist(e) <= TARGET_RANGE).sort((a, b) => dist(a) - dist(b)); // not a burrower underground
+  const nearest = (list, range = TARGET_RANGE) => list.filter((e) => e.alive && !e.immune && dist(e) <= range).sort((a, b) => dist(a) - dist(b)); // not a burrower underground
   // Keeps the lock valid. Manual: a dead or far target lets go. Auto with lock-on: a dead or far target
   // (or none) re-picks the nearest, and every half second it switches to an enemy clearly closer.
   let repickT = 0;

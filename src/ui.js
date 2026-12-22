@@ -44,7 +44,7 @@ export function makeButtons(defs) {
   });
 }
 
-export function updateHud({ hp, maxHp, motes, skillCd, dash, perks, perksRev, shopOk }) {
+export function updateHud({ hp, maxHp, motes, skillCd, dash, counter, perks, perksRev, shopOk }) {
   const hpI = Math.ceil(hp);
   if (hpBar._hp !== hpI || hpBar._max !== maxHp) { // only when health changes: no per-frame work
     hpBar._hp = hpI; hpBar._max = maxHp;
@@ -60,6 +60,11 @@ export function updateHud({ hp, maxHp, motes, skillCd, dash, perks, perksRev, sh
   if (btns.dash) {
     set(btns.dash.sub, `\u00d7${dash}`);
     btns.dash.b.classList.toggle("off", dash < 1);
+  }
+  if (btns.attack && btns.attack._c !== counter) { // after a parry
+    btns.attack._c = counter;
+    btns.attack.b.firstChild.textContent = counter ? "Counter" : "Attack";
+    btns.attack.b.classList.toggle("on", !!counter);
   }
   if (btns.skill) {
     set(btns.skill.sub, skillCd > 0 ? skillCd.toFixed(1) : "");
@@ -350,7 +355,7 @@ export function showHeroes(current, onPick) {
     cards.forEach((c, i) => { c.classList.toggle("on", KIT_IDS[i] === shown); c.classList.toggle("rare", KIT_IDS[i] === current); });
     art.replaceChildren(spin("hero:" + shown, 150, 170));
     info.replaceChildren(el("h2", "", k.name));
-    for (const [label, v] of [["Health", String(k.hp)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text]]) {
+    for (const [label, v] of [["Health", String(k.hp)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text], ["Counter", k.counter.text]]) {
       const r = el("div", "stat");
       r.append(el("span", "", label), el("b", "", v));
       info.append(r);

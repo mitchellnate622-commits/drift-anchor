@@ -26,8 +26,11 @@ circle(ringStart, SPIN_FROM);
 // The Archer's bow: carried low, raised near the middle of the view while shooting (hero.anim ready).
 const BOW_REST = [0.3, -0.26, -0.62, 0.1, 0, -0.1], BOW_AIM = [0.13, -0.1, -0.66, 0, 0, 0.05];
 
+const FP_GUARD = [0.1, -0.2, -0.48, 0.15, 0.85, -1.0]; // across the view
+
 export function fpHand(a, out) {
   const p = a.p ?? 0, h = Math.min(0.85, Math.max(0.15, a.hitFrac ?? 0.4));
+  if (a.action === "guard") return mix(out, a.kit === "archer" ? BOW_REST : FP_REST, FP_GUARD, ease(clamp01(p / 0.2)));
   if (a.kit === "archer") {
     const skill = a.action === "skill", hit = skill ? 0.45 : h, shot = skill || a.action === "swing";
     const up = Math.max(a.ready ?? 0, shot ? ease(clamp01(p / 0.2)) * ease(clamp01((1 - p) / 0.3)) : 0);

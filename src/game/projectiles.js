@@ -111,8 +111,8 @@ export function createProjectiles(scene, cap) {
         if (p.t > LIFE || inSolid(p, room) || p.y < 0.05 || p.y > 6) { p.land?.(null, p); kill(i); continue; } // floor and ceiling too
         if (p.from === "enemy") {
           // A shot hits where it meets the body: aimed at a hero mid-air it hits; one loosed low passes under a jump.
-          if (many) { for (const h of hero) if (!h.dead && inBody(h, p.y) && Math.hypot(h.x - p.x, h.z - p.z) < HIT_R) { h.hit(p.dmg); kill(i); break; } }
-          else if (!hero.dead && inBody(hero, p.y) && Math.hypot(hero.x - p.x, hero.z - p.z) < HIT_R) { hero.hit(p.dmg); kill(i); }
+          if (many) { for (const h of hero) if (!h.dead && inBody(h, p.y) && Math.hypot(h.x - p.x, h.z - p.z) < HIT_R) { if (!h.hit(p.dmg, p)) kill(i); break; } }
+          else if (!hero.dead && inBody(hero, p.y) && Math.hypot(hero.x - p.x, hero.z - p.z) < HIT_R) { if (!hero.hit(p.dmg, p)) kill(i); }
           continue;
         }
         const list = enemies.list();

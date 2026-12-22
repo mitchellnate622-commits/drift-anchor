@@ -26,6 +26,8 @@ The game streams the MP3s in the browser from `https://sfxmint.com/dl/<name>.mp3
 | rocket | [rocket-launcher-02](https://sfxmint.com/sounds/rocket-launcher-02) |
 | boom | [impact-explosion-08](https://sfxmint.com/sounds/impact-explosion-08) |
 | parry | [katana-01](https://sfxmint.com/sounds/katana-01) |
+| block | [shield-block-09](https://sfxmint.com/sounds/shield-block-09) |
+| clash | [sword-clash-02](https://sfxmint.com/sounds/sword-clash-02) |
 | hit | [impact-sword-23](https://sfxmint.com/sounds/impact-sword-23) |
 | dash | [spin-03](https://sfxmint.com/sounds/spin-03) |
 | hurt | [character-emote-17](https://sfxmint.com/sounds/character-emote-17) |

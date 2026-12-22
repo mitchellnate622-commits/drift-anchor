@@ -121,3 +121,13 @@ test("a shove slides an enemy back and a heavy one makes it falter; bosses and g
   const x0 = k.z; en.update(1 / 60, { ...far, x: 5, z: 0 }, room, noop, noop);
   assert.equal(k.x, 0); // faltering: no step toward the hero
 });
+
+test("a parried enemy stands open; a boss only on every third parry", () => {
+  const en = createEnemies({ add() {} });
+  const k = en.spawn("knight", 0, 0), b = en.spawn("hollow_regent", 5, 0);
+  en.stagger(k, 1.4); en.stagger(b, 1.4); en.stagger(b, 1.4);
+  assert.equal(k.falterT, 1.4);
+  assert.ok(!(b.falterT > 0));
+  en.stagger(b, 1.4);
+  assert.ok(b.falterT > 2);
+});

@@ -192,3 +192,79 @@ test("a perfect dodge: dashing through a blow makes the next hit deal half again
   for (let i = 0; i < 70; i++) step(["attack"]);
   assert.deepEqual(dealt.slice(0, 2), [18, 12]);
 });
+
+// ---- Guard, parry, clash and the counters.
+const { GUARD } = await import("../src/core/combat.js");
+// A hero facing one enemy at (0, 1.6); run(t, held, pressed) plays on.
+function duel(kind = "wanderer") {
+  const hits = [], stagger = [], met = [], shots = [], e = { x: 0, z: 1.6, y: 0, facing: Math.PI, radius: 0.5, hp: 500, maxHp: 500, alive: true, kind: "knight" };
+  const enemies = { list: () => [e], stagger: (q, t) => stagger.push(t), shove() {}, slow(q, t) { q.slowT = t; }, damage(q, n) { hits.push(n); } };
+  const h = createHero({ add() {}, remove() {} }, computeStats({}, [], kind), { next: () => 0.99 }, kind);
+  h.projectiles = { fire(o) { shots.push(o); return true; } };
+  h.onGuard = (how) => met.push(how);
+  h.place(0, 0, 0);
+  const run = (t, held = [], pressed = []) => { for (let i = 0; i < Math.round(t * 60); i++) h.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(held), pressed: new Set(i ? [] : pressed) }, cam, room, enemies, fx); };
+  run(0.02);
+  return { h, e, run, hits, stagger, met, shots, lost: () => h.stats.maxHp - h.hp };
+}
+
+test("guard: a fresh press parries, held on it blocks most of the blow, from behind nothing", () => {
+  const p = duel();
+  p.run(0.1, ["guard"], ["guard"]); p.h.hit(20, p.e);
+  assert.equal(p.lost(), 0);
+  assert.deepEqual([p.met, p.stagger], [["parry"], [GUARD.stagger]]);
+  const b = duel();
+  b.run(0.5, ["guard"], ["guard"]); b.h.hit(20, b.e);
+  assert.deepEqual([b.lost(), b.met], [6, ["block"]]);
+  b.h.hit(20, { ...b.e, z: -3 });
+  assert.equal(b.lost(), 26);
+  b.h.hit(20); // a ground attack
+  assert.equal(b.lost(), 46);
+});
+
+test("a tap is enough to parry; tapping again and again is not", () => {
+  const p = duel();
+  p.run(0.02, [], ["guard"]); p.run(0.15); p.h.hit(20, p.e);
+  assert.equal(p.lost(), 0);
+  const m = duel();
+  m.run(0.3, ["guard"], ["guard"]); m.run(0.05); m.run(0.05, ["guard"], ["guard"]); m.h.hit(20, m.e);
+  assert.equal(m.met[0], "block");
+});
+
+test("no attack and slow steps while the guard is up", () => {
+  const p = duel();
+  p.run(0.6, ["guard", "attack"], ["guard"]);
+  assert.equal(p.hits.length, 0);
+  assert.equal(p.h.anim.action, "guard");
+});
+
+test("each hero counters a parry in its own way, once, then attacks as usual", () => {
+  for (const [kind, K] of Object.entries(KITS)) {
+    const p = duel(kind);
+    p.run(0.05, ["guard"], ["guard"]); p.h.hit(20, p.e);
+    assert.ok(p.h.countering, kind);
+    p.run(0.02, ["attack"], ["attack"]);
+    if (K.counter.shots) assert.equal(p.shots.filter((s) => s.dmg === K.counter.dmg).length, 5, kind);
+    else assert.deepEqual(p.hits, [K.counter.dmg], kind);
+    if (K.counter.behind) assert.ok(p.h.z > p.e.z, "behind it");
+    if (K.counter.slow) assert.equal(p.e.slowT, 3);
+    assert.ok(!p.h.countering, kind);
+  }
+});
+
+test("a parried shot flies back, twice as hard; a blocked one is spent", () => {
+  const p = duel(), shot = { x: 0, z: 0.5, y: 1.2, dx: 0, dz: -1, speed: 12, dmg: 8, from: "enemy", home: 1, slope: 0, t: 1 };
+  p.run(0.05, ["guard"], ["guard"]);
+  assert.equal(p.h.hit(8, shot), true);
+  assert.deepEqual([shot.from, shot.dmg, shot.dz, shot.home], ["hero", 16, 1, 0]);
+  const b = duel();
+  b.run(0.5, ["guard"], ["guard"]);
+  assert.ok(!b.h.hit(8, { ...shot, from: "enemy", dz: -1 }));
+  assert.ok(b.lost() > 0);
+});
+
+test("blades clash when a swing and a blow land together", () => {
+  const at = (t) => { const p = duel(); p.run(t, ["attack"]); p.h.hit(20, p.e); return [p.met[0], p.lost()]; };
+  assert.deepEqual(at(0.17), ["clash", 0]); // the slash hits at 0.18 s
+  assert.deepEqual(at(0.05), [undefined, 20]);
+});

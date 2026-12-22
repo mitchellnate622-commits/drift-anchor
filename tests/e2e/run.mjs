@@ -157,6 +157,54 @@ const scenarios = {
     assert(app.display === "fullscreen" && app.orientation === "landscape" && app.icons.length >= 2 && app.icons.every((c) => c === 200), "a fullscreen landscape app with icons");
     assert(app.apple === "yes" && app.touch === 200, "iPhone home-screen app tags and icon");
   },
+  // Guard: a tap as the glint shows parries a knight, Attack turns into the counter; held, the guard lets a little through.
+  async parry(page, h) {
+    await h.waitReady();
+    // Presses guard once the knight's wind-up is `at` done; resolves when its blow has been met.
+    const meet = (at) => page.evaluate((at) => new Promise((ok, no) => {
+      const G = window.__game, b = G.buttons().find((x) => x.id === "guard"), t0 = performance.now();
+      G.clearAll(); G.placeHero(0, 0, 0); G.camera.preset("third"); G.camera.yaw = 0.5; G.spawnAt("knight", 0, 1.4); G.wake();
+      const hp0 = G.hero().hp;
+      let down = false;
+      const tick = () => {
+        const st = G.enemyState("knight");
+        if (!down && st === "windup" && G.enemyProgress("knight") >= at) { down = true; G.simulateTouch("start", 2, b.x, b.y); }
+        if (down && (st === "strike" || st === "recover")) return ok({ lost: hp0 - G.hero().hp, action: G.hero.anim.action });
+        if (performance.now() - t0 > 9000) return no(new Error(`no blow: ${st}`));
+        requestAnimationFrame(tick);
+      };
+      tick();
+    }), at);
+    const up = () => page.evaluate(() => window.__game.simulateTouch("end", 2));
+    const label = () => page.evaluate(() => [...document.querySelectorAll(".btn")].map((b) => b.firstChild.textContent));
+    const held = await meet(0.02);
+    console.log("held", JSON.stringify(held));
+    assert(held.lost === 4 && held.action === "guard", "a held guard lets 30% of 12 through");
+    await h.shot("block");
+    await up();
+    await page.waitForTimeout(900);
+    const tap = await meet(0.75);
+    console.log("tap", JSON.stringify(tap));
+    assert(tap.lost === 0, "a tap just before the blow parries it");
+    // The counter window is short, so the page itself answers: the button's name, then Attack.
+    const seen = await page.evaluate(() => new Promise((ok) => {
+      const G = window.__game, b = G.buttons().find((x) => x.id === "attack"), t0 = performance.now(), names = () => [...document.querySelectorAll(".btn")].map((q) => q.firstChild.textContent);
+      G.simulateTouch("end", 2);
+      let saw = false;
+      const tick = () => {
+        if (!saw && names().includes("Counter")) { saw = true; G.simulateTouch("start", 3, b.x, b.y); }
+        const hp = G.enemies().find((e) => e.kind === "knight")?.hp ?? 0;
+        if (hp < 40 || performance.now() - t0 > 6000) return ok({ saw, hp });
+        requestAnimationFrame(tick);
+      };
+      tick();
+    }));
+    await h.shot("counter");
+    await page.evaluate(() => window.__game.simulateTouch("end", 3));
+    console.log("counter", JSON.stringify(seen));
+    assert(seen.saw && seen.hp <= 4, "Attack becomes the counter: 36 to the knight");
+    assert(!(await label()).includes("Counter"), "one counter to a parry");
+  },
   // Archers and gargoyles reach a hero in the air: the archer aims at it mid-jump, the gargoyle swoops to its height.
   async airborne(page, h) {
     await h.waitReady();
@@ -1347,6 +1395,26 @@ const scenarios = {
     const heard = await seen, left = await page.evaluate(() => window.__game.enemies().filter((e) => e.hp > 0).length);
     console.log("guest", kind, JSON.stringify({ heard, left }));
     assert(left === 0, "the guest's skill lands on the host");
+    // A guest's parry: the host judges it, the guest's Attack becomes the counter, and that lands on the host.
+    await page.evaluate(([x, z]) => window.__game.spawnAt("golem", x, z - 2), await g.evaluate(() => { const m = window.__game.hero(); return [m.x, m.z]; }));
+    await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "golem"), null, { timeout: 5000 });
+    const id = await page.evaluate(() => window.__game.coop.players().find((p) => p.id !== "host").id), hp0 = (await g.evaluate(() => window.__game.hero())).hp;
+    const cut = page.evaluate((id) => window.__game.coop.cutWhenGuarding(id, 20), id);
+    const saw = g.evaluate(() => new Promise((ok) => { // the guest's page answers as soon as it reads Counter
+      const G = window.__game, b = Object.fromEntries(G.buttons().map((q) => [q.id, q])), t0 = performance.now();
+      G.simulateTouch("start", 5, b.guard.x, b.guard.y);
+      const f = () => {
+        const on = [...document.querySelectorAll(".btn")].some((q) => q.firstChild.textContent === "Counter");
+        if (!on && performance.now() - t0 < 5000) return requestAnimationFrame(f);
+        G.simulateTouch("end", 5); if (on) G.simulateTouch("start", 6, b.attack.x, b.attack.y);
+        ok(on);
+      };
+      f();
+    }));
+    assert(await cut === hp0, "a guest's fresh guard parries on the host");
+    assert(await saw, "the guest sees Counter");
+    await page.waitForFunction(() => { const e = window.__game.enemies().find((q) => q.kind === "golem"); return !e || e.hp < 70; }, null, { timeout: 5000 });
+    await press(g, "attack", false, 6);
     if (kind === "Marksman") assert(heard.includes("boom"), "the guest hears the rocket land");
     assert(!gErrs.length, `guest errors: ${gErrs}`);
   },
@@ -2209,7 +2277,7 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["coop-heroes", "full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
+  const low = ["parry", "coop-heroes", "full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
   const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);

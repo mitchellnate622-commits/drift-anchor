@@ -135,6 +135,7 @@ const kick = (p, h) => (p > h ? Math.sin(Math.min(1, (p - h) / 0.3) * Math.PI) :
 // Returns false for what they share with the Wanderer.
 function kitAction(kit, q, action, p, c, h) {
   const u = swingCurve(p, h), f = Math.max(0, u);
+  if (action === "guard") { blockPose(kit, q); return true; }
   if (kit === "archer") {
     if (action !== "swing" && action !== "skill") return false;
     const sk = action === "skill", hit = sk ? 0.45 : h, d = p < hit ? smooth(p / hit) : 0; // Arrow Rain: loosed high
@@ -245,6 +246,17 @@ function kitAction(kit, q, action, p, c, h) {
     return true;
   }
   return false;
+}
+// The guard up: knees bent, the weapon across the body (a staff upright, daggers and fists crossed).
+function blockPose(kit, q) {
+  q.lean = 0.1; q.y = -0.14; q.lThigh.x = -0.6; q.lShin.x = 0.7; q.rThigh.x = 0.4; q.rShin.x = 0.3;
+  turnTo(q, 0); q.spine.x = q.pull = q.grab = q.slide = q.alt = 0;
+  if (kit === "monk") { fist(q, "r", 0.06, 0.52, 0.3); fist(q, "l", -0.06, 0.4, 0.36); return; }
+  if (kit === "rogue") { fist(q, "r", 0.1, 0.36, 0.34); fist(q, "l", -0.1, 0.42, 0.4); return; }
+  if (kit === "archer") { bowDraw(q, 0, 0); turnTo(q, -0.4); return; }
+  if (kit === "mage") { fist(q, "r", -0.06, 0.32, 0.42); aim(q, -1.4, 0.3); fist(q, "l", 0.12, 0.42, 0.4); return; }
+  fist(q, "r", -0.24, 0.34, 0.34); aim(q, kit === "wanderer" ? -1.05 : -0.45, 1.25); // his blade sits lower on its hilt
+  if (kit === "spear") q.slide = -0.2;
 }
 // One dagger across at chest height: from out wide on its own side to past the middle, the chest turning with it.
 function slashArm(q, side, k, u) {

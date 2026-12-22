@@ -1,4 +1,10 @@
 export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 2 };
+// Guard. A press parries any blade or shot that lands within `parry` s (`grace` more for a co-op guest, whose press
+// arrives late); pressing again within `again` s only blocks. Held, it blocks from the front: `chip` of the damage gets
+// through, at `move` of the walking speed. A parry staggers the attacker for `stagger` s and opens the hero's counter
+// for `counterT` s; a boss staggers on every `posture`-th parry, for `bossStagger` s. clash: the share of a swing on
+// each side of its hit in which it meets an enemy's blade. Ground attacks (the rings) can't be guarded: jump or dash.
+export const GUARD = { parry: 0.25, grace: 0.12, again: 0.5, arcDeg: 200, chip: 0.3, move: 0.45, reach: 5, counterT: 1.5, stagger: 1.4, posture: 3, bossStagger: 2.2, clash: 0.12 };
 // Jump: up at v m/s under gravity g (about 1.6 m high, 0.75 s in the air: clears the 1.1 m blocks with room). Attack in the air: one air slash per
 // jump, a flat sweep that lunges forward (lunge m/s for lungeT s) and lifts the hero (vy at least lift); it hits
 // fliers too (hits are judged flat).
@@ -60,6 +66,18 @@ export const KITS = {
     skill: { kind: "well", name: "Gravity Well", dmg: 40, radius: 4.5, blast: 3, time: 1.1, pull: 4.5, range: 10, cd: 9, text: "Gravity Well: drags enemies within 4.5 m together, then bursts for 40." },
     text: "Orbs that take turns: fire burns, frost slows, spark jumps to another enemy." },
 };
+// Each hero's counter: Attack after a parry. dmg to everything within range and arcDeg of the hero, at once.
+// lunge: the most it closes in first (m); behind: from behind the enemy; push: how hard it throws them (as that much
+// damage would); slow: s of frost; shots: a fan of that many arrows instead; kick: m thrown back.
+const counter = (id, name, text, move) => { KITS[id].counter = { name, text: `Parry, then attack. ${name}: ${text}`, ...move }; };
+counter("wanderer", "Rift Cleave", "a great cut all round for 36.", { dmg: 36, range: 3.2, arcDeg: 360, lunge: 1.5 });
+counter("archer", "Point-Blank Fan", "5 arrows at once, 14 each.", { dmg: 14, range: 14, arcDeg: 0, shots: 5, kick: 1.5 });
+counter("rogue", "Shadowstep", "behind the enemy, a stab for 44.", { dmg: 44, range: 2, arcDeg: 90, behind: true });
+counter("spear", "Impale", "a lunge through everything ahead for 40.", { dmg: 40, range: 5, arcDeg: 30, lunge: 2.5 });
+counter("monk", "Iron Palm", "34, and the enemy is thrown back.", { dmg: 34, range: 2.6, arcDeg: 100, lunge: 1.5, push: 60 });
+counter("marksman", "Hip Fire", "a blast for 45 to everything close ahead.", { dmg: 45, range: 4, arcDeg: 60, push: 60, kick: 1.2 });
+counter("samurai", "Severing Draw", "one long cut for 50.", { dmg: 50, range: 3.6, arcDeg: 150, lunge: 2.5 });
+counter("mage", "Frost Nova", "26 to everything within 3.5 m, slowed for 3 s.", { dmg: 26, range: 3.5, arcDeg: 360, slow: 3 });
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
 export const perHit = (v, i) => (Array.isArray(v) ? v[i] : v); // a melee number for combo hit i

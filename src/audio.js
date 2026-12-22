@@ -5,7 +5,7 @@ const FILES = {
   "swing:monk": ["throw-whoosh-04", 0.6, 65], "swing:marksman": ["magic-scifi-laser-64", 0.35, 15], "swing:samurai": ["katana-07", 0.5, 10], "swing:mage": ["magic-wand-08", 0.4, 0],
   "skill:wanderer": ["energy-burst-02", 0.5, 0], "skill:archer": ["bow-draw-10", 0.6, 60], "skill:rogue": ["cartoon-poof-05", 0.6, 130], "skill:spear": ["transition-whoosh-80", 0.5, 10],
   "skill:monk": ["impact-punch-77", 0.7, 15], "skill:samurai": ["impact-sword-draw-02", 0.5, 0], "skill:mage": ["magic-debuff-09", 0.45, 5],
-  rocket: ["rocket-launcher-02", 0.7, 5], boom: ["impact-explosion-08", 0.8, 0], parry: ["katana-01", 0.8, 5],
+  rocket: ["rocket-launcher-02", 0.7, 5], boom: ["impact-explosion-08", 0.8, 0], parry: ["katana-01", 0.8, 5], block: ["shield-block-09", 0.6, 20], clash: ["sword-clash-02", 0.7, 5],
   hit: ["impact-sword-23", 0.3, 0], dash: ["spin-03", 0.4, 20], hurt: ["character-emote-17", 0.5, 60], kill: ["rock-crumbling-04", 0.4, 20], door: ["door-open-56", 0.5, 45],
   pickup: ["magic-sparkle-04", 0.45, 0], coin: ["retro-game-coin-52", 0.4, 0], boss: ["monster-roar-13", 0.8, 10], rumble: ["earth-spell-07", 0.8, 0],
 };
@@ -24,6 +24,8 @@ const SOUNDS = {
   rocket: ["noise", 900, 200, 0.4, 0.5],
   boom: ["noise", 220, 40, 0.6, 0.7],
   parry: ["square", 1300, 700, 0.14, 0.14],
+  block: ["square", 300, 140, 0.1, 0.14],
+  clash: ["square", 900, 500, 0.18, 0.14],
   boss: ["sawtooth", 70, 38, 1.1, 0.22],
   rumble: ["noise", 160, 40, 0.6, 0.6], // the Hollow Deep: something bursting up through the rock
 };

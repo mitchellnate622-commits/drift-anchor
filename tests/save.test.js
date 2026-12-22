@@ -50,7 +50,7 @@ test("migrate converts v1 once", () => {
 
 test("migrate keeps good data", () => {
   const good = { version: 2, rev: 9, tokens: 12, boons: ["lucky_coin"], runs: 4, wins: 1, bestiary: { knight: 4, deep_maw: 1 }, hero: "spear", name: "Nate",
-    settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top", shiftLock: true, targeting: "manual", keys: { ...DEFAULT_KEYS, dash: "e", camera: "q" } } };
+    settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top", shiftLock: true, targeting: "manual", keys: { ...DEFAULT_KEYS, guard: "f", dash: "e", camera: "q" } } };
   assert.deepEqual(migrate(good), good);
 });
 

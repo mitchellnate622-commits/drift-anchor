@@ -338,7 +338,13 @@ export function createFx(scene, caps, ghost = null) {
     // A knight's wind-up: a star on its blade at height y.
     glint(x, y, z) {
       const f = add(GLINT, 0.25, x, z);
-      if (f) f.x1 = y;
+      if (f) { f.x1 = y; f.r = 1; }
+    },
+    // Steel on steel: a parry, a block or a clash; r (0.5..1) its size.
+    clash(x, y, z, r) {
+      const f = add(GLINT, 0.18 + 0.12 * r, x, z);
+      if (f) { f.x1 = y; f.r = 1 + 1.6 * r; }
+      self.hitSpark(x, z, 30 * r);
     },
     // An archer's draw: a line from the bow to its aim point, alpha p. Drawn for one frame: call it every frame.
     bowLine(fromX, fromZ, toX, toZ, p) {
@@ -516,7 +522,7 @@ export function createFx(scene, caps, ghost = null) {
           ring(f.x, f.z, Math.max(0.05, f.r * (0.3 + 0.7 * (1 - k * k))), 1.4 * k, 0.75, 0.9, 1);
         } else if (f.kind === GLINT) {
           const s = Math.sin(Math.PI * Math.min(1, p * 1.6)); // flares quickly, then dims
-          put(f.x, f.x1, f.z, 1.6 * s, 1.5 * s, 1.2 * s, 1.5 * s + 0.1, 1);
+          put(f.x, f.x1, f.z, 1.6 * s, 1.5 * s, 1.2 * s, (1.5 * s + 0.1) * f.r, 1);
         } else if (f.kind === STRIP) {
           for (let j = 0; j < PTS_PER; j++) {
             const u = j / (PTS_PER - 1), fl = (0.6 + 0.4 * Math.sin(f.t * 12 + j * 1.7)) * Math.min(1, k * 3);

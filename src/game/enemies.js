@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
-import { ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround, aimSlope, inBody, SHOT_Y, behind } from "../core/combat.js";
+import { GUARD, ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround, aimSlope, inBody, SHOT_Y, behind } from "../core/combat.js";
 import { collide } from "../core/collide.js";
 import { enemyPose, ACTIONS, GOBLIN_STAB, GOLEM_REC, TROLL_REC } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
@@ -11,7 +11,7 @@ const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shard
   goblin: 0.35, mage: 0.4, golem: 0.75, beetle: 0.3, troll: 1.1 };
 const SLOT = { bat: 3, goblin: 2, beetle: 3 }; // enemies per spawn slot (others 1)
 const DIE = 0.35, FLASH = 0.1, SQUASH = 0.12;
-const HEAVY = 18, SLIDE = 0.08; // damage that makes an enemy falter; the decay time (s) of a hit's push
+const HEAVY = 18, SLIDE = 0.08, TELL = 0.4; // damage that makes an enemy falter; the decay time (s) of a hit's push
 const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)]; // main.js indexes snapshots by this same order
 
 // One kind's crowd: an InstancedMesh and its outline, sharing the geometry (with the per-instance aPose) and the
@@ -191,7 +191,18 @@ export function createEnemies(scene, quality = "low") {
       if (self.puppet || !e.alive || e.immune || isBoss(e.kind) || e.kind === "golem") return;
       const l = Math.hypot(dx, dz) || 1, v = (dmg < HEAVY ? 0.15 : Math.min(1.2, 0.4 + dmg / 60)) / SLIDE; // metres over the slide's decay time
       e.kx = (dx / l) * v; e.kz = (dz / l) * v;
-      if (dmg >= HEAVY) e.falterT = 0.3;
+      if (dmg >= HEAVY) e.falterT = Math.max(e.falterT ?? 0, 0.3);
+    },
+    // Parried: e stands open for t s. A boss only on every GUARD.posture-th parry, a little longer.
+    stagger(e, t) {
+      if (self.puppet || !e.alive) return;
+      if (isBoss(e.kind)) {
+        e.posture = (e.posture ?? 0) + 1;
+        if (e.posture < GUARD.posture) return;
+        e.posture = 0; t = GUARD.bossStagger;
+        fx?.shared?.("ring", e.x, e.z, 1.6, t);
+      }
+      e.falterT = Math.max(e.falterT ?? 0, t);
     },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
     damage(e, n, burn = false, sure = false) { // sure: the whole hit lands (no crown or stone front)
@@ -376,6 +387,12 @@ export function createEnemies(scene, quality = "low") {
       } });
   }
 
+  // The glint that says "guard now": TELL s before the blow, on the weapon (ahead and to the side in the model, m).
+  function tell(e, dt, y, ahead, side) {
+    if (e.t > TELL || e.t + dt <= TELL) return;
+    const c = Math.cos(e.facing), s = Math.sin(e.facing);
+    fx?.glint(e.x + side * c + ahead * s, y, e.z - side * s + ahead * c);
+  }
   const AI = {
     knight(e, dt, hero) {
       const K = ENEMIES.knight, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
@@ -385,16 +402,15 @@ export function createEnemies(scene, quality = "low") {
         if (d > K.range) step(e, dx, dz, K.speed, dt);
         else {
           e.state = "windup"; e.t = K.windup;
-          const c = Math.cos(e.facing), s = Math.sin(e.facing); // a glint on the blade tip, model (0.42, 1.62, 0.53)
-          fx?.glint(e.x + 0.42 * c + 0.53 * s, 1.62, e.z - 0.42 * s + 0.53 * c);
         }
       } else if (e.state === "windup") {
         turn(e, hero.x, hero.z);
+        tell(e, dt, 1.62, 0.53, 0.42);
         e.y = 0.08 * Math.sin((1 - e.t / K.windup) * Math.PI); // a little hop as it raises the blade
         if (e.t <= 0) {
           e.y = 0;
           fx?.slash(e.x, e.z, e.facing, K.range, 90, "#ff5a4a", 0.18);
-          if (inSwing(e, hero, K.range + 0.4, 100) && !clears(hero, DODGE.blade)) hero.hit(K.dmg);
+          if (inSwing(e, hero, K.range + 0.4, 100) && !clears(hero, DODGE.blade)) hero.hit(K.dmg, e);
           e.state = "recover"; e.t = 0.7;
         }
       } else if (e.t <= 0) e.state = "move";
@@ -418,7 +434,7 @@ export function createEnemies(scene, quality = "low") {
         e.z += e.dz * G.speed * 2.2 * dt;
         e.facing = Math.atan2(e.dx, e.dz);
         e.y += ((hero.y ?? 0) + low - e.y) * Math.min(1, dt * 10); // dives to the hero's height: jumping won't shake it
-        if (!e.hitDone && Math.hypot(hero.x - e.x, hero.z - e.z) < 0.9 && inBody(hero, e.y - low + 0.9)) { e.hitDone = true; hero.hit(G.dmg); }
+        if (!e.hitDone && Math.hypot(hero.x - e.x, hero.z - e.z) < 0.9 && inBody(hero, e.y - low + 0.9)) { e.hitDone = true; hero.hit(G.dmg, e); }
         if (e.t <= 0) { e.state = "recover"; e.t = 0.8; }
       } else {
         e.y += (hover - e.y) * Math.min(1, dt * 3);
@@ -565,7 +581,7 @@ export function createEnemies(scene, quality = "low") {
         turn(e, hero.x, hero.z);
         if (e.t <= 0) {
           fx?.slash(e.x, e.z, e.facing, G.range, 70, "#b8ff5a", 0.14, 0.8);
-          if (inSwing(e, hero, G.range + 0.3, 80) && !clears(hero, DODGE.blade)) hero.hit(G.dmg);
+          if (inSwing(e, hero, G.range + 0.3, 80) && !clears(hero, DODGE.blade)) hero.hit(G.dmg, e);
           e.state = "recover"; e.t = GOBLIN_STAB;
         }
       } else if (e.state === "recover") {
@@ -632,7 +648,7 @@ export function createEnemies(scene, quality = "low") {
       } else if (e.state === "windup") {
         turn(e, hero.x, hero.z);
         if (e.t <= 0) {
-          if (d < B.range + 0.4 && !clearsGround(hero, DODGE.slam)) hero.hit(B.dmg); // height above the block it stands on
+          if (d < B.range + 0.4 && !clearsGround(hero, DODGE.slam)) hero.hit(B.dmg, e); // height above the block it stands on
           e.state = "recover"; e.t = B.cd;
         }
       } else {
@@ -665,9 +681,10 @@ export function createEnemies(scene, quality = "low") {
         }
       } else if (e.state === "sweep") {
         turn(e, hero.x, hero.z);
+        tell(e, dt, 2.4, 0.9, 0.6);
         if (e.t <= 0) {
           fx?.slash(e.x, e.z, e.facing, T.sweep.range, T.sweep.arc, "#9be05a", 0.3);
-          for (let i = 0; i < heroes.length; i++) { const h = heroes[i]; if (!h.dead && inSwing(e, h, T.sweep.range, T.sweep.arc) && !clears(h, DODGE.sweep)) h.hit(T.sweep.dmg); }
+          for (let i = 0; i < heroes.length; i++) { const h = heroes[i]; if (!h.dead && inSwing(e, h, T.sweep.range, T.sweep.arc) && !clears(h, DODGE.sweep)) h.hit(T.sweep.dmg, e); }
           e.state = "recover"; e.t = TROLL_REC; e.sweepCd = T.sweep.cd; e.threw = false;
         }
       } else if (e.state === "throw") {
@@ -698,9 +715,10 @@ export function createEnemies(scene, quality = "low") {
         }
       } else if (e.state === "sweep") {
         turn(e, hero.x, hero.z);
+        tell(e, dt, 2.4, 0.9, 0.6);
         if (e.t <= 0) {
           fx?.slash(e.x, e.z, e.facing, BOSS.sweep.range, 180, "#ff8a3d", 0.3);
-          for (const h of heroes) if (!h.dead && inSwing(e, h, BOSS.sweep.range, 180) && !clears(h, DODGE.sweep)) h.hit(BOSS.sweep.dmg);
+          for (const h of heroes) if (!h.dead && inSwing(e, h, BOSS.sweep.range, 180) && !clears(h, DODGE.sweep)) h.hit(BOSS.sweep.dmg, e);
           e.state = "recover"; e.t = 0.7; e.sweepCd = BOSS.sweep.cd; e.next = "slam";
         }
       } else if (e.t <= 0) e.state = "move";

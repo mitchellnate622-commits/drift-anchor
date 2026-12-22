@@ -12,7 +12,7 @@ import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
 import { computeStats, PERKS } from "./core/loot.js";
 import { perkPrice, rerollCost, pickBoon, copiesOf, ALTAR, boonsFor, switchHero } from "./core/meta.js";
-import { ENEMIES, BOSSES, KIT_IDS } from "./core/combat.js";
+import { GUARD, ENEMIES, BOSSES, KIT_IDS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
 import { makeCode, normCode, MAX_PLAYERS, cleanName, newAnim, packAnim, easeAnim } from "./core/coop.js";
 import { createLink } from "./net/link.js";
@@ -157,6 +157,7 @@ hero.onSound = audio.play;
 hero.onHitLanded = (dmg, isSkill, killed) => { feel.freeze(isSkill || killed ? 90 : 40); if (isSkill) feel.shake(1); };
 hero.onHeroHit = (dmg) => { if (dmg >= 15) feel.shake(1); };
 hero.onAnchor = () => { ui.toast("Second Anchor!"); feel.shake(1.5); };
+hero.onGuard = (how) => { feel.freeze(how === "parry" ? 110 : how === "clash" ? 70 : 0); feel.shake(how === "block" ? 0.25 : 0.6); };
 hero.onBulwark = () => { fx.hitSpark(hero.x, hero.z, 30); audio.play("hit"); feel.shake(0.6); }; // the shimmer breaks
 
 // Move effects that follow the hero's actions: blade trail, dash afterimages and dust, the Spin burst.
@@ -192,7 +193,7 @@ function moveFx() {
 const netKind = test && params.get("net") === "bc" ? "bc" : "peer"; // bc: two pages in one browser (e2e)
 const TINTS = ["#ffffff", "#ffd27a", "#ff9ab0", "#a8ff9a"]; // by join order; the host keeps the Wanderer's colours
 const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)], KIDX = Object.fromEntries(KINDS.map((k, i) => [k, i]));
-const KEYS = new Set(["attack", "dash", "skill", "jump"]);
+const KEYS = new Set(["attack", "guard", "dash", "skill", "jump"]);
 const IDLE = { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() };
 let net = null, mirror = null, lobby = null, lobbyStatus = "", snapT = 0, nid = 0;
 const events = [];
@@ -201,7 +202,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 function queueEvent(owner, room, k, ...a) { if (net?.role === "host" && run?.coop && events.length < 300) events.push([owner, room, k, ...a]); }
 // Effects calls made through this go to guests in that kit's room too (owner's own copy is skipped: they predicted it).
 const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "healNumber", "arc", "ring", "fireStrip", "slash", "afterimage",
-  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well"];
+  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well", "clash"];
 const relays = new Map(); // "owner kit" -> its relay, made once
 function relayFx(owner, kit) {
   const key = `${owner} ${kits.indexOf(kit)}`;
@@ -414,7 +415,7 @@ function sendSnapshots(dt) {
   snapT = 1 / 30;
   const ev = events.splice(0), base = {
     t: "s", w: run.worldIndex, cl: run.roomsCleared, bk: run.bossesKilled, vs: [...run.visited],
-    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0, p.sim.id, packAnim(p.hero.anim)]),
+    h: run.players.map((p) => [p.id, r2(p.hero.x), r2(p.hero.z), r2(p.hero.facing), Math.ceil(p.hero.hp), p.hero.dead ? 1 : 0, r2(run.reviveProgress(p)), r2(p.hero.y), p.hero.bulwarkReady ? 1 : 0, p.sim.id, packAnim(p.hero.anim), p.hero.countering ? 1 : 0]),
   };
   const bySim = new Map();
   for (const p of run.players) {
@@ -435,6 +436,7 @@ function startCoop() {
   const seed = seedOf();
   const guests = ids.map((id, i) => {
     const { boons: b, kind } = net.peers.get(id), h = createHero(offstage, computeStats({}, b, kind), undefined, kind);
+    h.grace = GUARD.grace; // its presses arrive late
     h.projectiles = projectiles;
     h.targetMode = "manual"; // the guest picks; its input names the target
     h.reset({ x: (i + 1) * 0.8 }); // where the guest puts itself (guestStart)
@@ -521,7 +523,7 @@ function applySnapshot(s) {
   if (!!s.rf !== !!guestRift.parent) (s.rf ? M.room.group.add(guestRift) : guestRift.removeFromParent());
   for (const d of M.room.doors) { const open = s.dr.includes(d.dir); if (open !== d.isOpen) (open ? d.open() : d.close()); }
   if (s.vs && s.vs.length !== M.visited.size) { M.visited = new Set(s.vs); ui.drawMinimap(M.rooms, M.roomId, M.visited); } // the team's map
-  for (const [id, x, z, f, hp, dead, revP, y, shield, room, an] of s.h) {
+  for (const [id, x, z, f, hp, dead, revP, y, shield, room, an, ct] of s.h) {
     if (id !== net.you) {
       const m = remotes.get(id);
       if (m) m.seen = tag0;
@@ -533,6 +535,7 @@ function applySnapshot(s) {
     else if (!dead && hero.dead) hero.revive(hp);
     hero.hp = hp;
     hero.syncShield(!!shield);
+    hero.syncCounter(!!ct);
     M.myRev = revP;
     const err = Math.hypot(x - hero.x, z - hero.z); // the host's word wins; small drift eases back
     if (err > 1.5) hero.place(x, z, hero.facing);
@@ -604,7 +607,7 @@ function guestFrame(s, dt) {
     M.pressed.clear();
   }
   const e = M.econ;
-  ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: e.m, skillCd: hero.skillCooldown, dash: hero.dashCharges, perks: e.pk, perksRev: e.pv, shopOk: true });
+  ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: e.m, skillCd: hero.skillCooldown, dash: hero.dashCharges, counter: hero.countering, perks: e.pk, perksRev: e.pv, shopOk: true });
 }
 function guestEnd(m) {
   if (!mirror || state !== "run") return;
@@ -634,7 +637,7 @@ function guestQuit() { // a guest's Abandon: leave the game, banked as a loss
 }
 
 // On-screen buttons, CSS px from the canvas's bottom-right corner: [id, right, bottom, radius].
-const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["camera", 186, 162, 32],
+const BUTTONS = [["attack", 92, 84, 38], ["dash", 200, 56, 34], ["skill", 72, 196, 34], ["guard", 186, 162, 34], ["camera", 72, 266, 22],
   ["lock", 262, 118, 26], ["target", 278, 196, 28], ["jump", 292, 46, 30]];
 const router = createTouchRouter();
 const input = createInput(canvas, router);
@@ -1034,7 +1037,7 @@ r.three.setAnimationLoop((t) => {
       moveFx();
       shake = f;
       if (hold?.()) { hold = null; paused = true; }
-      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, perks: run.perks, perksRev: run.perksRev, shopOk: run.shopOpenable() });
+      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, skillCd: hero.skillCooldown, dash: hero.dashCharges, counter: hero.countering, perks: run.perks, perksRev: run.perksRev, shopOk: run.shopOpenable() });
     }
     // Paused: draw once (the frame behind the menu), then stop rendering to save battery.
     if (!portrait && (live || !drawnPaused)) drawRun(run.room(), paused ? 0 : dt, t);
@@ -1290,6 +1293,11 @@ function testHooks() {
       mirror: () => mirror && { w: mirror.w, rift: !!guestRift.parent, room: mirror.roomId, motes: mirror.econ.m, remotes: remotes.size, hp: hero.hp, dead: hero.dead },
       mates: () => [...remotes.values()].map((m) => ({ action: m.anim.action, p: m.anim.p, speed: m.anim.speed, deathP: m.anim.deathP, thigh: m.body.obj.userData.joints.lThigh.rotation.x })), // teammates as this page draws them
       hurt: (id, n) => run.player(id)?.hero.hit(n),
+      // The nearest enemy's blade lands on a player as soon as its guard is up.
+      cutWhenGuarding: (id, n) => new Promise((ok) => {
+        const h = run.player(id).hero, f = () => { if (!h.guarding) return requestAnimationFrame(f); const e = enemies.list().filter((q) => q.alive)[0]; h.hit(n, e); ok(h.hp); };
+        f();
+      }),
       enterDoor: (id, d) => run.enterDoor(d, run.player(id)), // a guest's hero through a door of its own room
       pay: () => net?.link.send("host", { t: "pay" }), // a guest's altar payment, sent again by hand
       setStat: (id, k, v) => { const h = run.player(id)?.hero; if (h) h.stats = { ...h.stats, [k]: v }; },
