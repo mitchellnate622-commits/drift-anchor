@@ -20,7 +20,7 @@ export const defaultSave = () => ({
   colors: {}, // hero -> its picked palette (core/colors), when not its first
   endless: 0, // the furthest world reached in Endless (1: the first)
   name: "", // the player's name, shown to co-op teammates
-  settings: { quality: null, sens: 1, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: { ...DEFAULT_KEYS } },
+  settings: { quality: null, sens: 1, sound: true, music: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: { ...DEFAULT_KEYS } },
 });
 
 const nonNegInt = (v) => {
@@ -55,6 +55,7 @@ export function migrate(raw) {
   if (s.quality === null || ["low", "medium", "high"].includes(s.quality)) o.quality = s.quality ?? null;
   if (typeof s.sens === "number" && Number.isFinite(s.sens)) o.sens = Math.min(3, Math.max(0.25, s.sens));
   if (typeof s.sound === "boolean") o.sound = s.sound;
+  o.music = typeof s.music === "boolean" ? s.music : o.sound; // a save from before the music: quiet stays quiet
   if (typeof s.perf === "boolean") o.perf = s.perf;
   if (typeof s.shake === "boolean") o.shake = s.shake; // absent stays undefined: the app picks the default
   if (["third", "top", "first"].includes(s.view)) o.view = s.view;

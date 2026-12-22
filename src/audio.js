@@ -10,6 +10,13 @@ const FILES = {
   hit: ["impact-sword-23", 0.3, 0], dash: ["spin-03", 0.4, 20], hurt: ["character-emote-17", 0.5, 60], kill: ["rock-crumbling-04", 0.4, 20], door: ["door-open-56", 0.5, 45],
   pickup: ["magic-sparkle-04", 0.45, 0], coin: ["retro-game-coin-52", 0.4, 0], boss: ["monster-roar-13", 0.8, 10], rumble: ["earth-spell-07", 0.8, 0],
 };
+// Background music by place (the lobby, then each world's id), streamed the same way: [track, loop from, loop to (s)].
+// A track plays from its start, then goes round between two points that sound alike, blended over SEAM s.
+export const MUSIC = {
+  hub: ["mountain-shrine-celesta-aurora", 12.37, 39.17], medieval: ["dark-dungeon-strings-ostinato", 11.91, 31.89], caves: ["ancient-dungeon-dusk", 18.66, 40],
+  ruin: ["enchanted-forest-travel", 19.68, 39.68], neon: ["chrome-alley-alpha", 19.29, 42.15],
+};
+const MUSIC_GAIN = 0.3, SEAM = 0.4, FADE = 0.4; // under the sound effects; FADE: time constant (s) of a change of track
 // Synthesized sounds: one oscillator or a band-passed noise burst per sound, with a pitch sweep and a fast decay.
 // [source, start Hz, end Hz, seconds, gain]; source is an oscillator type or "noise".
 const SOUNDS = {
@@ -38,11 +45,39 @@ const GAP = 0.04; // the same sound at most once per 40 ms, so a storm of hits s
 export function createAudio({ files = true } = {}) {
   const AC = window.AudioContext || window.webkitAudioContext;
   let ctx = null, noise = null, enabled = true;
+  let musicOn = true, place = null, playing = null, voice = null, turn = 0; // place: where the player is; playing: whose track is on, or loading
   const lastAt = {}, buffers = {};
   const load = () => {
     for (const [name, [slug]] of Object.entries(FILES)) fetch(`https://sfxmint.com/dl/${slug}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject()))
       .then((b) => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))).then((b) => { buffers[name] = b; }).catch(() => {}); // offline: the synthesized one stays
   };
+  // Fades to the track this place should have (none with Music off, or before the first tap).
+  async function tune() {
+    const name = ctx && files && musicOn ? place : null, mine = turn + 1;
+    if (name === playing) return;
+    turn = mine; playing = name;
+    if (voice) { voice.g.gain.setTargetAtTime(0, ctx.currentTime, FADE); voice.src.stop(ctx.currentTime + FADE * 6); voice = null; }
+    if (!MUSIC[name]) return;
+    const [slug, from, to] = MUSIC[name];
+    try {
+      const r = await fetch(`https://sfxmint.com/dl/music/mp3/${slug}.mp3`);
+      if (!r.ok) return;
+      const bytes = await r.arrayBuffer(), buf = await new Promise((ok, no) => ctx.decodeAudioData(bytes, ok, no));
+      if (turn !== mine) return; // somewhere else by now
+      const n = Math.floor(SEAM * buf.sampleRate), a = Math.floor(from * buf.sampleRate) - n, b = Math.floor(to * buf.sampleRate) - n;
+      for (let c = 0; c < buf.numberOfChannels; c++) { // the loop's last moment turns into the one before its start
+        const d = buf.getChannelData(c);
+        for (let i = 0; i < n; i++) { const k = (i / n) * (Math.PI / 2); d[b + i] = d[b + i] * Math.cos(k) + d[a + i] * Math.sin(k); }
+      }
+      const src = ctx.createBufferSource(), g = ctx.createGain();
+      Object.assign(src, { buffer: buf, loop: true, loopStart: from, loopEnd: to });
+      g.gain.value = 0;
+      g.gain.setTargetAtTime(MUSIC_GAIN, ctx.currentTime, FADE);
+      src.connect(g).connect(ctx.destination);
+      src.start();
+      voice = { src, g };
+    } catch (e) { /* offline: this place stays quiet */ }
+  }
   return {
     // Call from a tap: iOS only starts (or resumes after an interruption) audio inside a user gesture.
     unlock() {
@@ -55,9 +90,14 @@ export function createAudio({ files = true } = {}) {
           if (files) load();
         }
         if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
+        tune();
       } catch (e) { ctx = null; } // no sound is better than no game
     },
     setEnabled(on) { enabled = on; },
+    setMusic(on) { musicOn = on; tune(); },
+    music(name) { place = name; tune(); }, // the player is now in: "hub" or a world's id
+    track: () => (musicOn ? place : null), // tests
+    sleep(on) { if (ctx) (on ? ctx.suspend() : ctx.resume()).catch(() => {}); }, // in the background: no music (a tap also wakes it)
     loaded: () => Object.keys(buffers).length,
     play(name, who = "wanderer") {
       const s = SOUNDS[name], own = `${name}:${who}` in FILES ? `${name}:${who}` : name;

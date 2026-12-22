@@ -471,22 +471,27 @@ const scenarios = {
     });
     assert(fight.entered && fight.hp.length > 0 && fight.hp.every(([got, want]) => got === want), `world 2 enemies have 1.25x health: ${JSON.stringify(fight)}`);
     const tokens0 = await g(() => window.__game.save().tokens);
-    await toBoss(); // the second boss, a rift, then the third world's
-    await g(() => { window.__game.placeHero(0, -3, 0); window.__game.killAll(); });
-    await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
-    await page.click("#overlay .dialog[data-kind=reward] .card >> nth=0");
-    await page.click("#overlay .dialog[data-kind=favor] .back"); // skipped
-    await page.waitForTimeout(300);
-    await g(() => window.__game.placeHero(0, 0.4, 0));
-    await page.waitForFunction(() => window.__game.run.worldIndex() === 2, null, { timeout: 5000 });
+    for (const next of [2, 3]) { // the second and third bosses, a rift each, then the fourth world's
+      await toBoss();
+      await g(() => { window.__game.placeHero(0, -3, 0); window.__game.killAll(); });
+      await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
+      await page.click("#overlay .dialog[data-kind=reward] .card >> nth=0");
+      await page.click("#overlay .dialog[data-kind=favor] .back"); // skipped
+      await page.waitForTimeout(300);
+      await g(() => window.__game.placeHero(0, 0.4, 0));
+      await page.waitForFunction((n) => window.__game.run.worldIndex() === n, next, { timeout: 5000 });
+    }
+    assert((await g(() => window.__game.world())) === "neon", "the city is the last world");
+    assert((await g(() => window.__game.music())) === "neon", "each world has its own music");
     await toBoss();
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.state() === "victory", null, { timeout: 5000 });
     await page.waitForSelector("#overlay .dialog[data-kind=end]");
     const cleared = await g(() => window.__game.run.cleared()), tokens1 = await g(() => window.__game.save().tokens);
-    assert(tokens1 - tokens0 === cleared + 15 + 3, `tokens ${tokens1 - tokens0} = rooms ${cleared} + 3 bosses + win`);
+    assert(tokens1 - tokens0 === cleared + 20 + 3, `tokens ${tokens1 - tokens0} = rooms ${cleared} + 4 bosses + win`);
     await page.click("#overlay .card");
     await page.waitForFunction(() => window.__game.state() === "hub");
+    assert((await g(() => window.__game.music())) === "hub", "and so does the lobby");
     const progs = [];
     for (let k = 0; k < 2; k++) {
       await g(() => window.__game.startRunWith([]));
@@ -878,6 +883,9 @@ const scenarios = {
     const gm = await g.evaluate(() => ({ ...window.__game.coop.mirror(), world: window.__game.world(), max: window.__game.stats().maxHp }));
     const hw = await page.evaluate(() => window.__game.world());
     console.log("co-op crossed", JSON.stringify({ gm, hw }));
+    const progs = [await page.evaluate(() => window.__game.programs()), await g.evaluate(() => window.__game.programs())];
+    assert(progs[1] <= progs[0] + 25, `the guest compiles its programs once, not again for other lights: host, guest ${progs}`);
+    assert((await g.evaluate(() => window.__game.music())) === hw, "the guest hears the new world's music");
     assert(gm.world === hw && !gm.dead && gm.hp === gm.max && gm.motes === 0 && !gm.rift, `the guest crossed healed, up, wallet empty: ${JSON.stringify(gm)}`);
     await g.screenshot({ path: "test-results/coop-world2.png" });
 
@@ -985,14 +993,14 @@ const scenarios = {
     console.log("ready", JSON.stringify(a));
     assert(a.bar === "flex" && a.btn === "none", "the row, not the buttons");
     assert(a.slots.length === 4 && a.slots.every((s) => s[3] === "Ready" && !s[4]) && a.slots[0][2].startsWith("Dash") && a.slots[1][2] === "Gravity Well", "dash and three skills, all ready");
-    await page.keyboard.press("r"); await page.keyboard.press("q");
-    await page.waitForFunction(() => document.querySelector('.cd-slot[data-id=skill2]').classList.contains("off"), null, { timeout: 4000 });
+    await page.keyboard.press("t"); await page.keyboard.press("q");
+    await page.waitForFunction(() => document.querySelector('.cd-slot[data-id=skill3]').classList.contains("off"), null, { timeout: 4000 });
     await page.waitForTimeout(500);
     const b = await read();
     console.log("used", JSON.stringify(b));
     await h.shot("pc-hud");
     const by = Object.fromEntries(b.slots.map((s) => [s[0], s]));
-    assert(+by.skill2[3] > 1 && by.skill2[4] && +by.dash[3] > 0, "seconds left on what was used");
+    assert(+by.skill3[3] > 1 && by.skill3[4] && +by.dash[3] > 0, "seconds left on what was used");
     await page.evaluate(() => window.__game.swapHero("wanderer"));
     await page.waitForTimeout(200);
     assert((await read()).slots.length === 3, "a hero with fewer skills has fewer slots");

@@ -33,7 +33,7 @@ test("migrate repairs garbage", () => {
   assert.equal(migrate({ version: 2, tokens: 2.7 }).tokens, 2);
   assert.deepEqual(migrate({ version: 2, boons: ["bulwark", "bogus", "bulwark", "rift_wings", "twin_step"] }).boons, ["bulwark", "rift_wings"]);
   const st = migrate({ settings: { quality: "ultra", sens: 99, sound: "y", perf: 1, view: "side" } }).settings;
-  assert.deepEqual(st, { quality: null, sens: 3, sound: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: DEFAULT_KEYS });
+  assert.deepEqual(st, { quality: null, sens: 3, sound: true, music: true, perf: false, view: "third", shiftLock: false, targeting: "auto", keys: DEFAULT_KEYS });
 });
 
 test("migrate converts v1 once", () => {
@@ -50,7 +50,7 @@ test("migrate converts v1 once", () => {
 
 test("migrate keeps good data", () => {
   const good = { version: 2, rev: 9, tokens: 12, boons: ["lucky_coin"], runs: 4, wins: 1, bestiary: { knight: 4, deep_maw: 1 }, hero: "spear", colors: { spear: 2, mage: 1 }, endless: 5, name: "Nate",
-    settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top", shiftLock: true, targeting: "manual", keys: { ...DEFAULT_KEYS, dash: "e", camera: "q" } } };
+    settings: { quality: "high", sens: 1.5, sound: false, music: true, perf: true, view: "top", shiftLock: true, targeting: "manual", keys: { ...DEFAULT_KEYS, dash: "e", camera: "q" } } };
   assert.deepEqual(migrate(good), good);
 });
 

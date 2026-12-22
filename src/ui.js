@@ -606,7 +606,7 @@ export function showMenu(settings, { inRun, onChange, keys = null, fullscreen = 
     if (inRun) actions.append(button("card abandon", "Abandon run", () => close("abandon")));
     box.append(el("h2", "", inRun ? "Paused" : "Settings"), row("Quality", seg), row("Camera sensitivity", sensBox),
       row("Shift lock", toggle("shiftLock")), row("Targeting", aimSeg),
-      row("Sound", toggle("sound")), row("Screen shake", toggle("shake")), row("Speed readout", toggle("perf")));
+      row("Sound", toggle("sound")), row("Music", toggle("music")), row("Screen shake", toggle("shake")), row("Speed readout", toggle("perf")));
     if (fullscreen) {
       const fs = button("toggle", "", () => { fullscreen.toggle(); setTimeout(show, 300); });
       const show = () => { const on = fullscreen.on(); set(fs, on ? "On" : "Off"); fs.classList.toggle("on", on); };

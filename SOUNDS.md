@@ -43,3 +43,16 @@ The game streams the MP3s in the browser from `https://sfxmint.com/dl/<name>.mp3
 | coin | [retro-game-coin-52](https://sfxmint.com/sounds/retro-game-coin-52) |
 | boss | [monster-roar-13](https://sfxmint.com/sounds/monster-roar-13) |
 | rumble | [earth-spell-07](https://sfxmint.com/sounds/earth-spell-07) |
+
+## Music
+
+Also SFXMint's (CC0 1.0, AI-generated), streamed from `https://sfxmint.com/dl/music/mp3/<name>.mp3` (`MUSIC` in
+`src/audio.js`, with the two points each track loops between). Out of reach, the place stays quiet.
+
+| Plays in | Track |
+| --- | --- |
+| the lobby | [mountain-shrine-celesta-aurora](https://sfxmint.com/free-music/fantasy-rpg) |
+| the Keep | [dark-dungeon-strings-ostinato](https://sfxmint.com/free-music/fantasy-rpg) |
+| the Hollow Deep | [ancient-dungeon-dusk](https://sfxmint.com/free-music/fantasy-rpg) |
+| the Verdant Ruin | [enchanted-forest-travel](https://sfxmint.com/free-music/fantasy-rpg) |
+| the Neon Sprawl | [chrome-alley-alpha](https://sfxmint.com/free-music/scifi-cyberpunk) |

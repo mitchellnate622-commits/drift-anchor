@@ -84,6 +84,7 @@ const rig = createLightRig(def, r.shadowSize);
 // Puts the scene in a world: its sky, fog, light and (through def.style at render) its screen style.
 function applyWorld(d) {
   def = d;
+  audio.music(d.id);
   world.background.set(d.palette.sky);
   world.fog.color.set(STYLES[d.style].fog);
   [world.fog.near, world.fog.far] = d.fog;
@@ -493,20 +494,20 @@ function guestStart(m) {
   state = "run";
   paused = false;
   ui.setMode("run");
-  warm();
-  ui.showIntro(def.intro, def.name);
+  ui.showIntro(def.intro, def.name); // its programs are compiled with the first room (mirrorEnter)
 }
 // World w's floor, exactly as the host's run builds it (run.js loadFloor).
 const floorRooms = (seed, w) => generateFloor(createRng(w === 0 ? seed : seed + w * 104729)).rooms;
 const guestRift = makeRift();
 function mirrorEnter(id, s) {
-  const M = mirror;
+  const M = mirror, first = M.roomId < 0;
   enemies.clear(); M.map.clear(); projectiles.clear(); fx.clear();
   guestRift.removeFromParent(); // not the room's to free
   if (M.room) { M.room.group.removeFromParent(); M.room.dispose(); audio.play("door"); }
   M.roomId = id;
   M.room = buildRoom(M.rooms[id], def, createRng(M.seed + id * 7919 + M.w * 15485863)); // the host's layout, from the same seed
   world.add(M.room.group);
+  if (first) warm(); // a world's first room: only now are the lights the programs depend on in place
   r.renderShadows();
   M.visited.add(id);
   ui.drawMinimap(M.rooms, id, M.visited);
@@ -707,6 +708,7 @@ function adopt(s) {
 function applySettings() {
   const s = save.settings, q = s.quality ?? quality;
   audio.setEnabled(s.sound);
+  audio.setMusic(s.music);
   feel.setEnabled(s.shake ?? shakeDefault);
   perfEl.hidden = !s.perf;
   hero.shiftLock = !!s.shiftLock;
@@ -867,6 +869,7 @@ function toggleFullscreen() {
 const pause = () => { if (state === "run") openMenu(); };
 window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ui.menuOpen()) pause(); }); // PC: Esc opens the menu
 document.addEventListener("visibilitychange", () => {
+  audio.sleep(document.hidden);
   if (document.hidden) pause();
   else drawnPaused = false; // the paused backdrop may be gone after a tab switch: draw it again
 });
@@ -891,6 +894,7 @@ function goHub() {
   swapHero(save.hero); // a cloud save adopted mid-run may have picked another
   sendBoons();
   state = "hub";
+  audio.music("hub");
   paused = false;
   ui.setMode("hub");
   ui.updateHub(save);
@@ -939,7 +943,7 @@ function startRun(seed, boons = [], guests = [], endless = false) {
     if (player !== "host") return void net?.link.send(player, { t: "toast", text });
     audio.play("coin"); ui.toast(text);
   });
-  run.on("world", ({ def: d, index }) => enterWorld(d, index)); // across a rift
+  run.on("world", ({ def: d, index }) => { enterWorld(d, index); warm(); }); // across a rift
   run.on("altar", (id) => { // co-op: whoever walks into the shrine room gets its offer
     if (id !== "host") return void net?.link.send(id, { t: "altar" });
     ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (v === "pay" && run === me) run.altarPay(run.player("host")); });
@@ -968,10 +972,9 @@ function startRun(seed, boons = [], guests = [], endless = false) {
   if (!skipToRun) ui.showIntro(def.intro, def.name);
 }
 
-// A run arrives in a world (across a rift): its look, its programs compiled behind its intro, a fresh camera.
+// A run arrives in a world (across a rift): its look, its intro (its programs are compiled behind it), a fresh camera.
 function enterWorld(d, index) {
   applyWorld(d);
-  warm();
   cam.yaw = hero.facing + Math.PI;
   cam.snap();
   dashGhosts = 0;
@@ -1210,6 +1213,7 @@ function testHooks() {
     heroGlow: () => hero.obj.userData.glow,
     enemyImmune: (kind) => enemies.list().find((q) => q.kind === kind)?.immune ?? null,
     sounds: () => soundLog.slice(),
+    music: audio.track, // whose track is on
     setStat(k, v) { hero.stats = { ...hero.stats, [k]: v }; },
     // Guest: damage numbers drawn by a puppet hit with no hero behind it (other) and with this hero's (own).
     puppetHits() {
