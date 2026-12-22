@@ -1336,6 +1336,7 @@ function testHooks() {
       hurt: (id, n) => run.player(id)?.hero.hit(n),
       enterDoor: (id, d) => run.enterDoor(d, run.player(id)), // a guest's hero through a door of its own room
       pay: () => net?.link.send("host", { t: "pay" }), // a guest's altar payment, sent again by hand
+      fillRage: () => { for (const p of run.players) p.hero.rage = 100; },
       setStat: (id, k, v) => { const h = run.player(id)?.hero; if (h) h.stats = { ...h.stats, [k]: v }; },
     },
   };

@@ -173,37 +173,6 @@ const scenarios = {
     assert(app.display === "fullscreen" && app.orientation === "landscape" && app.icons.length >= 2 && app.icons.every((c) => c === 200), "a fullscreen landscape app with icons");
     assert(app.apple === "yes" && app.touch === 200, "iPhone home-screen app tags and icon");
   },
-  // Counter: pressed too early the stance closes and the blow lands in full; as the blow lands it takes nothing and answers.
-  async parry(page, h) {
-    await h.waitReady();
-    // Presses Counter once the knight's wind-up is `at` done; resolves when its blow has been met.
-    const meet = (at) => page.evaluate((at) => new Promise((ok, no) => {
-      const G = window.__game, b = G.buttons().find((x) => x.id === "guard"), t0 = performance.now(), btn = [...document.querySelectorAll(".btn")].find((q) => q.firstChild.textContent === "Counter");
-      G.clearAll(); G.placeHero(0, 0, 0); G.camera.preset("third"); G.camera.yaw = 0.5; G.spawnAt("knight", 0, 1.4); G.wake();
-      const hp0 = G.hero().hp, foe0 = G.enemies()[0].hp;
-      let down = false, stance = false, lit = false, rest = false;
-      const tick = () => {
-        const st = G.enemyState("knight");
-        if (!down && st === "windup" && G.enemyProgress("knight") >= at) { down = true; G.simulateTouch("start", 2, b.x, b.y); }
-        if (down) { stance ||= G.hero.anim.action === "guard"; lit ||= btn.classList.contains("on"); rest ||= btn.classList.contains("off"); }
-        if (down && (st === "strike" || st === "recover" || st === "stagger")) {
-          G.simulateTouch("end", 2);
-          return setTimeout(() => ok({ lost: hp0 - G.hero().hp, dealt: foe0 - (G.enemies().find((e) => e.kind === "knight")?.hp ?? 0), stance, lit, rest, label: !!btn }), 250);
-        }
-        if (performance.now() - t0 > 9000) return no(new Error(`no blow: ${st}`));
-        requestAnimationFrame(tick);
-      };
-      tick();
-    }), at);
-    const early = await meet(0.02);
-    console.log("early", JSON.stringify(early));
-    assert(early.stance && early.rest && early.lost === 12 && early.dealt === 0, "too early: the stance closes, its button dims and the blow lands");
-    await page.waitForTimeout(900);
-    const now = await meet(0.75);
-    console.log("in time", JSON.stringify(now));
-    await h.shot("counter");
-    assert(now.label && now.lit && now.lost === 0 && now.dealt >= 30, "in time: nothing taken, and the Counter answers at once");
-  },
   // Archers and gargoyles reach a hero in the air: the archer aims at it mid-jump, the gargoyle swoops to its height.
   async airborne(page, h) {
     await h.waitReady();
@@ -1015,8 +984,8 @@ const scenarios = {
     const a = await read();
     console.log("ready", JSON.stringify(a));
     assert(a.bar === "flex" && a.btn === "none", "the row, not the buttons");
-    assert(a.slots.length === 5 && a.slots.every((s) => s[3] === "Ready" && !s[4]) && a.slots[0][1] === "E" && a.slots[0][2] === "Counter" && a.slots[2][2] === "Gravity Well", "counter, dash and three skills, all ready");
-    await page.keyboard.press("r"); await page.keyboard.press("q"); await page.keyboard.press("e");
+    assert(a.slots.length === 4 && a.slots.every((s) => s[3] === "Ready" && !s[4]) && a.slots[0][2].startsWith("Dash") && a.slots[1][2] === "Gravity Well", "dash and three skills, all ready");
+    await page.keyboard.press("r"); await page.keyboard.press("q");
     await page.waitForFunction(() => document.querySelector('.cd-slot[data-id=skill2]').classList.contains("off"), null, { timeout: 4000 });
     await page.waitForTimeout(500);
     const b = await read();
@@ -1026,7 +995,7 @@ const scenarios = {
     assert(+by.skill2[3] > 1 && by.skill2[4] && +by.dash[3] > 0, "seconds left on what was used");
     await page.evaluate(() => window.__game.swapHero("wanderer"));
     await page.waitForTimeout(200);
-    assert((await read()).slots.length === 4, "a hero with fewer skills has fewer slots");
+    assert((await read()).slots.length === 3, "a hero with fewer skills has fewer slots");
   },
   // Shift lock: the hero faces where the camera looks. Target: the camera locks on to an enemy and the hero
   // faces and swings at it; auto picks and re-picks the nearest, manual steps through them with Tab/Target.
@@ -1491,6 +1460,7 @@ const scenarios = {
         await page.evaluate((near) => { const g = window.__game; for (const [x, z] of [[0, 1.2], [1.2, 0.6], [-1.2, 0.6]]) g.spawnAt("golem", x, z - (near ? 0 : 1.5)); }, skill !== "leap" && skill !== "grenade");
         await page.waitForTimeout(150);
         const was = await total();
+        await page.evaluate(() => window.__game.coop.fillRage());
         await press(id, true, 2); await page.waitForTimeout(250); await h.shot(`extra-${kind}-${skill}`); await press(id, false, 2);
         const calls = (await h.info()).calls;
         const hurt = await page.waitForFunction((n) => window.__game.enemies().reduce((q, e) => q + e.hp, 0) < n, was, { timeout: 9000 }).then(() => true, () => false);
@@ -1518,7 +1488,7 @@ const scenarios = {
     await page.click(".hub-btn.enter");
     await g.waitForFunction(() => window.__game.coop.mirror()?.room >= 0, null, { timeout: 10000 });
     const me = await g.evaluate(() => window.__game.hero());
-    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z), [me.x, me.z - (["Samurai", "Martial"].includes(kind) ? 2.4 : 4)]); // Still Water reaches 3 m, Reaping Sweep 2.7
+    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z), [me.x, me.z - (["Samurai", "Martial", "Cyborg"].includes(kind) ? 2.4 : 4)]); // Still Water reaches 3 m, Reaping Sweep 2.7
     await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
     const press = (p, id, on, n) => p.evaluate(([id, on, n]) => { const q = window.__game, b = q.buttons().find((x) => x.id === id); q.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
     await press(g, "target", true, 4); await press(g, "target", false, 4);
@@ -1531,33 +1501,14 @@ const scenarios = {
     const heard = await seen, left = await page.evaluate(() => window.__game.enemies().reduce((n, e) => n + e.hp, 0));
     console.log("guest", kind, JSON.stringify({ heard, left }));
     assert(left < 40, "the guest's skill lands on the host");
-    // A guest's counter: the host judges and answers it, and the guest's own hero shows it.
-    await page.evaluate(() => window.__game.killAll());
-    await page.evaluate(([x, z]) => window.__game.spawnAt("golem", x, z - 2), await g.evaluate(() => { const m = window.__game.hero(); return [m.x, m.z]; }));
-    await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "golem"), null, { timeout: 5000 });
-    const id = await page.evaluate(() => window.__game.coop.players().find((p) => p.id !== "host").id), hp0 = (await g.evaluate(() => window.__game.hero())).hp;
-    const cut = page.evaluate((id) => window.__game.coop.cutWhenGuarding(id, 20), id);
-    const saw = g.evaluate(() => new Promise((ok) => {
-      const G = window.__game, b = G.buttons().find((q) => q.id === "guard"), t0 = performance.now(), n = G.sounds().length;
-      G.simulateTouch("start", 5, b.x, b.y);
-      const f = () => {
-        const on = G.countering();
-        if (!on && performance.now() - t0 < 5000) return requestAnimationFrame(f);
-        G.simulateTouch("end", 5);
-        ok(on);
-      };
-      f();
-    }));
-    assert(await cut === hp0, "a guest's counter takes nothing on the host");
-    assert(await saw, "the guest's hero shows the counter");
-    await page.waitForFunction(() => { const e = window.__game.enemies().find((q) => q.kind === "golem"); return !e || e.hp < 70; }, null, { timeout: 5000 });
     if (kind === "Marksman") assert(heard.includes("boom"), "the guest hears the rocket land");
     // Its other skills land on the host too, each through its own button.
     for (const b of await g.evaluate(() => window.__game.buttons().map((q) => q.id).filter((q) => /^skill\d/.test(q)))) {
       await page.evaluate(() => window.__game.killAll());
       await g.waitForFunction(() => !window.__game.enemies().length, null, { timeout: 8000 });
-      await page.evaluate(([x, z, d]) => window.__game.spawnAt("golem", x, z + (z > 0 ? -d : d)), [...await g.evaluate(() => { const m = window.__game.hero(); return [m.x, m.z]; }), kind === "Archer" ? 0.9 : 2]); // a trap needs it underfoot
+      await page.evaluate(([x, z, d]) => window.__game.spawnAt("golem", x, z + (z > 0 ? -d : d)), [...await g.evaluate(() => { const m = window.__game.hero(); return [m.x, m.z]; }), 2]);
       await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "golem"), null, { timeout: 5000 });
+      await page.evaluate(() => window.__game.coop.fillRage()); await g.waitForTimeout(200); // Blood Moon needs it
       await press(g, b, true, 7); await g.waitForTimeout(200); await press(g, b, false, 7);
       const ok = await page.waitForFunction(() => { const e = window.__game.enemies().find((q) => q.kind === "golem"); return !e || e.hp < e.maxHp; }, null, { timeout: 9000 }).then(() => true, () => false);
       console.log("guest", kind, b, ok);
@@ -2424,7 +2375,7 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["parry", "endless", "pc-hud", "perks", "coop-heroes", "full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
+  const low = ["endless", "pc-hud", "perks", "coop-heroes", "full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
   const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
   const oneWorld = ["full", "endless", "floor", "hero-anim", "anim", "economy-run"].includes(name);
