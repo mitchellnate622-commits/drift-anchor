@@ -33,6 +33,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   // to do in t s (a volley landing, a rocket leaving). E, FX, RM: the last update's enemies, effects and room.
   let backNext = false, flurry = null, flow = 0, chargeT = 0, spare = false, shots = 0, iai = false, sheathed = false, stance = null, well = null, E = null, FX = null, RM = null;
   const chargeHit = [], lineHits = [], jobs = [];
+  let perfectT = 0, pushAt = null; // perfectT: s left of a perfect dodge's stronger hit; pushAt: where a blow pushes enemies away from
   const later = (t, run) => { const q = { t, run, hold: false }; jobs.push(q); return q; }; // hold: no attack until it is done
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
   const anim = { ready: 0, wingT: -1, air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1, cut: 0 };
@@ -120,6 +121,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     },
     hit(dmg) {
       if (self.dead || anim.victoryP >= 0) return; // a boulder still in the air cannot kill a winner
+      if (dashT > 0 && !perfectT) { perfectT = 2; FX?.shared("glint", self.x, self.y + 1.2, self.z); E?.onSound?.("parry"); } // a perfect dodge
       if (stance && iT <= 0) { stance.turned = true; iT = 0.5; return; } // Still Water: answered in update, where the enemies are
       if (self.bulwarkReady && !(iT > 0 || self.god)) { // Bulwark takes any one hit, before Second Anchor
         shieldCd = 10;
@@ -161,7 +163,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       const mx = input.move.x, my = input.move.y;
       const vx = -fwd.z * mx + fwd.x * my, vz = fwd.x * mx + fwd.z * my, moving = Math.hypot(vx, vz) > 0.05;
 
-      E = enemies; FX = fx; RM = room;
+      E = enemies; FX = fx; RM = room; pushAt = self;
       const M = kit.melee, S = kit.shot, flowK = 1 + flow * (M?.flow?.per ?? 0); // Flow: faster swings and steps
       const busy = () => chargeT > 0 || flurry || stance; // a skill has the body
       if (input.pressed.has("dash") && charges >= 1 && dashT <= 0 && !busy()) {
@@ -195,6 +197,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       collide(self, R, room.solids, room.doors);
       const list = enemies.list();
       if (swingT <= 0 && sinceSwing > (M ? M.comboWindow : 0)) combo = 0; // never mid-swing: the finisher that started is the one that hits
+      if (perfectT > 0) perfectT = Math.max(0, perfectT - dt);
       // The Samurai's sheathed blade: the next ground cut is the draw (iai from its start to its end).
       const rested = !!M?.iai && swingT <= 0 && sinceSwing >= M.iai.after - s.iaiSooner;
       if (rested && !sheathed) fx.glint(self.x, self.y + 1, self.z);
@@ -378,10 +381,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   function blast(x, z, r, dmg, low = false) {
     const list = E.list();
     let landed = 0;
+    pushAt = { x, z };
     for (let j = list.length - 1; j >= 0; j--) {
       const e = list[j];
       if (e.alive && !(low && !reachY(e, self.y, false)) && Math.hypot(e.x - x, e.z - z) <= r + e.radius) landed = Math.max(landed, strike(e, dmg, E, FX));
     }
+    pushAt = self;
     return landed;
   }
   // Where a thrown skill lands: the target, else the nearest enemy in range, else 6 m ahead.
@@ -631,8 +636,10 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   // One hit with item procs: burn from hitDamage, and an arc of 6 to up to arcTargets foes within 5 m.
   function strike(e, base, enemies, fx, burn = false) {
     if (e.immune || e.y < -0.5) return 0; // underground: enemies.damage would ignore it, so no procs and no Leech
+    if (perfectT) { base *= 1.5; perfectT = 0; } // the hit after a perfect dodge
     const r = hitDamage(base, self.stats, rng, { targetFrac: e.hp / e.maxHp, heroFrac: self.hp / self.stats.maxHp });
     enemies.damage(e, r.dmg, r.burn || burn);
+    enemies.shove?.(e, e.x - pushAt.x, e.z - pushAt.z, r.dmg);
     leech += self.stats.healOnHit; // Leech Thread: per enemy hit, healed once per frame
     if (!e.alive) killed = true;
     if (!r.arc) return r.dmg;

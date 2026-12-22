@@ -28,14 +28,14 @@ const fx = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}) }); // every effect
 const room = { solids: [], doors: [] }, cam = { yaw: Math.PI, firstPerson: false };
 function play(kind, foes, steps, facing = 0, perks = {}, boons = []) {
   const hits = [], shots = [], list = foes.map(([x, z, more]) => ({ x, z, y: 0, facing: 0, radius: 0.5, hp: 500, maxHp: 500, alive: true, immune: false, ...more }));
-  const enemies = { list: () => list, slow(e, t) { e.slowT = t; }, damage(e, n, burn) { hits.push([list.indexOf(e), n]); if (burn) e.burning = true; e.hp -= n; if (e.hp <= 0) e.alive = false; } };
+  const shoves = [], enemies = { shove(e, dx, dz, dmg) { shoves.push([list.indexOf(e), dx, dz, dmg]); }, list: () => list, slow(e, t) { e.slowT = t; }, damage(e, n, burn) { hits.push([list.indexOf(e), n]); if (burn) e.burning = true; e.hp -= n; if (e.hp <= 0) e.alive = false; } };
   const h = createHero({ add() {}, remove() {} }, computeStats(perks, boons, kind), { next: () => 0.99 }, kind);
   h.projectiles = { fire(o) { shots.push(o); return true; } };
   h.place(0, 0, facing); // 0: facing +z
   for (const [t, held = [], pressed = []] of steps) for (let i = 0; i < t * 60; i++)
     h.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(held), pressed: new Set(i ? [] : pressed) }, cam, room, enemies, fx);
   for (const s of [...shots]) s.hit?.(list[0], Object.assign(s, { x: list[0].x, z: list[0].z })); // the shots reach the first enemy
-  return { h, hits, shots, list };
+  return { h, hits, shots, list, shoves };
 }
 
 test("every hero's basic attack lands, at the kit's own damage", () => {
@@ -171,4 +171,24 @@ test("a combo survives a pause inside its window: the finisher that starts is th
   const tap = [[1 / 60, ["attack"]], [0.95 - 1 / 60]]; // one tap, then a pause (the window is 0.65 s after the swing)
   const { hits } = play("wanderer", [[0, 1.3, { facing: Math.PI }]], [...tap, ...tap, ...tap]);
   assert.deepEqual(hits.map((x) => x[1]), [12, 12, 20]);
+});
+
+test("hits push enemies away from the hero, blasts away from their middle", () => {
+  const [i, dx, dz, dmg] = play("wanderer", [[0, 1.5]], [[0.5, ["attack"]]]).shoves[0];
+  assert.deepEqual([i, dx, dmg], [0, 0, 12]);
+  assert.ok(dz > 0);
+  const boom = skill("marksman", [[0, 4], [1.5, 4]]).shoves.find((s) => s[0] === 1);
+  assert.ok(boom[1] > 1 && Math.abs(boom[2]) < 0.8);
+});
+
+test("a perfect dodge: dashing through a blow makes the next hit deal half again as much, once", () => {
+  const p = play("wanderer", [[0, 9]], [[0.02]]), H = p.h, dealt = [];
+  const enemies = { list: () => p.list, damage(e, n) { dealt.push(n); } };
+  const step = (held, pressed = []) => H.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(held), pressed: new Set(pressed) }, cam, room, enemies, fx);
+  step([], ["dash"]); H.hit(20); H.hit(20);
+  assert.equal(H.hp, H.stats.maxHp);
+  for (let i = 0; i < 20; i++) step([]);
+  Object.assign(p.list[0], { x: H.x + Math.sin(H.facing) * 1.4, z: H.z + Math.cos(H.facing) * 1.4 });
+  for (let i = 0; i < 70; i++) step(["attack"]);
+  assert.deepEqual(dealt.slice(0, 2), [18, 12]);
 });

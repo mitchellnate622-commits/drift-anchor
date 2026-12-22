@@ -108,3 +108,16 @@ test("the start room's doors are open, and so are a cleared room's when it is wa
   assert.ok(run.enterDoor(doorTo(run, 0, c))); // a fresh sim for the cleared room
   assert.ok(run.room().doors.every((d) => d.isOpen));
 });
+
+test("a shove slides an enemy back and a heavy one makes it falter; bosses and golems stand fast", () => {
+  const en = createEnemies({ add() {} }), room = { solids: [], doors: [] }, far = { x: 0, z: -30, y: 0, dead: false, stats: { maxHp: 100 } };
+  const [k, g, b] = ["knight", "golem", "hollow_regent"].map((q, i) => Object.assign(en.spawn(q, i * 4 - 4, 0), { idle: true }));
+  for (const e of [k, g, b]) en.shove(e, 0, 1, 40);
+  for (let i = 0; i < 40; i++) en.update(1 / 60, far, room, noop, noop);
+  assert.ok(k.z > 0.6 && k.z < 1.6, `knight slid ${k.z}`);
+  assert.ok(Math.abs(g.z) < 0.01 && Math.abs(b.z) < 0.01);
+  k.idle = false; k.x = 0; k.z = 0;
+  en.shove(k, 0, 0.001, 40);
+  const x0 = k.z; en.update(1 / 60, { ...far, x: 5, z: 0 }, room, noop, noop);
+  assert.equal(k.x, 0); // faltering: no step toward the hero
+});

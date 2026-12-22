@@ -11,6 +11,7 @@ const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shard
   goblin: 0.35, mage: 0.4, golem: 0.75, beetle: 0.3, troll: 1.1 };
 const SLOT = { bat: 3, goblin: 2, beetle: 3 }; // enemies per spawn slot (others 1)
 const DIE = 0.35, FLASH = 0.1, SQUASH = 0.12;
+const HEAVY = 18, SLIDE = 0.08; // damage that makes an enemy falter; the decay time (s) of a hit's push
 const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)]; // main.js indexes snapshots by this same order
 
 // One kind's crowd: an InstancedMesh and its outline, sharing the geometry (with the per-instance aPose) and the
@@ -184,6 +185,14 @@ export function createEnemies(scene, quality = "low") {
     },
     // Slows one for t s (frost): it moves, winds up and recovers at half speed (a boss at 0.8).
     slow(e, t) { if (!self.puppet) e.slowT = Math.max(e.slowT ?? 0, t); },
+    // A hit's weight: slides e back along (dx, dz), further the harder it was; a heavy one makes it falter a moment
+    // (no wind-up, no step). Bosses, stone golems and whatever is underground stand fast.
+    shove(e, dx, dz, dmg) {
+      if (self.puppet || !e.alive || e.immune || isBoss(e.kind) || e.kind === "golem") return;
+      const l = Math.hypot(dx, dz) || 1, v = (dmg < HEAVY ? 0.15 : Math.min(1.2, 0.4 + dmg / 60)) / SLIDE; // metres over the slide's decay time
+      e.kx = (dx / l) * v; e.kz = (dz / l) * v;
+      if (dmg >= HEAVY) e.falterT = 0.3;
+    },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
     damage(e, n, burn = false, sure = false) { // sure: the whole hit lands (no crown or stone front)
       if (!e.alive || e.immune || e.y < -0.5) return; // a burrower underground (a guest's copy shows it below the floor)
@@ -243,7 +252,14 @@ export function createEnemies(scene, quality = "low") {
           e.burnAcc += 5 * dt;
           if (e.burnAcc >= 5) { e.burnAcc -= 5; self.damage(e, 5); if (!e.alive) continue; }
         }
-        if (!hero) e.state = "move";
+        if (e.kx || e.kz) { // sliding back from a hit
+          e.x += e.kx * dt; e.z += e.kz * dt;
+          const k = Math.exp(-dt / SLIDE);
+          e.kx *= k; e.kz *= k;
+          if (Math.abs(e.kx) + Math.abs(e.kz) < 0.05) e.kx = e.kz = 0;
+        }
+        if (e.falterT > 0) e.falterT -= dt;
+        else if (!hero) e.state = "move";
         else if (!e.idle) AI[e.kind](e, e.slowT > 0 ? dt * (isBoss(e.kind) ? 0.8 : 0.5) : dt, hero, projectiles); // idle: test-only static crowds
         collide(e, e.radius, room.solids, room.doors, e.flying || e.immune); // fliers and a burrower underground pass over/under props
       }
