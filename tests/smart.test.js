@@ -55,7 +55,7 @@ test("a ruin mage's second cast is a rune: it bursts under a hero who stays, and
   }
 });
 
-test("a golem punches whoever stands before it after a slam, and a parry opens its stone front", () => {
+test("a golem punches whoever stands before it after a slam, and a counter opens its stone front", () => {
   const { en, es: [g], hero, run } = setup([["golem", 0, 2]]);
   g.facing = Math.PI; g.n = 1; g.cd = 0;
   hero.on = (e) => { if (e) en.stagger(e, GUARD.stagger); };
@@ -92,7 +92,7 @@ test("the Regent: three cuts up close, a lunge from further, a leap from afar, f
   assert.equal(rain.hero.taken.filter((x) => x[0] === 12).length, 6);
 });
 
-test("parrying all three of the Regent's cuts breaks it open, and the last blow of a chain is a heavy one", () => {
+test("countering all three of the Regent's cuts breaks it open, and the last blow of a chain is a heavy one", () => {
   const { en, es: [b], hero, run } = setup([["hollow_regent", 0, 2]]);
   b.moveCd = 0; b.slamCd = 9;
   const heavies = [];
@@ -102,24 +102,24 @@ test("parrying all three of the Regent's cuts breaks it open, and the last blow 
   assert.ok(b.falterT > 1.5 && !b.seq);
 });
 
-test("the Troll's charge hits once, and into a wall it dazes itself", () => {
-  const { es: [t], hero, run } = setup([["troll", -5, 0]], 2, 0);
-  t.moveCd = 0; t.slamCd = 9;
+test("the Goblin King's rush hits once, and into a wall he dazes himself", () => {
+  const { es: [t], hero, run } = setup([["goblin_king", -5, 0]], 2, 0);
+  Object.assign(t, { moveCd: 0, slamCd: 9, sweepCd: 9, n: 1 });
   run(1); // the wind-up
   hero.z = 4; // out of the way
   run(1.4);
   assert.deepEqual(hero.taken, []);
-  const b = setup([["troll", -7, 0]], 4, 0, [{ x0: 0, x1: 1, z0: -3, z1: 3 }]);
-  b.es[0].moveCd = 0; b.es[0].slamCd = 9;
+  const b = setup([["goblin_king", -7, 0]], 4, 0, [{ x0: 0, x1: 1, z0: -3, z1: 3 }]);
+  Object.assign(b.es[0], { moveCd: 0, slamCd: 9, sweepCd: 9, n: 1 });
   b.run(2);
   assert.ok(b.es[0].falterT > 0, "stopped cold by a pillar");
-  const c = setup([["troll", -4, 0]], 2, 0);
-  c.es[0].moveCd = 0; c.es[0].slamCd = 9;
+  const c = setup([["goblin_king", -4, 0]], 2, 0);
+  Object.assign(c.es[0], { moveCd: 0, slamCd: 9, sweepCd: 9, n: 1 });
   c.run(1.8);
-  assert.deepEqual(c.hero.taken.map((x) => x[0]), [18]);
+  assert.deepEqual(c.hero.taken.map((x) => x[0]), [16]);
 });
 
-test("the Maw snaps at a hero in its face; a parry cracks its crown", () => {
+test("the Maw snaps at a hero in its face; a counter cracks its crown", () => {
   for (const parry of [false, true]) {
     const { en, es: [m], hero, run } = setup([["deep_maw", 0, 2]]);
     Object.assign(m, { state: "up", t: 4, spits: 2, immune: false, y: 1.6, biteCd: 0 });

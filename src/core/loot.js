@@ -7,7 +7,7 @@ export const BASE_STATS = {
   meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, // the newer boons
   // One hero's own (perks and boons with a kit)
   waveDmg: 0, spinR: 0, spinAgain: false, splitShots: 0, rainAgain: 0, ricochet: false, flurryHits: 0, backCd: 0, firstBlood: false,
-  chargeDist: 0, tipMul: 0, twinCharge: false, flowMax: 0, palmHeal: 0, unbroken: false, farMul: 0, blastR: 0, cluster: false,
+  throwMore: 0, tipMul: 0, quickThrow: false, flowMax: 0, juggleMul: 0, unbroken: false, farMul: 0, blastR: 0, cluster: false,
   iaiSooner: 0, iaiMul: 0, mirrorSoul: false, frostT: 0, sparkJumps: 0, prism: false,
 };
 
@@ -40,10 +40,10 @@ export const PERKS = [
   { id: 'long_rain', kit: 'archer', name: 'Long Rain', rarity: 'rare', text: 'Arrow Rain falls once more per stack, for half damage.', apply: (s, n) => { s.rainAgain += n; } },
   { id: 'long_night', kit: 'rogue', name: 'Long Night', rarity: 'rare', text: 'Shadow Flurry cuts once more per stack.', apply: (s, n) => { s.flurryHits += n; } },
   { id: 'opportunist', kit: 'rogue', name: 'Opportunist', rarity: 'common', text: 'Each dagger hit from behind takes 0.4 s off your skill per stack.', apply: (s, n) => { s.backCd += 0.4 * n; } },
-  { id: 'long_charge', kit: 'spear', name: 'Long Charge', rarity: 'common', text: 'Skewer Charge carries you 1.5 m further per stack.', apply: (s, n) => { s.chargeDist += 1.5 * n; } },
-  { id: 'keen_tip', kit: 'spear', name: 'Keen Tip', rarity: 'rare', text: '+25% damage per stack to enemies over 2 m away.', apply: (s, n) => { s.tipMul += 0.25 * n; } },
+  { id: 'long_throw', kit: 'spear', name: 'Long Throw', rarity: 'common', text: 'Your thrown spear flies 1.5 m further and hits for 8 more per stack.', apply: (s, n) => { s.throwMore += n; } },
+  { id: 'keen_tip', kit: 'spear', name: 'Keen Tip', rarity: 'rare', text: 'Hits with the tip of your spear deal 25% more per stack.', apply: (s, n) => { s.tipMul += 0.25 * n; } },
   { id: 'deep_breath', kit: 'monk', name: 'Deep Breath', rarity: 'rare', text: 'Flow builds 2 higher per stack.', apply: (s, n) => { s.flowMax += 2 * n; } },
-  { id: 'open_palm', kit: 'monk', name: 'Open Palm', rarity: 'common', text: 'Palm Burst heals 4 for each enemy it hits, per stack.', apply: (s, n) => { s.palmHeal += 4 * n; } },
+  { id: 'skyhook', kit: 'monk', name: 'Skyhook', rarity: 'common', text: 'Enemies in the air take 25% more from you per stack.', apply: (s, n) => { s.juggleMul += 0.25 * n; } },
   { id: 'long_barrel', kit: 'marksman', name: 'Long Barrel', rarity: 'rare', text: '+15% damage past 8 m per stack.', apply: (s, n) => { s.farMul += 0.15 * n; } },
   { id: 'payload', kit: 'marksman', name: 'Big Payload', rarity: 'common', text: 'Rockets blow up 0.7 m wider per stack.', apply: (s, n) => { s.blastR += 0.7 * n; } },
   { id: 'patience', kit: 'samurai', name: 'Patience', rarity: 'common', text: 'Your blade is sheathed 0.3 s sooner per stack.', apply: (s, n) => { s.iaiSooner += 0.3 * n; } },
@@ -65,7 +65,7 @@ const BOON_STATS = {
   overcharge: (s) => { s.skillCdMul *= 0.5; s.skillHpCost = 10; },
 };
 // Each hero's own boon (meta.js BOONS with a kit) is one switch.
-const KIT_BOONS = { riftstorm: ["wanderer", "spinAgain"], ricochet: ["archer", "ricochet"], first_blood: ["rogue", "firstBlood"], twin_charge: ["spear", "twinCharge"],
+const KIT_BOONS = { riftstorm: ["wanderer", "spinAgain"], ricochet: ["archer", "ricochet"], first_blood: ["rogue", "firstBlood"], twin_charge: ["spear", "quickThrow"],
   unbroken: ["monk", "unbroken"], cluster: ["marksman", "cluster"], mirror_soul: ["samurai", "mirrorSoul"], prism: ["mage", "prism"] };
 
 export function computeStats(perks = {}, boons = [], kit = "wanderer") {

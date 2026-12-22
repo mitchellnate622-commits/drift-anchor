@@ -159,7 +159,7 @@ test("air pose: knee up rising, legs reaching down falling, an air slash tucks b
 });
 
 test("every hero's stance, attacks and skill pose finite and settle back to the stance", () => {
-  const kits = ["archer", "rogue", "spear", "monk", "marksman", "samurai", "mage"], combos = { archer: 1, rogue: 4, spear: 3, monk: 5, marksman: 1, samurai: 4, mage: 1 };
+  const kits = ["archer", "rogue", "spear", "monk", "marksman", "samurai", "mage"], combos = { archer: 1, rogue: 4, spear: 4, monk: 5, marksman: 1, samurai: 4, mage: 1 };
   for (const kit of kits) {
     const still = at({ kit });
     for (const action of ["swing", "skill", "dash", "airslash"]) for (let combo = 0; combo < combos[kit]; combo++) for (let p = 0; p <= 1.0001; p += 0.05) {

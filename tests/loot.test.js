@@ -74,8 +74,8 @@ test('the new boons', () => {
 test('each hero sets its own base health and speed; perks and boons apply on top', () => {
   assert.equal(computeStats({}, [], 'archer').maxHp, 85);
   close(computeStats({}, [], 'rogue').moveSpeed, 5.75);
-  assert.equal(computeStats({}, [], 'spear').maxHp, 110);
-  assert.equal(computeStats({}, ['glass_cannon'], 'spear').maxHp, 55); // half the hero's own health
+  assert.equal(computeStats({}, [], 'spear').maxHp, 115);
+  assert.equal(computeStats({}, ['glass_cannon'], 'spear').maxHp, 58); // half the hero's own health
   assert.equal(computeStats({ ward: 1 }, [], 'rogue').maxHp, 100);
   close(computeStats({ quickstep: 1 }, [], 'rogue').moveSpeed, 6.25);
   assert.deepEqual(computeStats({}, [], 'nobody'), BASE_STATS); // an unknown hero is the Wanderer

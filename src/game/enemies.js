@@ -1,15 +1,16 @@
 import * as THREE from "three";
 import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
-import { GUARD, TURNS, ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround, aimSlope, inBody, SHOT_Y, behind } from "../core/combat.js";
+import { GUARD, TURNS, ENEMIES, BOSS, BOSSES, isBoss, DODGE, inSwing, clears, clearsGround, aimSlope, inBody, SHOT_Y, behind, launches, aloft } from "../core/combat.js";
 import { collide } from "../core/collide.js";
-import { enemyPose, ACTIONS, GOBLIN_STAB, GOLEM_REC, TROLL_REC } from "../core/enemyPose.js";
+import { enemyPose, ACTIONS, GOBLIN_STAB, GOLEM_REC } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
 import { createWormBody } from "./worm.js";
 
 const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shardling: 0.4, bat: 0.28, hollow_regent: 1.0, deep_maw: 1.2,
-  goblin: 0.35, mage: 0.4, golem: 0.75, beetle: 0.3, troll: 1.1 };
+  goblin: 0.35, mage: 0.4, golem: 0.75, beetle: 0.3, goblin_king: 0.7 };
 const SLOT = { bat: 3, goblin: 2, beetle: 3 }; // enemies per spawn slot (others 1)
+const KING = "#ffd23f"; // the Goblin King's blades
 const DIE = 0.35, FLASH = 0.1, SQUASH = 0.12;
 const HEAVY = 18, SLIDE = 0.08, TELL = 0.4; // damage that makes an enemy falter; the decay time (s) of a hit's push
 const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)]; // main.js indexes snapshots by this same order
@@ -100,8 +101,8 @@ m16[15] = 1;
 // Position, facing (about y) and the hit squash (1.15, 0.85, 1.15 easing back over SQUASH s) into m16.
 function compose(e) {
   const k = e.squashT > 0 ? e.squashT / SQUASH : 0, sx = e.s0 * (1 + 0.15 * k), sy = e.s0 * (1 - 0.15 * k);
-  const c = Math.cos(e.facing), s = Math.sin(e.facing);
-  m16[0] = c * sx; m16[2] = -s * sx; m16[5] = sy; m16[8] = s * sx; m16[10] = c * sx;
+  const c = Math.cos(e.facing), s = Math.sin(e.facing), tip = launches(e) && aloft(e) ? -Math.min(1.3, e.y * 0.9) : 0, ct = Math.cos(tip), st = Math.sin(tip); // knocked into the air: on its back
+  m16[0] = c * sx; m16[2] = -s * sx; m16[4] = s * st * sy; m16[5] = ct * sy; m16[6] = c * st * sy; m16[8] = s * ct * sx; m16[9] = -st * sx; m16[10] = c * ct * sx;
   m16[12] = e.x; m16[13] = e.y; m16[14] = e.z;
 }
 
@@ -194,7 +195,7 @@ export function createEnemies(scene, quality = "low") {
       e.kx = (dx / l) * v; e.kz = (dz / l) * v;
       if (dmg >= HEAVY) e.falterT = Math.max(e.falterT ?? 0, 0.3);
     },
-    // Parried: e stands open for t s. A boss only on every GUARD.posture-th parry, a little longer.
+    // Countered: e stands open for t s. A boss only on every GUARD.posture-th counter, a little longer.
     stagger(e, t) {
       if (self.puppet || !e.alive) return;
       if (isBoss(e.kind)) {
@@ -217,6 +218,13 @@ export function createEnemies(scene, quality = "low") {
       if (e.state === "windup" || e.state === "punch") interrupt(e);
       e.falterT = Math.max(e.falterT ?? 0, t);
     },
+    // Knocked into the air at v m/s, helpless until it lands (and a moment after); at most `max` times before it does.
+    launch(e, v, max = 99) {
+      if (self.puppet || !e.alive || e.immune || !launches(e)) return false;
+      if (!e.up) { interrupt(e); e.up = 1; e.airV = 0; }
+      if (e.up++ <= max) e.airV = Math.max(e.airV, v);
+      return true;
+    },
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
     damage(e, n, burn = false, sure = false) { // sure: the whole hit lands (no crown or stone front)
       if (!e.alive || e.immune || e.y < -0.5) return; // a burrower underground (a guest's copy shows it below the floor)
@@ -229,7 +237,7 @@ export function createEnemies(scene, quality = "low") {
       // The Maw's crystal crown, or a golem's stone front facing whoever hit it, turns most of a hit (grey number).
       let crown = !sure && e.kind === "deep_maw" && (e.state === "up" || e.state === "bite");
       if (crown) n = Math.max(1, Math.round(n * BOSSES.deep_maw.crown));
-      else if (!sure && e.kind === "golem" && !(e.falterT > 0)) { // parried, it stands open
+      else if (!sure && e.kind === "golem" && !(e.falterT > 0)) { // countered, it stands open
         const h = self.by ?? nearestHero(e);
         if (h && !behind(h, e) && Math.hypot(h.x - e.x, h.z - e.z) > 1e-6
           && ((h.x - e.x) * Math.sin(e.facing) + (h.z - e.z) * Math.cos(e.facing)) / Math.hypot(h.x - e.x, h.z - e.z) > 0.35) {
@@ -291,8 +299,11 @@ export function createEnemies(scene, quality = "low") {
         }
         e.prey = hero;
         if (e.rain || e.drops?.length) fall(e, dt);
-        if (e.falterT > 0) e.falterT -= dt;
-        else if (!hero) { e.state = "move"; if (e.seq) { e.seq = null; e.y = 0; } }
+        if (e.up) {
+          e.y += e.airV * dt; e.airV -= 18 * dt;
+          if (e.y <= 0) { e.y = e.up = 0; e.falterT = Math.max(e.falterT ?? 0, 0.5); fx?.dust(e.x, e.z); }
+        } else if (e.falterT > 0) e.falterT -= dt;
+        else if (!hero) { e.state = "move"; if (e.seq) { e.seq = null; e.y = 0; e.immune = false; } }
         else if (!e.idle) AI[e.kind](e, e.slowT > 0 ? dt * (isBoss(e.kind) ? 0.8 : 0.5) : dt, hero, projectiles); // idle: test-only static crowds
         collide(e, e.radius, room.solids, room.doors, e.flying || e.immune); // fliers and a burrower underground pass over/under props
       }
@@ -327,7 +338,7 @@ export function createEnemies(scene, quality = "low") {
         for (let k = 0; k < 4; k++) p4[k] = out[k];
         compose(e);
         crowds[e.kind].add(m16, p4);
-        blobs.add(e.x, e.z, e.blobR);
+        if (e.kind !== "goblin_king" || e.y > -0.5) blobs.add(e.x, e.z, e.blobR); // no shadow while he is gone
         if (self.showBars && e.alive && !e.immune && e.y > -0.5) bars.add(e.x, e.y + barY[e.kind], e.z, Math.max(0, e.hp / e.maxHp));
         if (e.kind === "deep_maw") maw = e;
       }
@@ -396,16 +407,17 @@ export function createEnemies(scene, quality = "low") {
     e.z += (dz / l) * speed * dt;
   };
 
-  // A boulder from the troll's raised hand that lands on (tx, tz) after rock.flight s, hitting every hero in its ring
-  // who isn't in the air.
-  function throwRock(e, tx, tz, projectiles) {
-    const R = BOSSES.troll.rock, y0 = 3, dist = Math.max(0.5, Math.hypot(tx - e.x, tz - e.z)), T = R.flight, g = 12, speed = dist / T;
-    projectiles.fire({ x: e.x, z: e.z, y: y0, dx: tx - e.x, dz: tz - e.z, speed, dmg: R.dmg, from: "enemy", kind: "rock", g,
+  // One of the Goblin King's bombs: thrown to land on (tx, tz) after B.flight s, it bursts over every hero in its ring who
+  // isn't in the air.
+  function throwBomb(e, tx, tz, projectiles) {
+    const B = BOSSES.goblin_king.bombs, y0 = 1.8, dist = Math.max(0.5, Math.hypot(tx - e.x, tz - e.z)), T = B.flight, g = 12;
+    fx?.ring(tx, tz, B.radius, T);
+    projectiles.fire({ x: e.x, z: e.z, y: y0, dx: tx - e.x, dz: tz - e.z, speed: dist / T, dmg: B.dmg, from: "enemy", kind: "bomb", g,
       slope: (0.5 * g * T * T - y0) / dist,
       land: (p) => {
-        fx?.hitSpark(p.x, p.z, R.dmg * 2); fx?.dust(p.x, p.z);
-        self.onSound?.("rumble"); self.onSlamLanded?.();
-        for (let i = 0; i < heroes.length; i++) { const h = heroes[i]; if (!h.dead && Math.hypot(h.x - p.x, h.z - p.z) <= R.radius && !clearsGround(h, DODGE.slam)) h.hit(R.dmg); }
+        fx?.boom(p.x, p.z, B.radius);
+        self.onSound?.("rumble");
+        for (let i = 0; i < heroes.length; i++) { const h = heroes[i]; if (!h.dead && Math.hypot(h.x - p.x, h.z - p.z) <= B.radius && !clearsGround(h, DODGE.slam)) h.hit(B.dmg); }
       } });
   }
 
@@ -464,7 +476,7 @@ export function createEnemies(scene, quality = "low") {
       for (const h of up) if (Math.hypot(h.x - q.x, h.z - q.z) <= q.R.radius && !clearsGround(h, DODGE.slam)) h.hit(q.R.dmg);
     }
   }
-  // A blade's blow on every hero it reaches; heavy: gets through half a guard (hero.js reads e.heavy).
+  // A blade's blow on every hero it reaches; heavy: countered, it is answered harder (hero.js reads e.heavy).
   function cut(e, B, high, color) {
     e.heavy = !!B.heavy;
     fx?.slash(e.x, e.z, e.facing, B.range, B.arc, color, 0.3);
@@ -475,8 +487,14 @@ export function createEnemies(scene, quality = "low") {
   function begin(e, hero, name) { e.seq = BOSSES[e.kind].moves[name]; e.i = -1; e.n++; next(e, hero); }
   function next(e, hero) {
     const last = e.seq[e.i], S = e.seq[++e.i];
-    if (!S) { e.state = "recover"; e.t = last.rec ?? 0.7; e.seq = null; e.threw = false; return; }
-    e.state = "step"; e.t = e.dur = S.t * (e.summoned && !S.ram ? 0.85 : 1);
+    if (!S) {
+      e.state = "recover"; e.t = e.dur = last.rec ?? 0.7; e.seq = null;
+      if (last.dizzy) e.falterT = last.dizzy;
+      if (last.back) { e.kx = -Math.sin(e.facing) * (2 / SLIDE); e.kz = -Math.cos(e.facing) * (2 / SLIDE); fx?.dust(e.x, e.z); }
+      return;
+    }
+    e.state = "step"; e.t = e.dur = S.t * (e.summoned && !S.ram && !S.spin ? 0.85 : 1);
+    if (S.vanish) { fx?.smoke(e.x, e.z, 1.4); self.onSound?.("dash"); e.y = -4; e.immune = true; } // out of sight and out of reach
     if (S.ground) {
       const [x, z] = S.leap ? lead(hero, e.t, 0.5) : [e.x, e.z];
       e.x0 = e.x; e.z0 = e.z; e.cx = S.leap ? clampX(x) : x; e.cz = S.leap ? clampZ(z) : z;
@@ -484,7 +502,7 @@ export function createEnemies(scene, quality = "low") {
     }
     if (S.ram) { e.rammed = []; e.ax = null; }
   }
-  function act(e, dt, hero) {
+  function act(e, dt, hero, projectiles) {
     const S = e.seq[e.i], fwd = [Math.sin(e.facing), Math.cos(e.facing)];
     if (S.ram) { // straight on, steering a little; a wall or a prop stops it cold
       if (e.ax != null && Math.hypot(e.x - e.ax, e.z - e.az) < S.ram.speed * e.adt * 0.4) {
@@ -497,16 +515,33 @@ export function createEnemies(scene, quality = "low") {
       step(e, fwd[0], fwd[1], S.ram.speed, dt);
       if ((e.dust = (e.dust ?? 0) - dt) <= 0) { e.dust = 0.15; fx?.dust(e.x, e.z); }
       for (const h of heroes) if (!h.dead && !e.rammed.includes(h) && Math.hypot(h.x - e.x, h.z - e.z) < e.radius + 0.7 && !clears(h, DODGE.blade)) { e.rammed.push(h); h.hit(S.ram.dmg, e); }
-      if (e.state !== "step") return; // broken by a parry
+      if (e.state !== "step") return; // broken by a counter
+    } else if (S.spin) { // after you, cutting all round
+      if (Math.hypot(hero.x - e.x, hero.z - e.z) > e.radius + 0.6) step(e, hero.x - e.x, hero.z - e.z, S.spin.speed, dt);
+      const n = Math.floor((e.dur - e.t) / S.spin.every);
+      if (n !== e.cuts) { e.cuts = n; if (n) { cut(e, { dmg: S.spin.dmg, range: S.spin.range, arc: 360 }, DODGE.blade, KING); fx?.dust(e.x, e.z); } }
+      if (e.state !== "step") return;
+    } else if (S.vanish) { // comes out behind its prey, wherever that has gone
+      if (e.t <= 0) {
+        const f = hero.facing ?? 0;
+        e.x = clampX(hero.x - Math.sin(f) * S.vanish); e.z = clampZ(hero.z - Math.cos(f) * S.vanish);
+        e.y = 0; e.immune = false;
+        turn(e, hero.x, hero.z);
+        fx?.smoke(e.x, e.z, 1.2);
+      }
     } else if (S.leap) {
       const u = Math.max(0, (1 - e.t / e.dur - 0.35) / 0.65);
       turn(e, e.cx, e.cz);
       e.x = e.x0 + (e.cx - e.x0) * u; e.z = e.z0 + (e.cz - e.z0) * u; e.y = Math.max(0, Math.sin(Math.PI * Math.min(1, u))) * S.leap;
     } else if (S.rush && e.t <= S.rush) { if (Math.hypot(hero.x - e.x, hero.z - e.z) > e.radius + 0.9) step(e, fwd[0], fwd[1], S.speed, dt); }
     else if (!S.ground && e.t > 0.12) turn(e, hero.x, hero.z);
-    if (S.blade) tell(e, dt, 2.4, 0.9, 0.6);
+    if (S.blade) tell(e, dt, e.kind === "goblin_king" ? 1.6 : 2.4, 0.9, 0.6);
     if (e.t > 0) return;
-    if (S.blade) cut(e, S.blade, DODGE.sweep, e.kind === "troll" ? "#9be05a" : "#ff8a3d");
+    if (S.blade) cut(e, S.blade, DODGE.sweep, e.kind === "goblin_king" ? KING : "#ff8a3d");
+    if (S.bombs) for (let k = 0; k < S.bombs + (e.summoned ? 2 : 0); k++) { // the first where you're heading, the rest around it
+      const [x, z] = lead(hero, BOSSES.goblin_king.bombs.flight, 0.6);
+      throwBomb(e, clampX(x + (k ? (Math.random() - 0.5) * 5 : 0)), clampZ(z + (k ? (Math.random() - 0.5) * 4 : 0)), projectiles);
+    }
     if (S.rain) e.rain = { left: S.rain.n, t: 0, R: S.rain };
     if (S.ground) {
       e.y = 0;
@@ -514,7 +549,7 @@ export function createEnemies(scene, quality = "low") {
       self.onSound?.("rumble"); self.onSlamLanded?.();
       for (const h of heroes) if (!h.dead && Math.hypot(h.x - e.cx, h.z - e.cz) <= S.ground.radius && !clearsGround(h, DODGE.slam)) h.hit(S.ground.dmg);
     }
-    if (e.state === "step") next(e, hero); // not if a parry just broke it
+    if (e.state === "step") next(e, hero); // not if a counter just broke it
   }
   // Time for a longer move? One every moveCd s of walking about, sooner after half its health.
   function ready(e, dt) {
@@ -523,7 +558,7 @@ export function createEnemies(scene, quality = "low") {
     return true;
   }
 
-  // The glint that says "guard now": TELL s before the blow, on the weapon (ahead and to the side in the model, m).
+  // The glint that says "counter now": TELL s before the blow, on the weapon (ahead and to the side in the model, m).
   function tell(e, dt, y, ahead, side) {
     if (e.t > TELL || e.t + dt <= TELL) return;
     const c = Math.cos(e.facing), s = Math.sin(e.facing);
@@ -796,7 +831,7 @@ export function createEnemies(scene, quality = "low") {
         const F = G.punch;
         if (e.n % 2 && e.cd <= 0 && d < F.range - 0.3 && inSwing(e, hero, F.range, 60)) { e.state = "punch"; e.t = F.windup; e.n++; }
         else if (d < G.radius - 0.2 && e.cd <= 0) { e.n = 1; e.state = "windup"; e.t = G.windup; fx?.ring(e.x, e.z, G.radius, G.windup); }
-      } else if (e.state === "punch") { // a straight blow at whoever stands before it: guard it
+      } else if (e.state === "punch") { // a straight blow at whoever stands before it: counter it
         turnSlow(e, hero.x, hero.z, 1, dt);
         tell(e, dt, 1.5, 0.6, 0.7);
         if (e.t <= 0) {
@@ -833,45 +868,20 @@ export function createEnemies(scene, quality = "low") {
         if (e.t <= 0) e.state = "move";
       }
     },
-    // The Mossback Troll (BOSSES.troll): sweeps its club up close, else hurls boulders that land on their rings.
-    // Left alone for regen.after s it knits back together (green numbers).
-    // Now and then a longer move: a run across the room (into a wall it dazes itself), a stomp or three sweeps.
-    troll(e, dt, hero, projectiles) {
-      const T = BOSSES.troll, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
-      e.t -= dt; e.slamCd -= dt; e.sweepCd -= dt; e.hitT += dt;
-      if (e.hitT > T.regen.after && e.hp < e.maxHp) {
-        e.regenAcc = (e.regenAcc ?? 0) + T.regen.per * dt;
-        if (e.regenAcc >= T.regen.per) { e.regenAcc -= T.regen.per; e.hp = Math.min(e.maxHp, e.hp + T.regen.per); fx?.healNumber(e.x, e.z, T.regen.per); }
-      }
+    // The Goblin King (BOSSES.goblin_king): in and out on quick feet. Cuts close up, bombs from afar, a longer move now and
+    // then by where you stand; a spin leaves him dizzy, a rush into a wall dazed.
+    goblin_king(e, dt, hero, projectiles) {
+      const K = BOSSES.goblin_king, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
+      e.t -= dt; e.slamCd -= dt; e.sweepCd -= dt; // slamCd: his bombs' cooldown, sweepCd: his cuts'
       if (e.state === "move") {
-        turn(e, hero.x, hero.z);
-        if (d > 2.6) step(e, dx, dz, T.speed, dt);
-        if (ready(e, dt)) return begin(e, hero, d > 4.5 ? "charge" : e.n % 2 ? "stomp" : "flurry");
-        if (d < T.sweep.range && e.sweepCd <= 0) { e.state = "sweep"; e.t = T.sweep.windup; }
-        else if (d > 4 && e.slamCd <= 0) { // slamCd: the boulder's cooldown
-          e.state = "throw"; e.t = T.rock.windup;
-          const two = e.summoned, n = two ? 2 : 1;
-          e.marks = [];
-          for (let k = 0; k < n; k++) {
-            const tx = clampX(hero.x + (k ? (Math.random() - 0.5) * 5 : 0)), tz = clampZ(hero.z + (k ? (Math.random() - 0.5) * 4 : 0));
-            e.marks.push(tx, tz);
-            fx?.ring(tx, tz, T.rock.radius, T.rock.windup + T.rock.flight);
-          }
-        }
-      } else if (e.state === "step") act(e, dt, hero);
-      else if (e.state === "sweep") {
-        turn(e, hero.x, hero.z);
-        tell(e, dt, 2.4, 0.9, 0.6);
-        if (e.t <= 0) {
-          e.state = "recover"; e.t = TROLL_REC; e.sweepCd = T.sweep.cd; e.threw = false;
-          cut(e, T.sweep, DODGE.sweep, "#9be05a");
-        }
-      } else if (e.state === "throw") {
-        if (e.t <= 0) {
-          for (let k = 0; k < e.marks.length; k += 2) throwRock(e, e.marks[k], e.marks[k + 1], projectiles);
-          e.state = "recover"; e.t = TROLL_REC; e.slamCd = T.rock.cd; e.threw = true;
-        }
-      } else if (e.t <= 0) e.state = "move";
+        if (hop(e, hero, dt, K.hop)) return turn(e, hero.x, hero.z);
+        if (d > 2.2) { turn(e, hero.x, hero.z); step(e, dx, dz, K.speed, dt); }
+        else circle(e, hero, 2, K.speed * 0.5, dt);
+        if (ready(e, dt)) return begin(e, hero, d > 5 ? (e.n % 2 ? "rush" : "pounce") : ["flurry", "spin", "vanish"][e.moves = ((e.moves ?? -1) + 1) % 3]);
+        if (d < 2.6 && e.sweepCd <= 0) { e.sweepCd = K.cutCd; begin(e, hero, "cuts"); }
+        else if (d > 3.6 && e.slamCd <= 0) { e.slamCd = K.bombCd; begin(e, hero, "bomb"); }
+      } else if (e.state === "step") act(e, dt, hero, projectiles);
+      else if (e.t <= 0) e.state = "move";
     },
     hollow_regent(e, dt, hero) {
       const dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);

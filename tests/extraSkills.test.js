@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { computeStats } from "../src/core/loot.js";
-import { KITS, GUARD } from "../src/core/combat.js";
+import { KITS } from "../src/core/combat.js";
 register("./stubs/hooks.mjs", import.meta.url);
 const { createHero } = await import("../src/game/hero.js");
 
@@ -11,7 +11,7 @@ const fx = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}) }), room = { solids
 function setup(kind, foes) {
   const hits = [], shots = [], held = [], ghosts = [];
   const list = foes.map(([x, z, more]) => ({ x, z, y: 0, facing: 0, radius: 0.5, hp: 500, maxHp: 500, alive: true, immune: false, ...more }));
-  const enemies = { list: () => list, shove() {}, slow() {}, stagger() {}, hold(e, t) { held.push([list.indexOf(e), t]); }, damage(e, n, burn) { hits.push([list.indexOf(e), n, !!burn]); } };
+  const enemies = { list: () => list, shove() {}, slow() {}, stagger() {}, launch(e) { e.up = 1; }, hold(e, t) { held.push([list.indexOf(e), t]); }, damage(e, n, burn) { hits.push([list.indexOf(e), n, !!burn]); } };
   const h = createHero({ add() {}, remove() {} }, computeStats({}, [], kind), { next: () => 0.99 }, kind);
   h.projectiles = { fire(o) { shots.push(o); return true; } };
   h.onEcho = (...a) => ghosts.push(a);
@@ -68,7 +68,7 @@ test("Silent Step slips through a line; each is cut a breath later", () => {
 });
 
 test("Spinning Wall cuts all round while the Spear walks, and turns shots back", () => {
-  const { h, hits, run } = setup("spear", [[0, 1.5], [0, -1.5]]);
+  const { h, hits, list, run } = setup("spear", [[0, 1.5], [0, -1.5]]);
   run(0.5, ["skill2"], [], { x: 1, y: 0 });
   assert.ok(Math.abs(h.x) > 1, "walking");
   const shot = { from: "enemy", x: 0, z: 1, y: 1.2, dx: 0, dz: -1, speed: 10, dmg: 8, slope: 0 };
@@ -77,12 +77,28 @@ test("Spinning Wall cuts all round while the Spear walks, and turns shots back",
   assert.equal(h.hp, h.stats.maxHp);
   run(1);
   assert.equal(hits.filter(([i]) => i === 0).length >= 3, true);
+  assert.ok(list.every((e) => e.up || Math.hypot(e.x - h.x, e.z - h.z) > 3), "the last cut throws them up");
 });
 
-test("Storm of Fists: seven blows, a harder last one, and Flow", () => {
-  const { hits, run } = setup("monk", [[0, 1.3]]);
-  run(1.2, ["skill2"]);
-  assert.deepEqual(hits.map((x) => x[1]), [7, 7, 7, 7, 7, 7, 7, 18]);
+test("Heaven Breaker winds up, untouchable, then lands one great blow, harder for the Flow it spends", () => {
+  const K = KITS.monk.extra[0], { h, hits, run } = setup("monk", [[0, 3]]);
+  run(0.3, ["skill2"]); h.hit(30);
+  assert.deepEqual([h.hp, hits.length], [h.stats.maxHp, 0]);
+  run(0.6);
+  assert.deepEqual(hits.map((x) => x[1]), [K.dmg]);
+  const f = setup("monk", [[0, 1.3]]);
+  f.run(1.2, [], ["attack"]); f.run(0.3);
+  const flow = f.h.flow, n = f.hits.length;
+  f.run(0.9, ["skill2"]);
+  assert.ok(flow >= 3);
+  assert.equal(f.hits[n][1], K.dmg + K.per * flow);
+});
+
+test("Reaping Sweep: two kicks all round, and whatever they catch is tripped", () => {
+  const { hits, held, run } = setup("monk", [[0, 2], [0, -2], [0, 6]]);
+  run(0.6, ["skill"]);
+  assert.deepEqual(hits.map((x) => x[1]), [14, 14, 14, 14]);
+  assert.deepEqual([...new Set(held.map((x) => x[0]))].sort(), [0, 1]);
 });
 
 test("a Flash Grenade comes down on the target and stuns round it", () => {
@@ -106,10 +122,4 @@ test("Flame Step blinks the way the Mage runs and burns where it stood; Ball Lig
   const b = setup("mage", [[0, 3], [2, 3], [-2, 4], [0, 20]]);
   b.run(3.2, ["skill3"]);
   assert.ok(b.hits.length >= 14 && b.hits.every(([i, n]) => i < 3 && n === 7), JSON.stringify(b.hits));
-});
-
-test("a heavy blow gets more through a guard than a plain one", () => {
-  const take = (heavy) => { const { h, list, run } = setup("wanderer", [[0, 1.5, { heavy }]]); run(0.6, ["guard"], ["guard"]); h.hit(20, list[0]); return 100 - h.hp; };
-  assert.equal(take(false), 20 * GUARD.chip);
-  assert.equal(take(true), 20 * GUARD.heavy);
 });

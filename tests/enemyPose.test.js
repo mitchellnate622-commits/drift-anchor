@@ -96,10 +96,9 @@ test("the Verdant Ruin's poses", () => {
   assert.equal(pose({ kind: "mage", cd: 0.3 })[1], A.draw);
   assert.equal(pose({ kind: "beetle", state: "recover", t: 1.1 })[1], A.strike);
   assert.equal(pose({ kind: "beetle", state: "recover", t: 0.5 })[1], A.none);
-  assert.equal(pose({ kind: "troll", state: "sweep", t: 0.35 })[1], A.sweep);
-  assert.equal(pose({ kind: "troll", state: "throw", t: 0.3 })[1], A.draw);
-  assert.equal(pose({ kind: "troll", state: "recover", t: 0.4, threw: true })[1], A.strike);
-  assert.equal(pose({ kind: "troll", state: "recover", t: 0.4 })[1], A.recover);
+  assert.equal(pose({ kind: "goblin_king", state: "step", t: 0.2, dur: 0.5, seq: [{ a: "windup" }], i: 0 })[1], A.windup);
+  assert.equal(pose({ kind: "goblin_king", state: "recover", t: 0.4, dur: 0.8 })[1], A.recover);
+  assert.equal(pose({ kind: "goblin_king", state: "move", falterT: 1 })[1], A.stagger);
 });
 
 test("out array is reused", () => {

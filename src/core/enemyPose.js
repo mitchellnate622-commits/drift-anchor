@@ -5,7 +5,7 @@ const A = ACTIONS, DIE = 0.35, STAGGER = 0.6, DRAW = 0.6, SHOT_REC = 0.25, STRIK
 // Fliers flap at a set pace while they move (hovering too); walkers' legs follow the ground they actually cover.
 const FLAP = { gargoyle: ENEMIES.gargoyle.speed * 0.6, bat: ENEMIES.bat.speed * 0.6 };
 const STRIDE = 2.5, STEP_MAX = 0.5; // walk radians per world unit travelled; a jump past STEP_MAX (spawn, blink) is no step
-export const GOBLIN_STAB = 0.25, BEETLE_NIP = 0.2, GOLEM_REC = 1.0, TROLL_REC = 0.8;
+export const GOBLIN_STAB = 0.25, BEETLE_NIP = 0.2, GOLEM_REC = 1.0;
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 // Writes [walk, action, p, flash] into out. Mutates the enemy record (owned by the game) only for
@@ -30,7 +30,7 @@ export function enemyPose(e, t, out) {
       if (e.t > r) { a = A.strike; p = 1 - (e.t - r) / STRIKE; } else { a = A.recover; p = 1 - e.t / r; }
     }
   } else if (s === "step") { a = A[e.seq[e.i].a]; p = 1 - e.t / e.dur; } // a boss's move (BOSSES moves)
-  else if (e.falterT > 0 && (e.kind === "troll" || e.kind === BOSS.id)) { a = A.stagger; p = 0.5; } // broken open: slumped
+  else if (e.falterT > 0 && (e.kind === "goblin_king" || e.kind === BOSS.id)) { a = A.stagger; p = 0.5; } // broken open: slumped
   else if (e.kind === "burrower") {
     const B = ENEMIES.burrower;
     if (s === "warn") { a = A.windup; p = 1 - e.t / B.warn; }
@@ -69,12 +69,9 @@ export function enemyPose(e, t, out) {
     else if (s === "punch") { a = A.windup; p = 1 - e.t / ENEMIES.golem.punch.windup; }
     else if (s === "punched") { a = A.strike; p = 1 - e.t / GOLEM_REC; }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / GOLEM_REC; }
-  } else if (e.kind === "troll") {
-    const T = BOSSES.troll;
-    if (s === "sweep") { a = A.sweep; p = 1 - e.t / T.sweep.windup; }
-    else if (s === "throw") { a = A.draw; p = 1 - e.t / T.rock.windup; }
-    else if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
-    else if (s === "recover") { a = e.threw ? A.strike : A.recover; p = 1 - e.t / TROLL_REC; } // after a throw: the arm comes down
+  } else if (e.kind === "goblin_king") {
+    if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
+    else if (s === "recover") { a = A.recover; p = 1 - e.t / (e.dur || 0.7); }
   } else if (e.kind === BOSS.id) {
     if (s === "slam") { a = A.slam; p = 1 - e.t / 0.8; }
     else if (s === "sweep") { a = A.sweep; p = 1 - e.t / 0.6; }

@@ -478,7 +478,7 @@ export function applyHeroPose(hero, pose) {
     b[ax] = Math.abs(slope) < 0.05 ? a : a + Math.max(-1, Math.min(1, (TIP_MIN - y) / slope));
     y = tipY(j.blade, tip);
   }
-  gripLeft(hero);
+  if (!(hero.userData.kind === "spear" && pose.alt > 0.5)) gripLeft(hero); // a thrown spear leaves both hands free
 }
 
 // Both hands on a two-handed weapon: the left arm reaches (core/reach twoBone, in the spine's frame) so its fist lands
@@ -522,7 +522,7 @@ const fp = [0, 0, 0, 0, 0, 0];
 export function poseHero(hero, camera, firstPerson, anim) {
   const { body, hand } = hero.userData;
   body.visible = !firstPerson;
-  hand.visible = firstPerson;
+  hand.visible = firstPerson && !(hero.userData.kind === "spear" && anim?.ready > 0.5); // thrown
   if (!firstPerson) return;
   hero.updateMatrixWorld();
   camera.updateMatrixWorld();
@@ -710,32 +710,50 @@ const BUILDERS = {
       for (const z of [-0.18, 0, 0.18]) k.add(dark, place(Box(0.3, 0.025, 0.025), 0.24 * x, 0.12, z, 0, 0, 0.45 * x), x < 0 ? 1 : 2);
     }
   },
-  // The Mossback Troll: hunched, a mossy hump, long arms; a stone-bound club dragged in the right hand (3), the left
-  // (4) throws. Authored at 1x, scaled up.
-  troll(k) {
-    const skin = mat("#6f8a6a"), moss = mat("#3f6a2a"), hide = mat("#5a4632"), dark = mat("#1a1612"), ivory = mat("#e8dcc4"), wood = mat("#5a3d26"), stone = mat("#8a8a7e"), eye = mat("#ffb347", true);
+  // The Goblin King: a lean, hunched goblin under a crooked crown, a red cape and too much fur, bombs on his belt and a
+  // notched cleaver in each hand (3 right, 4 left). Authored at 1x, scaled up.
+  goblin_king(k) {
+    const skin = mat("#5f8f34"), belly = mat("#8db552"), red = mat("#8a2338"), fur = mat("#d3bd98"), gold = mat("#e0b040"), steel = mat("#c4c9d4"), dark = mat("#1e1a1c"), hide = mat("#4a3222"), ivory = mat("#efe6cf");
+    const eye = mat("#ffd23f", true), fuse = mat("#ff8a3d", true);
     for (const x of [-1, 1]) {
-      k.add(skin, place(Cyl(0.13, 0.11, 0.55, 8), 0.2 * x, 0.28), x < 0 ? 1 : 2);
-      k.add(dark, place(Box(0.24, 0.1, 0.32), 0.2 * x, 0.05, 0.06), x < 0 ? 1 : 2);
-      k.add(skin, place(Ico(0.2), 0.5 * x, 1.45));
-      const arm = x > 0 ? 3 : 4;
-      k.add(skin, place(Cyl(0.12, 0.1, 0.55, 8), 0.55 * x, 1.15, 0.05), arm);
-      k.add(skin, place(Cyl(0.11, 0.13, 0.5, 8), 0.58 * x, 0.7, 0.1), arm);
-      k.add(skin, place(Ico(0.13), 0.58 * x, 0.42, 0.12), arm);
-      k.add(ivory, place(Cone(0.03, 0.12, 4), 0.09 * x, 1.47, 0.55));
-      k.add(eye, place(Box(0.05, 0.03, 0.02), 0.08 * x, 1.58, 0.55));
+      const leg = x < 0 ? 1 : 2, arm = x > 0 ? 3 : 4;
+      k.add(red, place(Cyl(0.1, 0.075, 0.3, 7), 0.13 * x, 0.42), leg); // breeches, wrapped shins, curled boots
+      k.add(fur, place(Cyl(0.055, 0.065, 0.2, 7), 0.13 * x, 0.2), leg);
+      k.add(hide, place(Box(0.13, 0.1, 0.26), 0.13 * x, 0.06, 0.05), leg);
+      k.add(gold, place(Cone(0.045, 0.14, 5), 0.13 * x, 0.12, 0.2, 0.5), leg);
+      k.add(skin, place(Sphere(0.085, 8, 6), 0.27 * x, 1.0, 0.02), arm);
+      k.add(skin, place(Cyl(0.055, 0.05, 0.26, 7), 0.3 * x, 0.86, 0.03, -0.1, 0, 0.18 * x), arm);
+      k.add(skin, place(Cyl(0.05, 0.045, 0.24, 7), 0.33 * x, 0.66, 0.08, -0.35), arm);
+      k.add(gold, place(Cyl(0.062, 0.058, 0.1, 8), 0.33 * x, 0.64, 0.085, -0.35), arm);
+      k.add(skin, place(Ico(0.065), 0.33 * x, 0.52, 0.13), arm);
+      k.add(dark, place(Cyl(0.022, 0.022, 0.24, 6), 0.33 * x, 0.52, 0.18, Math.PI / 2), arm); // the cleaver, edge down
+      k.add(steel, place(Box(0.025, 0.2, 0.42), 0.33 * x, 0.5, 0.5), arm);
+      k.add(steel, place(Cone(0.14, 0.16, 4), 0.33 * x, 0.52, 0.78, Math.PI / 2, 0, 0, 0.12, 1, 0.9), arm);
+      k.add(gold, place(Box(0.035, 0.05, 0.36), 0.33 * x, 0.61, 0.48), arm);
+      k.add(skin, place(Cone(0.085, 0.46, 5), 0.36 * x, 1.3, 0.0, -0.25, 0, -x * 1.25, 1, 1, 0.45)); // ears, ringed
+      k.add(gold, place(Torus(0.05, 0.012, 4, 8), 0.4 * x, 1.24, 0.02, 0, Math.PI / 2));
+      k.add(eye, place(Box(0.075, 0.035, 0.02), 0.075 * x, 1.27, 0.255, 0, 0, 0.35 * x));
+      k.add(ivory, place(Cone(0.018, 0.07, 4), 0.07 * x, 1.17, 0.27));
+      k.add(red, place(Box(0.26, 0.78, 0.03), 0.12 * x, 0.72, -0.27, 0.22, 0, 0.06 * x)); // the cape, in two ragged halves
+      k.add(red, place(Cone(0.1, 0.18, 3), 0.17 * x, 0.32, -0.38, Math.PI, 0, 0, 1, 1, 0.3));
+      k.add(dark, place(Sphere(0.085, 8, 6), 0.2 * x, 0.56, 0.12)); // bombs on the belt
+      k.add(fuse, place(Sphere(0.025, 5, 4), 0.2 * x, 0.66, 0.13));
     }
-    k.add(hide, place(Cyl(0.32, 0.4, 0.3, 8, true), 0, 0.68));
-    k.add(skin, place(Sphere(0.45, 10, 8), 0, 0.95, 0.05, 0, 0, 0, 1, 0.9, 0.9));
-    k.add(skin, place(Sphere(0.48, 10, 8), 0, 1.32, -0.08));
-    k.add(moss, place(new THREE.SphereGeometry(0.52, 10, 6, 0, Math.PI * 2, 0, 1.2), 0, 1.36, -0.16, -0.5));
-    for (const [x, z] of [[-0.2, -0.45], [0.15, -0.5], [0, -0.3], [0.3, -0.25]]) k.add(moss, place(Cone(0.08, 0.25, 5), x, 1.78, z, -0.4));
-    k.add(skin, place(Ico(0.22), 0, 1.52, 0.38));
-    k.add(skin, place(Box(0.3, 0.1, 0.2), 0, 1.38, 0.45));
-    k.add(skin, place(Cone(0.06, 0.14, 5), 0, 1.52, 0.62, Math.PI / 2));
-    // The club, from the right fist forward and down to the floor (dir (0, -0.3, 0.95)).
-    k.add(wood, place(Cyl(0.05, 0.12, 1.1, 7), 0.58, 0.26, 0.64, 1.875), 3);
-    k.add(stone, place(Ico(0.16), 0.58, 0.1, 1.12), 3);
+    k.add(hide, place(Cyl(0.2, 0.22, 0.12, 9), 0, 0.58));
+    k.add(gold, place(Cyl(0.06, 0.06, 0.03, 8), 0, 0.58, 0.215, Math.PI / 2));
+    k.add(red, place(Box(0.16, 0.24, 0.02), 0, 0.44, 0.2, -0.1));
+    k.add(skin, place(Sphere(0.21, 10, 8), 0, 0.74, 0.02, 0, 0, 0, 1, 1, 0.92));
+    k.add(belly, place(Sphere(0.17, 9, 7), 0, 0.74, 0.08, 0, 0, 0, 1, 1.05, 0.85));
+    k.add(skin, place(Sphere(0.25, 10, 8), 0, 0.96, 0.0, 0, 0, 0, 1.05, 0.8, 0.8));
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; k.add(fur, place(Ico(0.1), Math.sin(a) * 0.23, 1.08 - 0.03 * Math.cos(a), Math.cos(a) * 0.17 - 0.02)); }
+    k.add(skin, place(Sphere(0.19, 10, 8), 0, 1.27, 0.09, 0, 0, 0, 1.1, 0.95, 1));
+    k.add(skin, place(Box(0.2, 0.07, 0.14), 0, 1.14, 0.18)); // the jaw, a grin of crooked teeth
+    k.add(dark, place(Box(0.17, 0.025, 0.02), 0, 1.185, 0.26));
+    for (const x of [-0.035, 0.005, 0.035]) k.add(ivory, place(Box(0.022, 0.03, 0.015), x, 1.185, 0.27));
+    k.add(skin, place(Cone(0.05, 0.24, 6), 0, 1.23, 0.37, Math.PI / 2 + 0.25)); // the nose
+    k.add(gold, place(Cyl(0.17, 0.155, 0.09, 10, true), 0.02, 1.44, 0.05, -0.12, 0, -0.16)); // the crown, crooked
+    for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; k.add(gold, place(Cone(0.03, 0.12, 4), 0.04 + Math.sin(a) * 0.16, 1.53 - Math.sin(a) * 0.026, 0.045 + Math.cos(a) * 0.16)); }
+    k.add(fuse, place(Ico(0.03), 0.02, 1.44, 0.215));
   },
   // A giant animated suit of armor with nothing inside but embers. Authored at 1x, scaled up.
   hollow_regent(k) {
@@ -774,9 +792,9 @@ const BUILDERS = {
     k.add(gold, place(Ico(0.05), 0, 1.38, 0.42), 5);
   },
 };
-const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5, golem: 1.25, troll: 1.8 };
+const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5, golem: 1.25, goblin_king: 1.5 };
 const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75, deep_maw: 0.9,
-  goblin: 0.38, mage: 0.42, golem: 0.62, beetle: 0.32, troll: 0.62 };
+  goblin: 0.38, mage: 0.42, golem: 0.62, beetle: 0.32, goblin_king: 0.55 };
 
 // Joint pivots per kind, in the model's own (unscaled) space, indexed by part id; [0] is the root the whole
 // body leans and sinks about. Knight [5] is the sword hand (the wrist turns the blade inside the arm's swing).
@@ -793,7 +811,7 @@ export const ENEMY_PIVOTS = {
   mage: [[0, 0, 0], [0.24, 1.45, 0.08], [-0.24, 1.45, 0.08]],
   golem: [[0, 0, 0], [-0.22, 0.6, 0], [0.22, 0.6, 0], [0.6, 1.5, 0], [-0.6, 1.5, 0]],
   beetle: [[0, 0, 0], [-0.12, 0.16, 0], [0.12, 0.16, 0]],
-  troll: [[0, 0, 0], [-0.2, 0.55, 0], [0.2, 0.55, 0], [0.5, 1.45, 0], [-0.5, 1.45, 0]],
+  goblin_king: [[0, 0, 0], [-0.13, 0.55, 0], [0.13, 0.55, 0], [0.27, 1.0, 0.02], [-0.27, 1.0, 0.02]],
 };
 export const GLOW_PART = 16; // added to a glowing piece's part id
 
@@ -912,7 +930,7 @@ const BODIES = {
     fp: () => [...fpArm("#4a2c4f", "#1b1a22"), ["#cfd3e0", place(Box(0.03, 0.3, 0.012), 0, 0.17, -0.14, -0.45)], [1, place(Box(0.008, 0.24, 0.014), 0.016, 0.16, -0.15, -0.45)]],
   },
   // Broad and armoured: plated shoulders, a crested helmet, a long spear with a red banner under its head.
-  spear: { glow: "#ffd25f", mask: "#fff0c0", edge: "#fff0c0", scale: 1.1,
+  spear: { glow: "#ffd25f", mask: "#fff0c0", edge: "#fff0c0", scale: 1.1, alt: true, // alt: thrown, the hand is empty
     build({ add, gear, mask, blade }) {
       const STEEL = "#8d97a8", STEEL2 = "#6b7486", DARK = "#2c2f3a", RED = "#9b2d34", WOOD = "#5a3d26", LEATHER = "#4a3426";
       add("spine", STEEL, place(Cyl(0.25, 0.18, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.76), true);
@@ -933,7 +951,7 @@ const BODIES = {
         [STEEL, place(Cone(0.06, 0.32, 4), 0, 0, 1.49, PI / 2, 0, 0, 1, 1, 0.35), true],
         [blade, place(Box(0.01, 0.014, 0.26), 0, 0, 1.45)],
         [RED, place(Box(0.012, 0.24, 0.3), 0, -0.14, 1.12)], // the banner
-      ]) add("blade", c, g, ghost);
+      ]) add("main", c, g, ghost);
       return { tip: [0, 0, 1.64], tipJoint: "blade", gripAt: [0, 0, 0.38], rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.32, 0.2, 0.7) };
     },
     fp: () => [...fpArm("#6b7486", "#2c2f3a"), ["#5a3d26", place(Cyl(0.02, 0.02, 1.4, 6), 0, 0.02, -0.55, PI / 2)],

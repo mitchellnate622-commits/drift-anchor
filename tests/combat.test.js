@@ -123,7 +123,7 @@ test('hero kits: every hero has a basic attack and a skill; the Wanderer is the 
   assert.deepEqual(KIT_IDS, ['wanderer', 'archer', 'rogue', 'spear', 'monk', 'marksman', 'samurai', 'mage']);
   for (const id of KIT_IDS) { const k = KITS[id]; assert.ok(!!k.melee !== !!k.shot, id); assert.ok(k.skill.kind && k.skill.cd > 0, id); }
   assert.equal(KITS.wanderer.melee, RIFT_BLADE);
-  assert.equal(perHit(KITS.spear.melee.range, 2), 2.6); assert.equal(perHit(2.2, 1), 2.2);
+  assert.equal(perHit(KITS.spear.melee.range, 2), 2.8); assert.equal(perHit(2.2, 1), 2.2);
   assert.equal(behind({ x: 0, z: -1 }, { x: 0, z: 0, facing: 0 }), true); // it faces +z, the hero is at -z
   assert.equal(behind({ x: 0, z: 1 }, { x: 0, z: 0, facing: 0 }), false);
   assert.equal(behind({ x: 1, z: 0 }, { x: 0, z: 0, facing: 0 }), false); // beside it

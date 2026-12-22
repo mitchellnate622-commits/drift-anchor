@@ -79,6 +79,8 @@ function guard(kit, q, sw, ready) {
     q.rArm.x = -0.5 + sw * 0.2; q.rArm.z = 0.15; q.rFore.x = -1.0; q.lArm.x = -0.5 - sw * 0.2; q.lArm.z = -0.15; q.lFore.x = -1.0; q.blade.x = 0;
   } else if (kit === "monk") { // fists up
     q.rArm.x = -0.75 + sw * 0.15; q.rArm.z = 0.3; q.rFore.x = -1.7; q.lArm.x = -0.85 - sw * 0.15; q.lArm.z = -0.3; q.lFore.x = -1.7; q.blade.x = 0;
+  } else if (kit === "spear" && ready > 0.5) { // the spear is thrown: empty hands, up and open (alt: nothing in them)
+    q.rArm.x = -0.55 + sw * 0.3; q.rArm.z = 0.2; q.rFore.x = -1.2; q.lArm.x = -0.6 - sw * 0.3; q.lArm.z = -0.2; q.lFore.x = -1.2; q.alt = 1;
   } else if (kit === "spear") { // the shaft along the right hip, point forward
     turnTo(q, -0.5 + q.spine.y * 0.5); fist(q, "r", -0.27, 0.06 - sw * 0.03, 0.14); aim(q, -0.18, 0.28);
   } else if (kit === "marksman") { // the rifle across the chest, muzzle up and left; ready: shouldered
@@ -170,14 +172,30 @@ function kitAction(kit, q, action, p, c, h) {
       fist(q, "r", -0.02, 0.28, 0.42); q.slide = -0.2; aim(q, 0, 1.5); q.lThigh.x = -0.4; q.rThigh.x = 0.35; q.lShin.x = 0.3; q.rShin.x = 0.25; q.coat.z = 0.5; q.scarf.z = 0.6;
       return true;
     }
-    if (action === "skill" || (action === "swing" && c < 2)) { // a lunging thrust; Skewer Charge holds it
-      const v = action === "skill" ? 1 : u, w = Math.max(0, v);
-      q.lean = 0.12 + (action === "skill" ? 0.4 : 0.2) * w; q.y = -0.1 * w;
+    if (action === "skill" && c === 0) { // the throw: the arm whips over and down, the body after it
+      const w = smooth(p / 0.45);
+      q.rArm.x = lerp(-2.9, -0.9, w); q.rArm.y = lerp(-0.3, 0.4, w); q.rArm.z = 0; q.rFore.x = lerp(-0.9, -0.05, w); q.lArm.x = lerp(-1.4, 0.4, w); q.lArm.z = 0.3; q.lFore.x = -0.4;
+      turnTo(q, lerp(-0.7, 0.6, w)); q.lean = 0.35 * w; q.lThigh.x = -0.7 * w; q.lShin.x = 0.5 * w; q.rThigh.x = 0.55 * w; q.y = -0.1 * w; q.alt = 1;
+      return true;
+    }
+    if (action === "skill") { // the leap to it: stretched out flat, reaching
+      q.lean = 0.95; q.head.x = -0.6; q.rArm.x = -2.7; q.rArm.z = 0; q.rFore.x = -0.1; q.lArm.x = 0.7; q.lArm.z = 0.3; q.lFore.x = -0.3;
+      q.lThigh.x = 0.5; q.rThigh.x = 0.15; q.lShin.x = 0.5; q.rShin.x = 0.8; q.coat.x = 1; q.scarf.x = 1.5; q.y = 0.15; q.alt = 1;
+      return true;
+    }
+    if (action === "swing" && c === 3) { // the overhead: up behind the head, down into the floor ahead
+      const w = (u + 0.3) / 1.3;
+      turnTo(q, 0); fist(q, "r", -0.06, lerp(0.86, 0.14, w), lerp(0.08, 0.46, w)); aim(q, lerp(-2.3, 0.22, w), 0); q.slide = -0.4;
+      q.spine.x = lerp(-0.35, 0.35, w); q.lean = 0.1 + 0.25 * f; q.lThigh.x = -0.7 * f; q.lShin.x = 0.7 * f; q.rThigh.x = 0.5 * f; q.y = 0.1 * (1 - w) - 0.16 * f;
+      return true;
+    }
+    if (action === "swing" && c < 2) { // a lunging thrust
+      const w = f;
+      q.lean = 0.12 + 0.2 * w; q.y = -0.1 * w;
       q.lThigh.x = -0.85 * w; q.lShin.x = 0.75 * w; q.rThigh.x = 0.6 * w; q.rShin.x = 0.1 * w;
       turnTo(q, lerp(-0.75, -0.15, w)); q.spine.x = 0; q.head.x = -q.lean * 0.7;
       fist(q, "r", lerp(-0.3, -0.1, w), lerp(0.12, 0.2, w) + (c ? 0.08 : 0), lerp(0.02, 0.4, w));
       q.slide = -0.34 * w; aim(q, 0.02, 0.02);
-      if (action === "skill") q.scarf.x = 1.2;
       return true;
     }
     if (action !== "swing" && action !== "airslash") return false;
@@ -249,16 +267,26 @@ function kitAction(kit, q, action, p, c, h) {
       const w = (u + 0.3) / 1.3;
       q.hips.y = lerp(-0.7, 1.5, w); q.spine.y = lerp(0.4, -0.7, w); q.head.y = -(q.hips.y + q.spine.y); q.tilt = 0.3 * f; q.lean = 0;
       q.rThigh.z = -1.35 * f; q.rThigh.x = lerp(0, -0.35, f); q.rShin.x = lerp(1.7, 0.05, f); q.lThigh.x = 0.1; q.lShin.x = action === "airslash" ? 1.4 : 0.15;
-    } else if (action === "skill") { // Palm Burst: both palms out from the hip
-      const v = swingCurve(p, 0.3), w = Math.max(0, v);
-      fist(q, "r", lerp(-0.2, -0.06, w), lerp(0.05, 0.36, w), lerp(0.1, 0.58, w)); fist(q, "l", lerp(-0.02, 0.06, w), lerp(0.05, 0.4, w), lerp(0.12, 0.58, w));
-      q.spine.y = lerp(-0.5, 0, w); q.head.y = -q.spine.y; q.lean = 0.3 * w; q.y = -0.12; q.lThigh.x = -0.75; q.lShin.x = 0.8; q.rThigh.x = 0.55; q.rShin.x = 0.1;
+    } else if (action === "skill" && c === 0) { // Reaping Sweep: down on the left leg, the right swung round low, twice
+      const k = smooth(p / 0.15) * (1 - smooth((p - 0.85) / 0.15));
+      q.hips.y = TAU * 2 * smooth(p); q.head.y = 0; q.y = -0.4 * k; q.lean = 0.35 * k;
+      q.lThigh.x = -1.35 * k; q.lShin.x = 1.9 * k; q.rThigh.x = -0.9 * k; q.rThigh.z = -0.9 * k; q.rShin.x = 0.05; q.lArm.x = -0.4; q.lArm.z = 0.9 * k; q.rArm.x = -0.4; q.rArm.z = -0.9 * k; q.rFore.x = q.lFore.x = -0.5;
+    } else if (action === "skill" && c === 1) { // the uppercut: from the knee straight up past the head, off the floor
+      const w = smooth(p / 0.35), down = smooth((p - 0.7) / 0.3);
+      q.y = lerp(-0.34, 0.24, w) * (1 - down); q.lean = lerp(0.5, -0.18, w) * (1 - down); q.spine.y = lerp(-0.6, 0.6, w); q.head.y = -q.spine.y; q.head.x = -0.25 * w;
+      q.rArm.x = lerp(0.5, -2.95, w); q.rArm.y = 0; q.rArm.z = 0.1; q.rFore.x = lerp(-1.6, -0.25, w); q.lArm.x = lerp(-0.9, 0.3, w); q.lFore.x = -1.5;
+      q.lThigh.x = lerp(-1.1, 0.1, w); q.lShin.x = lerp(1.4, 0.2, w); q.rThigh.x = lerp(0.3, -1.1, w); q.rShin.x = lerp(1.1, 1.5, w);
+    } else if (action === "skill") { // Heaven Breaker: the fist drawn all the way back, then straight through
+      const hit = 0.56, v = p < hit ? 0 : smooth((p - hit) / 0.08), g = smooth(p / 0.3);
+      q.spine.y = lerp(-0.95 * g, 0.75, v); q.head.y = -q.spine.y; q.y = lerp(-0.26 * g, -0.12, v); q.lean = lerp(0.05, 0.42, v);
+      fist(q, "r", lerp(-0.3, 0.06, v), lerp(0.22, 0.42, v), lerp(-0.16, 0.66, v)); fist(q, "l", lerp(0.08, 0.2, v), lerp(0.42, 0.1, v), lerp(0.44, 0.05, v));
+      q.lThigh.x = lerp(-0.7, -1.0, v); q.lShin.x = lerp(0.9, 0.8, v); q.rThigh.x = lerp(0.35, 0.85, v); q.rShin.x = 0.35; q.scarf.x = 1.2 * v;
     } else return false;
     return true;
   }
   return false;
 }
-// The guard up: knees bent, the weapon across the body (a staff upright, daggers and fists crossed).
+// The counter stance: knees bent, the weapon across the body (a staff upright, daggers and fists crossed).
 function blockPose(kit, q) {
   q.lean = 0.1; q.y = -0.14; q.lThigh.x = -0.6; q.lShin.x = 0.7; q.rThigh.x = 0.4; q.rShin.x = 0.3;
   turnTo(q, 0); q.spine.x = q.pull = q.grab = q.slide = q.alt = 0;

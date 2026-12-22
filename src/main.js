@@ -158,7 +158,7 @@ hero.onSound = audio.play;
 hero.onHitLanded = (dmg, isSkill, killed) => { feel.freeze(isSkill || killed ? 90 : 40); if (isSkill) feel.shake(1); };
 hero.onHeroHit = (dmg) => { if (dmg >= 15) feel.shake(1); };
 hero.onAnchor = () => { ui.toast("Second Anchor!"); feel.shake(1.5); };
-hero.onGuard = (how) => { feel.freeze(how === "parry" ? 110 : how === "clash" ? 70 : 0); feel.shake(how === "block" ? 0.25 : 0.6); };
+hero.onGuard = (how) => { feel.freeze(how === "parry" ? 110 : how === "clash" ? 70 : 0); feel.shake(0.6); };
 hero.onBulwark = () => { fx.hitSpark(hero.x, hero.z, 30); audio.play("hit"); feel.shake(0.6); }; // the shimmer breaks
 
 // Move effects that follow the hero's actions: blade trail, dash afterimages and dust, the Spin burst.

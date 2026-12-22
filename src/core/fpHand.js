@@ -40,7 +40,7 @@ export function fpHand(a, out) {
     if (a.action === "dash") out[1] -= 0.1 * Math.sin(Math.PI * clamp01(p));
     return out;
   }
-  const slashes = a.action === "swing" && (a.kit === "rogue" || a.kit === "samurai" || (a.kit === "spear" && a.combo === 2)); // these cut across like the blade
+  const slashes = a.action === "swing" && (a.kit === "rogue" || a.kit === "samurai" || (a.kit === "spear" && a.combo >= 2)); // these cut across like the blade
   if (a.kit && a.kit !== "wanderer" && a.kit !== "samurai" && !slashes && (a.action === "swing" || a.action === "skill")) { // the other heroes' own weapons
     mix(out, FP_REST, FP_REST, 0);
     if (a.kit === "marksman") { // aim, then the shot's kick
@@ -63,7 +63,7 @@ export function fpHand(a, out) {
     return mix(out, ringStart, FP_REST, ease(clamp01((p - 0.85) / 0.15)));
   }
   if (a.action === "swing" || a.action === "airslash") {
-    const [start, end] = MOVES[a.kit === "spear" ? 0 : a.combo === 3 ? 1 : // the Samurai's draw, from the left
+    const [start, end] = MOVES[a.kit === "spear" ? (a.combo === 3 ? 2 : 0) : a.combo === 3 ? 1 : // the Samurai's draw, from the left
        (a.combo ?? 0) % 3]; // the spear's sweep goes right to left
     const s0 = h - 0.14, s1 = h + 0.08; // the fast sweep brackets the hit frame
     if (p < s0) return mix(out, FP_REST, start, ease(clamp01(p / s0)));

@@ -19,7 +19,7 @@ function setup(kind, x = 0, z = 3, hx = 0, hz = 0) {
 }
 
 test("the Verdant Ruin's enemies and boss have their Mob Info sheets", () => {
-  for (const k of ["goblin", "mage", "golem", "beetle", "troll"]) assert.equal(MOBS[k].world, "The Verdant Ruin", k);
+  for (const k of ["goblin", "mage", "golem", "beetle", "goblin_king"]) assert.equal(MOBS[k].world, "The Verdant Ruin", k);
 });
 
 test("goblins come two to a slot and beetles three", () => {
@@ -92,39 +92,49 @@ test("archers and shardlings out of range wait with no drawn bow", () => {
   }
 });
 
-test("the troll heals when left alone, and keeps its wounds while you keep hitting", () => {
-  const { en, e, run } = setup("troll", 0, 5.5);
-  en.damage(e, 100);
-  run(2);
-  assert.equal(e.hp, e.maxHp - 100);
-  run(2.5);
-  assert.ok(e.hp > e.maxHp - 100);
+const seqOf = (name) => BOSSES.goblin_king.moves[name];
+// The Goblin King d m off, about to start his longer move number n.
+function king(d, n = 0) { const s = setup("goblin_king", 0, d); Object.assign(s.e, { moveCd: 0, slamCd: 99, sweepCd: 99, moves: n - 1 }); s.run(0.03); return s; }
+
+test("the Goblin King picks his moves by where you stand", () => {
+  for (const [d, n, name] of [[2, 0, "flurry"], [2, 1, "spin"], [2, 2, "vanish"], [5.5, 0, "pounce"]]) assert.equal(king(d, n).e.seq, seqOf(name), name);
+  const c = setup("goblin_king", 0, 2); Object.assign(c.e, { moveCd: 99, sweepCd: 0 }); c.run(1);
+  assert.deepEqual(c.hero.taken, [11, 11]);
 });
 
-test("the troll throws a boulder from afar that lands on its ring and hits only a hero on the ground", () => {
-  const { e, hero, shots, run } = setup("troll", 0, 5.5);
-  e.slamCd = 0; e.sweepCd = 9;
-  run(BOSSES.troll.rock.windup + 0.05);
-  const rock = shots.find((s) => s.kind === "rock");
-  assert.ok(rock && rock.g > 0);
-  // Fly it: under gravity it comes down where it was aimed, after rock.flight s.
-  let { x, z, y, slope } = rock, t = 0;
-  while (y > 0.05 && t < 3) { x += rock.dx / Math.hypot(rock.dx, rock.dz) * rock.speed / 60; z += rock.dz / Math.hypot(rock.dx, rock.dz) * rock.speed / 60; y += slope * rock.speed / 60; slope -= rock.g / 60 / rock.speed; t += 1 / 60; }
-  assert.ok(Math.abs(t - BOSSES.troll.rock.flight) < 0.05 && Math.hypot(x - hero.x, z - hero.z) < 0.2);
-  rock.land({ x, z });
-  assert.deepEqual(hero.taken, [BOSSES.troll.rock.dmg]);
-  hero.y = 1;
-  rock.land({ x, z });
-  assert.equal(hero.taken.length, 1);
+test("his spin comes after you, and leaves him dizzy", () => {
+  const { e, hero, run } = king(4, 1);
+  run(2.9);
+  assert.ok(hero.taken.length >= 3 && hero.taken.every((n) => n === 9), String(hero.taken));
+  run(0.4);
+  assert.ok(e.falterT > 1);
 });
 
-test("at half health the troll calls goblins and throws two boulders", () => {
-  const { en, e, shots, run } = setup("troll", 0, 5.5);
+test("he vanishes, can't be hit meanwhile, and strikes from behind", () => {
+  const { en, e, hero, run } = king(2, 2);
+  hero.facing = 0;
+  run(0.3);
+  en.damage(e, 50);
+  assert.deepEqual([e.hp, e.immune], [e.maxHp, true]);
+  run(0.5);
+  assert.ok(e.z < -1 && e.y === 0 && !e.immune, "behind a hero facing +z");
+  run(0.6);
+  assert.deepEqual(hero.taken, [16]);
+});
+
+test("his bombs land on their rings and spare a hero in the air; at half health he calls goblins and throws three", () => {
+  const { en, e, hero, shots, run } = setup("goblin_king", 0, 4);
+  Object.assign(e, { moveCd: 99, slamCd: 0 });
+  run(0.6);
+  const b = shots[0], B = BOSSES.goblin_king.bombs, T = B.flight, d = Math.hypot(b.dx, b.dz);
+  assert.deepEqual([shots.length, b.kind], [1, "bomb"]);
+  assert.ok(Math.abs(b.y + b.slope * d - 0.5 * b.g * T * T) < 0.05 && Math.abs(b.speed * T - d) < 1e-6 && Math.hypot(b.x + b.dx, b.z + b.dz) < 0.3);
+  b.land({ x: 0, z: 0 }); hero.y = 1; b.land({ x: 0, z: 0 });
+  assert.deepEqual(hero.taken, [B.dmg]);
   en.damage(e, e.maxHp / 2 + 1);
   assert.equal(en.list().filter((x) => x.kind === "goblin").length, 4);
-  e.slamCd = 0; e.sweepCd = 9;
-  run(BOSSES.troll.rock.windup + 0.05);
-  assert.equal(shots.filter((s) => s.kind === "rock").length, 2);
+  e.x = 0; e.z = 4.4; e.slamCd = 0; e.state = "move"; e.seq = null; run(0.6);
+  assert.equal(shots.length, 4);
 });
 
 test("kill() takes a golem facing the hero all the way down (its stone front turns hits, not a kill)", () => {

@@ -1,7 +1,7 @@
 // PC key bindings, pure. A binding is a KeyboardEvent.key in lower case (" " is Space) or "mouse0".."mouse2".
 
 export const BINDABLE = [
-  ["attack", "Attack"], ["skill", "Skill"], ["skill2", "Skill 2"], ["skill3", "Skill 3"], ["guard", "Guard"], ["dash", "Dash"], ["jump", "Jump"],
+  ["attack", "Attack"], ["skill", "Skill"], ["skill2", "Skill 2"], ["skill3", "Skill 3"], ["guard", "Counter"], ["dash", "Dash"], ["jump", "Jump"],
   ["lock", "Shift lock"], ["target", "Target"], ["camera", "Camera view"], ["shop", "Shop"],
 ];
 export const DEFAULT_KEYS = { attack: "mouse0", skill: "mouse2", skill2: "r", skill3: "t", guard: "e", dash: "q", jump: " ", lock: "shift", target: "control", camera: "f1", shop: "b" };

@@ -122,7 +122,7 @@ test("a shove slides an enemy back and a heavy one makes it falter; bosses and g
   assert.equal(k.x, 0); // faltering: no step toward the hero
 });
 
-test("a parried enemy stands open; a boss only on every third parry", () => {
+test("a countered enemy stands open; a boss only on every third counter", () => {
   const en = createEnemies({ add() {} });
   const k = en.spawn("knight", 0, 0), b = en.spawn("hollow_regent", 5, 0);
   en.stagger(k, 1.4); en.stagger(b, 1.4); en.stagger(b, 1.4);
@@ -130,4 +130,16 @@ test("a parried enemy stands open; a boss only on every third parry", () => {
   assert.ok(!(b.falterT > 0));
   en.stagger(b, 1.4);
   assert.ok(b.falterT > 2);
+});
+
+test("launched, an enemy hangs helpless, comes down stunned, and only so many blows keep it up; bosses and golems stand", () => {
+  const room = { solids: [], doors: [] }, en = createEnemies({ add() {} }), k = en.spawn("knight", 0, 0), far = { x: 0, z: 1.4, y: 0, hp: 1, dead: false, hit(d) { this.t = (this.t ?? 0) + d; } };
+  for (const kind of ["golem", "hollow_regent", "bat"]) assert.equal(en.launch(en.spawn(kind, 6, 3), 8), false, kind);
+  en.list().splice(1);
+  const step = (s) => { let top = 0; for (let i = 0; i < s * 60; i++) { en.update(1 / 60, far, room, noop, noop); top = Math.max(top, k.y); } return top; };
+  assert.ok(en.launch(k, 8.2));
+  assert.ok(step(0.6) > 1.5);
+  for (let i = 0; i < 20; i++) { en.launch(k, 4.2, 7); step(0.1); }
+  assert.ok(step(1) >= 0 && k.y === 0, "down in the end");
+  assert.equal(far.t ?? 0, 0, "it never got a blow in");
 });

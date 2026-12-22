@@ -101,11 +101,11 @@ export const RUIN = {
   fog: [9, 40],
   danger: [1, 0.85, 0.3], // warning rings in gold: the usual red would be lost on red leaves
   enemies: ["goblin", "mage", "golem", "beetle"],
-  boss: "troll",
+  boss: "goblin_king",
   win: "The grove exhales. The Anchor holds.",
   intro: [
     "A temple the forest took back, stone by stone.",
-    "Roots hold the walls up now. Something heavy sleeps under the moss.",
+    "Roots hold the walls up now. Someone has hung a crown of scrap gold over the door.",
     "The leaves have been falling here for a hundred years. None of them have reached spring.",
   ],
 
@@ -195,7 +195,7 @@ export const RUIN = {
       solid(x, z, 0.5, 0.5, false, 0.5);
     });
     // Birches in the clearing itself: slim trunks, too tall to jump, their crowns over the camera. None in the boss
-    // room: the troll needs the space.
+    // room: the Goblin King needs the space.
     const trunks = pieces(), crowns = pieces(), under = pieces();
     for (let n = room.type === "boss" ? 0 : rng.int(4, 5), t = 0; n > 0 && t < 80; t++) {
       const x = (rng.next() * 2 - 1) * 7.6, z = (rng.next() * 2 - 1) * 4.6;
