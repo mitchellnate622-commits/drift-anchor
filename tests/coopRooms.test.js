@@ -203,3 +203,14 @@ test("after a boss each player favors one perk of their own hero's, once", () =>
   assert.equal(run.favor(host, "thick"), true);
   assert.deepEqual(host.favor, { thick: 2 });
 });
+
+test("a hit past half the Goblin King's health calls two goblins, once", () => {
+  const en = createEnemies({ add() {} }), king = en.spawn("goblin_king", 0, 0);
+  en.damage(king, 300);
+  assert.equal(en.list().length, 1);
+  en.damage(king, 20);
+  assert.equal(en.list().filter((e) => e.kind === "goblin" && e.alive).length > 1, true);
+  const n = en.list().length;
+  en.damage(king, 20);
+  assert.equal(en.list().length, n);
+});

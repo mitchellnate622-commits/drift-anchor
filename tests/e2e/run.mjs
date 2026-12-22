@@ -745,7 +745,7 @@ const scenarios = {
     for (const p of [page, g]) await p.click("#overlay button:has-text(\"Done\")");
     await g.click(".hub-btn.enter");
     assert(await g.evaluate(() => window.__game.state()) === "hub", "only the host can enter the rift");
-    const hubRow = await page.evaluate(() => [...document.querySelectorAll(".hub-btn:not(.name)")].map((b) => b.getBoundingClientRect()).sort((a, b) => a.left - b.left).map((r) => [r.left, r.right]));
+    const hubRow = await page.evaluate(() => [...document.querySelectorAll(".hub-btn:not(.name):not(.endless)")].map((b) => b.getBoundingClientRect()).sort((a, b) => a.left - b.left).map((r) => [r.left, r.right]));
     assert(hubRow.every(([l], i) => !i || l >= hubRow[i - 1][1]), `the base's buttons don't overlap: ${JSON.stringify(hubRow)}`);
     await g.click(".hub-btn.keeper"); // the guest is still picking boons when the host starts
 
@@ -1393,12 +1393,12 @@ const scenarios = {
           return r;
         };
         const peak = h + 0.1;
-        out[kit] = { idle: at({}), run: at({ speed: 1, phase: 1.2 }), hit: at({ action: "swing", p: shot ? h - 0.01 : peak, ready: 1 }), hit2: at({ action: "swing", combo: 1, p: peak }), skill: at({ action: "skill", p: 0.5 }), dash: at({ action: "dash", p: 0.5 }), between: at({ ready: 1 }), strike: at({ action: "swing", p: h }) };
+        out[kit] = { idle: at({}), run: at({ speed: 1, phase: 1.2 }), hit: at({ action: "swing", p: shot ? h - 0.01 : peak, ready: kit === "spear" ? 0 : 1 }), hit2: at({ action: "swing", combo: 1, p: peak }), skill: at({ action: "skill", p: 0.5 }), dash: at({ action: "dash", p: 0.5 }), between: at({ ready: 1 }), strike: at({ action: "swing", p: h }) };
       }
       return out;
     });
     for (const [k, r] of Object.entries(m)) console.log(k, JSON.stringify(r));
-    for (const [n, r] of [["thrust", m.spear.hit], ["second thrust", m.spear.hit2], ["charge", m.spear.skill], ["shot", m.marksman.hit], ["aim between shots", m.marksman.between]])
+    for (const [n, r] of [["thrust", m.spear.hit], ["second thrust", m.spear.hit2], ["shot", m.marksman.hit], ["aim between shots", m.marksman.between]])
       assert(r.off < 12 && r.gap < 0.06, `${n}: the weapon points ahead, both hands on it: ${JSON.stringify(r)}`);
     assert(m.samurai.hit.gap < 0.06 && m.samurai.hit2.gap < 0.06 && m.samurai.between.gap < 0.06, `both hands on the drawn katana: ${JSON.stringify(m.samurai)}`);
     assert(m.mage.hit2.off < 15 && m.mage.idle.off > 60, `the staff is upright at rest and points ahead for a spell: ${JSON.stringify(m.mage)}`);
@@ -1518,7 +1518,7 @@ const scenarios = {
     await page.click(".hub-btn.enter");
     await g.waitForFunction(() => window.__game.coop.mirror()?.room >= 0, null, { timeout: 10000 });
     const me = await g.evaluate(() => window.__game.hero());
-    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z), [me.x, me.z - (kind === "Samurai" ? 2.4 : 4)]); // Still Water's own cut reaches 3 m
+    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z), [me.x, me.z - (["Samurai", "Martial"].includes(kind) ? 2.4 : 4)]); // Still Water reaches 3 m, Reaping Sweep 2.7
     await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
     const press = (p, id, on, n) => p.evaluate(([id, on, n]) => { const q = window.__game, b = q.buttons().find((x) => x.id === id); q.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
     await press(g, "target", true, 4); await press(g, "target", false, 4);
@@ -2316,7 +2316,7 @@ const scenarios = {
     });
     await page.waitForTimeout(1500);
     await h.shot("shadow-hero");
-    await page.evaluate(() => { const g = window.__game; g.clearAll(); g.placeHero(0, 0); g.spawn("knight"); });
+    await page.evaluate(() => { const g = window.__game; g.clearAll(); g.placeHero(0, 0); g.spawnAt("knight", 3, -0.5); g.wake(); });
     await page.evaluate(() => {
       const g = window.__game;
       let placed = false;

@@ -558,8 +558,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       return landed;
     }).hold = true;
   }
-  // The Spear, thrown. hurl: the spear in flight (drawn and landing its hits on the host; null on a co-op guest).
-  const hurl = (x, z, dx, dz, dmg, life, ghost = false) => self.projectiles?.fire({ x, z, dx, dz, y: self.y + 1.2, speed: kit.skill.speed, dmg, from: "hero", kind: "spear", hit: landShot, pierce: true, life, ghost }) || null;
+  // The Spear, thrown. toss: a spear shot, or null on a co-op guest, which sees the host's (its own would show twice).
+  const toss = (o) => (!E.puppet && self.projectiles?.fire(o)) || null;
+  const hurl = (x, z, dx, dz, dmg, life, ghost = false) => toss({ x, z, dx, dz, y: self.y + 1.2, speed: kit.skill.speed, dmg, from: "hero", kind: "spear", hit: landShot, pierce: true, life, ghost });
   function drop() { if (lance?.shot?.kind === "stuck" || lance?.shot?.kind === "spear") lance.shot.t = 99; lance = null; } // back in hand
   function stepLance(dt, input) {
     const K = kit.skill, L = lance;
@@ -567,7 +568,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     if (L.is === "out" && L.t <= 0) {
       L.is = "stuck"; L.t = K.stay;
       if (L.shot?.kind === "spear") L.shot.t = 99;
-      L.shot = self.projectiles?.fire({ x: L.x, z: L.z, y: 0.75, dx: Math.sin(self.facing), dz: Math.cos(self.facing), slope: -1.3, speed: 0, dmg: 0, from: "hero", kind: "stuck", hit: () => 0, pierce: true, ghost: true }) || null;
+      L.shot = toss({ x: L.x, z: L.z, y: 0.75, dx: Math.sin(self.facing), dz: Math.cos(self.facing), slope: -1.3, speed: 0, dmg: 0, from: "hero", kind: "stuck", hit: () => 0, pierce: true, ghost: true });
       FX.dust(L.x, L.z); FX.punch(L.x, L.z);
       self.onSound?.("clash");
     } else if (L.is === "stuck" && (L.t <= 0 || input.pressed.has("attack") || (input.held.has("attack") && L.t < K.stay - 0.6))) {
