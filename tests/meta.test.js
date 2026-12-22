@@ -118,3 +118,12 @@ test("Mote Magnet: +25% Motes from kills a stack, rounded; the boss drops none",
 });
 
 test("Lucky Coin: 1 in 3 perks bought come free", () => { assert.equal(LUCKY_FREE, 1 / 3); });
+
+test("a favored perk turns up about four times as often, more for each time favored", () => {
+  const rate = (favor) => { let n = 0; for (let s = 0; s < 6000; s++) if (rollOffers(createRng(s), 1, [], {}, "mage", favor)[0] === "thick") n++; return n / 6000; };
+  const plain = rate({}), once = rate({ thick: 1 }), twice = rate({ thick: 2 });
+  assert.ok(once / plain > 3.2 && once / plain < 5.5, `${plain} -> ${once}`);
+  assert.ok(twice > once * 1.4, `${once} -> ${twice}`);
+  assert.deepEqual(rollOffers(createRng(5), 3, [], {}, "mage", {}), rollOffers(createRng(5), 3, [], {}, "mage"));
+  for (let s = 0; s < 200; s++) assert.ok(!rollOffers(createRng(s), 3, [], { seer: 1 }, "mage", { seer: 2 }).includes("seer"), "an owned once-only perk stays out");
+});

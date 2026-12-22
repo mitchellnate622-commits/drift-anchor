@@ -2,7 +2,7 @@ import { generateFloor } from "../core/floorgen.js";
 import { createRng } from "../core/rng.js";
 import { computeStats } from "../core/loot.js";
 import { ROOM_CLEAR_MOTES, ALTAR, OFFERS, LUCKY_FREE, cacheMotes, moteDrop, perkPrice, copiesOf, rerollCost, rollOffers } from "../core/meta.js";
-import { PERKS } from "../core/loot.js";
+import { PERKS, perksFor } from "../core/loot.js";
 import { BOSSES, isBoss } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
 import { coopScale, reviveStep, REVIVE } from "../core/coop.js";
@@ -33,7 +33,8 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // at the room's centre; walking into it (after first stepping clear of it) crosses once every living player is in
 // the boss room: everyone healed and back up, perks and the price climb kept, wallets emptied, fresh offers; each
 // later world is harder (core/chain.js). Event "world" (def, index) fires on each crossing.
-export function createRun({ seed, def, worlds = [def], hero, kits, quality, boons = [], guests = [], fxFor = (id, kit) => kit.fx }) {
+// Endless: the worlds go round again and again, harder each time, until the players fall.
+export function createRun({ seed, def, worlds = [def], hero, kits, quality, boons = [], guests = [], endless = false, fxFor = (id, kit) => kit.fx }) {
   const rng = createRng(seed);
   let w = 0, rooms, startId, bossId, depth, visited, cleared, bossDown;
   // World w's floor: the first comes from the run rng (as before chaining), later ones from their own seed.
@@ -43,17 +44,21 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     for (const id of depth.keys())
       for (const n of Object.values(rooms[id].doors)) if (!depth.has(n)) depth.set(n, depth.get(id) + 1);
     visited = new Set(); cleared = new Set(); bossDown = false;
-    def = worlds[w];
+    def = worlds[w % worlds.length];
   };
   loadFloor();
   const player = (id, h, b, k) => {
     const lucky = b.includes("lucky_coin");
     const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
     const nOffers = OFFERS;
-    return { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: 0,
-      perks: {}, perksRev: 0, perksBought: 0, offers: rollOffers(shopRng, nOffers, [], {}, h.kind), rerollsThisVisit: 0,
+    const p = { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: 0,
+      perks: {}, perksRev: 0, perksBought: 0, favor: {}, canFavor: false, offers: [], rerollsThisVisit: 0,
       input: null, cam: null, fx: null, sim: null, revT: 0, waitT: 0 };
+    p.offers = roll(p);
+    return p;
   };
+  // Perks for a player's shop or boss reward: keep holds the slots that stay.
+  function roll(p, n = p.nOffers, keep = []) { return rollOffers(p.shopRng, n, keep, p.perks, p.hero.kind, p.favor); }
   const me = player("host", hero, boons, 0);
   const players = [me, ...guests.map((g, k) => player(g.id, g.hero, g.boons, k + 1))];
   const coop = players.length > 1;
@@ -64,7 +69,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
   const emit = (ev, ...a) => { for (const fn of listeners[ev] ?? []) fn(...a); };
 
   const self = {
-    kills: 0, roomsCleared: 0, bossKilled: false, bossesKilled: 0, players, coop,
+    kills: 0, roomsCleared: 0, bossKilled: false, bossesKilled: 0, players, coop, endless,
     get state() { return over ?? me.sim.state; },
     get rooms() { return rooms; },
     get visited() { return visited; },
@@ -95,7 +100,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       self.grant(id, 1, p);
       if (id === "second_wind") p.hero.heal(20);
       if (p === me) emit("sound", "pickup", me.sim.id);
-      p.offers = rollOffers(p.shopRng, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)), p.perks, p.hero.kind);
+      p.offers = roll(p, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)));
       return free ? "free" : true;
     },
     reroll(p = me) {
@@ -103,7 +108,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       if (p.motesEarned < cost) return false;
       p.motesEarned -= cost;
       p.rerollsThisVisit++;
-      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks, p.hero.kind);
+      p.offers = roll(p);
       return true;
     },
     setInput(id, input, cam) { const p = self.player(id); if (p) { p.input = input; p.cam = cam; } },
@@ -122,6 +127,14 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       self.grant(id, 1, p);
       if (id === "second_wind") p.hero.heal(20);
       emit("sound", "pickup", p.sim.id);
+      return true;
+    },
+    // After a boss a player may favor one perk (once; favoring it again after a later boss adds up): it turns up more
+    // often in their shop and boss rewards for the rest of the run.
+    favor(p, id) {
+      if (!p?.canFavor || !perksFor(p.hero.kind).some((q) => q.id === id && !(q.unique && p.perks[id] > 0))) return false;
+      p.canFavor = false;
+      p.favor[id] = (p.favor[id] ?? 0) + 1;
       return true;
     },
     // A player pays the Blood altar of the room they are in: once each, and only with more than 20 health.
@@ -224,11 +237,12 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       self.bossKilled = true;
       self.bossesKilled++;
       bossDown = true;
-      if (w === worlds.length - 1) return end(true); // the run is won: no reward screen over the victory
+      if (!endless && w === worlds.length - 1) return end(true); // the run is won: no reward screen over the victory
       for (const p of players) { // the boss's reward: 3 different free perks to pick from (never a second once-only one)
         const c = [];
-        for (let t = 0; c.length < 3 && t < 60; t++) { const id = rollOffers(p.shopRng, 1, [], p.perks, p.hero.kind)[0]; if (!c.includes(id)) c.push(id); }
+        for (let t = 0; c.length < 3 && t < 60; t++) { const id = roll(p, 1)[0]; if (!c.includes(id)) c.push(id); }
         p.reward = c;
+        p.canFavor = true;
         emit("reward", { player: p.id, choices: c });
       }
       riftOpen = true; riftArmed = false; // the room stays shut: spend Motes before crossing
@@ -250,7 +264,8 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       if (p.hero.dead) p.hero.revive(p.hero.stats.maxHp);
       p.hero.hp = p.hero.stats.maxHp;
       p.motesEarned = 0;
-      p.offers = rollOffers(p.shopRng, p.nOffers, [], p.perks, p.hero.kind);
+      p.offers = roll(p);
+      p.hero.harm = worldScale(w).dmgMul;
       p.revT = 0;
     }
     for (const p of players) moveTo(p, startId);
@@ -382,6 +397,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
   for (const p of players) {
     p.hero.onEcho = (x, z, f) => p.sim?.kit.decoys?.spawn(x, z, f); // Echo Step: any player's dash leaves a ghost
     restat(p);
+    p.hero.harm = 1;
     p.hero.anchor = p.boons.includes("second_anchor") ? 1 : 0;
     p.hero.skillKind = p.boons.includes("thunder_rite") ? "thunder" : "spin";
   }

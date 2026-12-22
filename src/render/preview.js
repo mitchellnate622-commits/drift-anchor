@@ -20,7 +20,7 @@ function show(kind) {
     cam = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
     dark = new THREE.MeshBasicMaterial({ color: "#000000" });
   }
-  if (!groups.has(kind) && kind.startsWith("hero:")) groups.set(kind, heroGroup(kind.slice(5)));
+  if (!groups.has(kind) && kind.startsWith("hero:")) groups.set(kind, heroGroup(...kind.slice(5).split(":")));
   if (!groups.has(kind)) {
     const t = enemyTemplate(kind), g = t.geometry.clone(), grp = new THREE.Group();
     g.setAttribute("aPose", new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); // its own rest pose, not a crowd's
@@ -45,8 +45,8 @@ function show(kind) {
 
 // A hero standing at rest (the hero picker). Its materials read the game's hero-depth texture, which belongs to the
 // game's own GL context, so each is swapped for a plain copy here (toon, or black for the ink line).
-function heroGroup(id) {
-  const o = makeHero(id), { hand, wings } = o.userData;
+function heroGroup(id, color = 0) { // kind "hero:<id>:<palette>"
+  const o = makeHero(id, +color), { hand, wings } = o.userData;
   applyHeroPose(o, heroPose({ kit: id, t: 0, phase: 0, speed: 0, turn: 0, action: "none" }, createPose()));
   hand.removeFromParent(); wings.group.removeFromParent();
   o.traverse((m) => {

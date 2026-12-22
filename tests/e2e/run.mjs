@@ -135,6 +135,22 @@ async function enterRun(page) {
   await page.waitForSelector("#overlay", { state: "hidden" });
 }
 
+// Wins every fight on the way to this floor's boss room and walks in.
+async function walkToBoss(page) {
+  const g = (f, a) => page.evaluate(f, a);
+  const rooms = await g(() => window.__game.run.rooms()), boss = rooms.find((r) => r.type === "boss").id;
+  let here = await g(() => window.__game.run.roomId());
+  for (const d of path(rooms, here, boss, -1)) {
+    if ((await g(() => window.__game.run.state())) === "fight") { await g(() => window.__game.killAll()); await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 }); }
+    if ((await g(() => window.__game.run.state())) === "choose") await page.click("#overlay .card >> nth=-1");
+    await page.evaluate(() => document.querySelector("#overlay .dialog[data-kind=intro]") && document.querySelector("#overlay").click());
+    assert(await g((dd) => window.__game.run.enterDoor(dd), d), `door ${d} from ${here}`);
+    here = rooms[here].doors[d];
+    await page.waitForTimeout(120);
+  }
+  await page.waitForFunction(() => window.__game.run.state() === "boss", null, { timeout: 5000 });
+}
+
 const scenarios = {
   // Fullscreen: a menu button enters it where the browser allows (or explains Add to Home Screen where it doesn't, as
   // on iPhone); the page carries what a home-screen app needs to open without browser bars.
@@ -157,53 +173,36 @@ const scenarios = {
     assert(app.display === "fullscreen" && app.orientation === "landscape" && app.icons.length >= 2 && app.icons.every((c) => c === 200), "a fullscreen landscape app with icons");
     assert(app.apple === "yes" && app.touch === 200, "iPhone home-screen app tags and icon");
   },
-  // Guard: a tap as the glint shows parries a knight, Attack turns into the counter; held, the guard lets a little through.
+  // Counter: pressed too early the stance closes and the blow lands in full; as the blow lands it takes nothing and answers.
   async parry(page, h) {
     await h.waitReady();
-    // Presses guard once the knight's wind-up is `at` done; resolves when its blow has been met.
+    // Presses Counter once the knight's wind-up is `at` done; resolves when its blow has been met.
     const meet = (at) => page.evaluate((at) => new Promise((ok, no) => {
-      const G = window.__game, b = G.buttons().find((x) => x.id === "guard"), t0 = performance.now();
+      const G = window.__game, b = G.buttons().find((x) => x.id === "guard"), t0 = performance.now(), btn = [...document.querySelectorAll(".btn")].find((q) => q.firstChild.textContent === "Counter");
       G.clearAll(); G.placeHero(0, 0, 0); G.camera.preset("third"); G.camera.yaw = 0.5; G.spawnAt("knight", 0, 1.4); G.wake();
-      const hp0 = G.hero().hp;
-      let down = false;
+      const hp0 = G.hero().hp, foe0 = G.enemies()[0].hp;
+      let down = false, stance = false, lit = false, rest = false;
       const tick = () => {
         const st = G.enemyState("knight");
         if (!down && st === "windup" && G.enemyProgress("knight") >= at) { down = true; G.simulateTouch("start", 2, b.x, b.y); }
-        if (down && (st === "strike" || st === "recover")) return ok({ lost: hp0 - G.hero().hp, action: G.hero.anim.action });
+        if (down) { stance ||= G.hero.anim.action === "guard"; lit ||= btn.classList.contains("on"); rest ||= btn.classList.contains("off"); }
+        if (down && (st === "strike" || st === "recover" || st === "stagger")) {
+          G.simulateTouch("end", 2);
+          return setTimeout(() => ok({ lost: hp0 - G.hero().hp, dealt: foe0 - (G.enemies().find((e) => e.kind === "knight")?.hp ?? 0), stance, lit, rest, label: !!btn }), 250);
+        }
         if (performance.now() - t0 > 9000) return no(new Error(`no blow: ${st}`));
         requestAnimationFrame(tick);
       };
       tick();
     }), at);
-    const up = () => page.evaluate(() => window.__game.simulateTouch("end", 2));
-    const label = () => page.evaluate(() => [...document.querySelectorAll(".btn")].map((b) => b.firstChild.textContent));
-    const held = await meet(0.02);
-    console.log("held", JSON.stringify(held));
-    assert(held.lost === 4 && held.action === "guard", "a held guard lets 30% of 12 through");
-    await h.shot("block");
-    await up();
+    const early = await meet(0.02);
+    console.log("early", JSON.stringify(early));
+    assert(early.stance && early.rest && early.lost === 12 && early.dealt === 0, "too early: the stance closes, its button dims and the blow lands");
     await page.waitForTimeout(900);
-    const tap = await meet(0.75);
-    console.log("tap", JSON.stringify(tap));
-    assert(tap.lost === 0, "a tap just before the blow parries it");
-    // The counter window is short, so the page itself answers: the button's name, then Attack.
-    const seen = await page.evaluate(() => new Promise((ok) => {
-      const G = window.__game, b = G.buttons().find((x) => x.id === "attack"), t0 = performance.now(), names = () => [...document.querySelectorAll(".btn")].map((q) => q.firstChild.textContent);
-      G.simulateTouch("end", 2);
-      let saw = false;
-      const tick = () => {
-        if (!saw && names().includes("Counter")) { saw = true; G.simulateTouch("start", 3, b.x, b.y); }
-        const hp = G.enemies().find((e) => e.kind === "knight")?.hp ?? 0;
-        if (hp < 40 || performance.now() - t0 > 6000) return ok({ saw, hp });
-        requestAnimationFrame(tick);
-      };
-      tick();
-    }));
+    const now = await meet(0.75);
+    console.log("in time", JSON.stringify(now));
     await h.shot("counter");
-    await page.evaluate(() => window.__game.simulateTouch("end", 3));
-    console.log("counter", JSON.stringify(seen));
-    assert(seen.saw && seen.hp <= 4, "Attack becomes the counter: 36 to the knight");
-    assert(!(await label()).includes("Counter"), "one counter to a parry");
+    assert(now.label && now.lit && now.lost === 0 && now.dealt >= 30, "in time: nothing taken, and the Counter answers at once");
   },
   // Archers and gargoyles reach a hero in the air: the archer aims at it mid-jump, the gargoyle swoops to its height.
   async airborne(page, h) {
@@ -450,19 +449,7 @@ const scenarios = {
     await h.waitReady();
     const g = (f, a) => page.evaluate(f, a);
     await g(() => window.__game.godMode(true));
-    const toBoss = async () => {
-      const rooms = await g(() => window.__game.run.rooms()), boss = rooms.find((r) => r.type === "boss").id;
-      let here = await g(() => window.__game.run.roomId());
-      for (const d of path(rooms, here, boss, -1)) {
-        if ((await g(() => window.__game.run.state())) === "fight") { await g(() => window.__game.killAll()); await page.waitForFunction(() => window.__game.run.state() === "clear", null, { timeout: 5000 }); }
-        if ((await g(() => window.__game.run.state())) === "choose") await page.click("#overlay .card >> nth=-1");
-        await page.evaluate(() => document.querySelector("#overlay .dialog[data-kind=intro]") && document.querySelector("#overlay").click());
-        assert(await g((dd) => window.__game.run.enterDoor(dd), d), `door ${d} from ${here}`);
-        here = rooms[here].doors[d];
-        await page.waitForTimeout(120);
-      }
-      await page.waitForFunction(() => window.__game.run.state() === "boss", null, { timeout: 5000 });
-    };
+    const toBoss = () => walkToBoss(page);
     assert((await g(() => window.__game.world())) === "medieval", "?world=medieval leads");
     await toBoss();
     await g(() => { const G = window.__game; G.giveMotes(40); G.run.buy(0); });
@@ -481,6 +468,13 @@ const scenarios = {
     const rewarded = await g(() => window.__game.run.perks());
     assert(count(rewarded) === count(before.perks) + 1, `the picked perk is granted: ${JSON.stringify({ before: before.perks, rewarded })}`);
     before.perks = rewarded; // the crossing keeps what the boss gave
+    // Then a perk to favor, out of all this hero can be offered.
+    await page.waitForSelector("#overlay .dialog[data-kind=favor] button[data-id=thick]", { timeout: 5000 });
+    await h.shot("boss-favor");
+    const fit = await g(() => { const r = document.querySelector("#overlay .dialog[data-kind=favor]").getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; });
+    assert(fit[0] >= 0 && fit[1] <= fit[2], `the favor screen fits: ${fit}`);
+    await page.click("#overlay .dialog[data-kind=favor] button[data-id=thick]");
+    assert(JSON.stringify(await g(() => window.__game.run.favor())) === '{"thick":1}', "the perk is favored");
     assert((await g(() => window.__game.run.motes())) > 0, "Motes to lose");
     await g(() => { const G = window.__game; G.godMode(false); G.hurt(30); G.godMode(true); });
     await page.waitForTimeout(500);
@@ -512,6 +506,7 @@ const scenarios = {
     await g(() => { window.__game.placeHero(0, -3, 0); window.__game.killAll(); });
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
     await page.click("#overlay .dialog[data-kind=reward] .card >> nth=0");
+    await page.click("#overlay .dialog[data-kind=favor] .back"); // skipped
     await page.waitForTimeout(300);
     await g(() => window.__game.placeHero(0, 0.4, 0));
     await page.waitForFunction(() => window.__game.run.worldIndex() === 2, null, { timeout: 5000 });
@@ -900,7 +895,10 @@ const scenarios = {
     const gp0 = await page.evaluate((id) => Object.values(window.__game.coop.players().find((p) => p.id === id).perks).reduce((a, b) => a + b, 0), gid);
     await g.click("#overlay .dialog[data-kind=reward] .card >> nth=0");
     await page.waitForFunction(([id, n]) => Object.values(window.__game.coop.players().find((p) => p.id === id).perks).reduce((a, b) => a + b, 0) === n + 1, [gid, gp0], { timeout: 5000 });
+    await g.click("#overlay .dialog[data-kind=favor] button[data-id=coil]");
+    await page.waitForFunction((id) => window.__game.run.favor(id).coil === 1, gid, { timeout: 5000 });
     await page.evaluate(() => document.querySelector("#overlay .dialog[data-kind=reward] .card")?.click()); // the host picks too
+    await page.evaluate(() => new Promise((ok) => setTimeout(() => { document.querySelector("#overlay .dialog[data-kind=favor] .back")?.click(); ok(); }, 50)));
     await page.evaluate((id) => window.__game.coop.hurt(id, 9999), gid);
     await g.waitForFunction(() => window.__game.coop.mirror().dead, null, { timeout: 5000 });
     assert((await g.evaluate(() => window.__game.coop.mirror().motes)) > 0, "the guest has Motes to lose");
@@ -920,6 +918,115 @@ const scenarios = {
     await g.waitForFunction(() => window.__game.state() === "hub", null, { timeout: 5000 });
     assert(await g.evaluate(() => window.__game.save().runs) === runs0 + 1, "the guest's run was banked");
     assert(!gErrs.length, gErrs.join("\n"));
+  },
+  // Endless from the hub: the world's number shows, the worlds go round past the last one, and falling keeps the record.
+  async endless(page, h) {
+    await h.waitReady();
+    const g = (fn, a) => page.evaluate(fn, a);
+    await page.click("#overlay");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    await page.waitForTimeout(400);
+    await h.shot("hub-endless");
+    const apart = await g(() => { const r = [...document.querySelectorAll(".hub-btn")].filter((b) => b.offsetParent).map((b) => b.getBoundingClientRect()); return r.every((a, i) => r.every((b, j) => i >= j || a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top)); });
+    assert(apart, "no hub button covers another");
+    await page.click(".hub-btn.endless");
+    await page.waitForFunction(() => window.__game.state() === "run");
+    for (let w = 1; w <= 2; w++) { // ?worlds=1: the same world again and again
+      await g(() => { const G = window.__game; document.querySelector("#overlay .dialog[data-kind=intro]") && document.querySelector("#overlay").click(); G.godMode(true); });
+      await page.waitForFunction((w) => new RegExp(`World ${w}$`).test(document.querySelector(".motes").textContent), w, { timeout: 5000 });
+      await walkToBoss(page);
+      await g(() => { window.__game.placeHero(0, -3, 0); window.__game.killAll(); });
+      await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
+      await page.click("#overlay .dialog[data-kind=reward] .card >> nth=0");
+      await page.click("#overlay .dialog[data-kind=favor] .back");
+      await page.waitForTimeout(300);
+      await g(() => window.__game.placeHero(0, 0.4, 0));
+      await page.waitForFunction((w) => window.__game.run.worldIndex() === w, w, { timeout: 5000 });
+    }
+    assert(/World 3/.test(await g(() => document.querySelector("#overlay .dialog[data-kind=intro] h2").textContent)), "the intro names the world's number");
+    await g(() => { document.querySelector("#overlay").click(); window.__game.godMode(false); window.__game.hurt(9999); });
+    await page.waitForSelector("#overlay .dialog[data-kind=end]", { timeout: 8000 });
+    await h.shot("endless-end");
+    const end = await g(() => ({ text: document.querySelector("#overlay .dialog").textContent, best: window.__game.save().endless, wins: window.__game.save().wins }));
+    console.log("end", JSON.stringify(end));
+    assert(/reached world 3/.test(end.text) && /best yet/.test(end.text) && end.best === 3 && end.wins === 0, "fell in world 3: the record");
+    await page.click("#overlay .dialog[data-kind=end] .card");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    assert(/Endless: world 3/.test(await g(() => document.querySelector(".hub-stats").textContent)), "the hub shows the record");
+  },
+  // Colours: every palette of every hero in the picker, kept in the save, worn in the hub and in a run.
+  async colors(page, h) {
+    await h.waitReady();
+    const g = (fn, a) => page.evaluate(fn, a);
+    await page.click("#overlay");
+    await page.waitForFunction(() => window.__game.state() === "hub");
+    await page.click(".hub-btn.heroes");
+    const glow0 = await g(() => window.__game.heroGlow());
+    await page.click(".swatch >> nth=1");
+    const now = await g(() => ({ glow: window.__game.heroGlow(), save: window.__game.save().colors, on: [...document.querySelectorAll(".swatch")].findIndex((b) => b.classList.contains("on")) }));
+    assert(now.glow !== glow0 && now.save.wanderer === 1 && now.on === 1, `the picked hero changes at once: ${JSON.stringify({ glow0, now })}`);
+    await page.click('.hero-card:has-text("Samurai")');
+    await page.click(".swatch >> nth=2");
+    assert((await g(() => window.__game.heroGlow())) === now.glow, "colouring another hero leaves yours alone");
+    await h.shot("heroes-colors");
+    await page.click('.hero-body .buy:has-text("Play as")');
+    await page.click(".hero-body .back");
+    const sam = await g(() => window.__game.heroGlow());
+    assert(sam === "#a8ff7a", `the Samurai comes in its own palette: ${sam}`);
+    await page.click(".hub-btn.enter");
+    await page.waitForFunction(() => window.__game.state() === "run");
+    assert((await g(() => window.__game.heroGlow())) === sam, "and wears it in the run");
+    await page.reload();
+    await h.waitReady();
+    assert((await g(() => window.__game.heroGlow())) === sam, "and after a reload");
+    const calls = await g(async () => { // the body stays one mesh per joint whatever the palette
+      const M = await import("/src/world/models.js"), { COLORS } = await import("/src/core/colors.js"), out = [];
+      for (const [id, l] of Object.entries(COLORS)) { const n = l.map((_, i) => { let k = 0; M.makeHero(id, i).traverse((o) => { if (o.isMesh) k++; }); return k; }); if (new Set(n).size > 1) out.push([id, n]); }
+      return out;
+    });
+    assert(!calls.length, `same meshes in every palette: ${JSON.stringify(calls)}`);
+  },
+  // Your perks: what each does, from the menu and by tapping the HUD's own list; the run waits meanwhile.
+  async perks(page, h) {
+    await h.waitReady();
+    await page.evaluate(() => { const G = window.__game; document.querySelector("#overlay .dialog") && document.querySelector("#overlay").click(); G.startRunWith(["bulwark"]); G.giveItem("coil", 3); G.giveItem("thick", 1); G.giveItem("wide_spin", 2); });
+    await page.waitForTimeout(300);
+    const read = () => page.evaluate(() => ({ cards: [...document.querySelectorAll("#overlay .dialog[data-kind=perks] .rs-card")].map((c) => c.textContent), paused: window.__game.paused() }));
+    await page.tap(".items");
+    const a = await read();
+    console.log("perks", JSON.stringify(a));
+    await h.shot("perks-list");
+    assert(a.paused && a.cards.length === 4 && a.cards.some((t) => /Glass Coil ×3.*attack speed/.test(t)) && a.cards.some((t) => /Bulwark.*Rift Boon/.test(t)), "each perk and boon with its count and what it does");
+    await page.click("#overlay .dialog[data-kind=perks] .back");
+    await page.waitForFunction(() => !window.__game.paused());
+    await page.click(".menu-btn");
+    await page.click("#menu .card.perks");
+    assert((await read()).cards.length === 4, "from the menu too");
+    await page.click("#overlay .dialog[data-kind=perks] .back");
+    await page.waitForFunction(() => !window.__game.paused());
+  },
+  // Mouse and keyboard: a row of cooldowns with keys in place of the round buttons.
+  async "pc-hud"(page, h) {
+    await h.waitReady();
+    const read = () => page.evaluate(() => ({ bar: getComputedStyle(document.querySelector(".cd-bar")).display, btn: getComputedStyle(document.querySelector(".btn")).display,
+      slots: [...document.querySelectorAll(".cd-slot")].filter((s) => !s.hidden).map((s) => [s.dataset.id, ...[...s.children].map((c) => c.textContent), s.classList.contains("off")]) }));
+    await page.evaluate(() => window.__game.swapHero("mage"));
+    await page.waitForTimeout(200);
+    const a = await read();
+    console.log("ready", JSON.stringify(a));
+    assert(a.bar === "flex" && a.btn === "none", "the row, not the buttons");
+    assert(a.slots.length === 5 && a.slots.every((s) => s[3] === "Ready" && !s[4]) && a.slots[0][1] === "E" && a.slots[0][2] === "Counter" && a.slots[2][2] === "Gravity Well", "counter, dash and three skills, all ready");
+    await page.keyboard.press("r"); await page.keyboard.press("q"); await page.keyboard.press("e");
+    await page.waitForFunction(() => document.querySelector('.cd-slot[data-id=skill2]').classList.contains("off"), null, { timeout: 4000 });
+    await page.waitForTimeout(500);
+    const b = await read();
+    console.log("used", JSON.stringify(b));
+    await h.shot("pc-hud");
+    const by = Object.fromEntries(b.slots.map((s) => [s[0], s]));
+    assert(+by.skill2[3] > 1 && by.skill2[4] && +by.dash[3] > 0, "seconds left on what was used");
+    await page.evaluate(() => window.__game.swapHero("wanderer"));
+    await page.waitForTimeout(200);
+    assert((await read()).slots.length === 4, "a hero with fewer skills has fewer slots");
   },
   // Shift lock: the hero faces where the camera looks. Target: the camera locks on to an enemy and the hero
   // faces and swings at it; auto picks and re-picks the nearest, manual steps through them with Tab/Target.
@@ -1424,27 +1531,26 @@ const scenarios = {
     const heard = await seen, left = await page.evaluate(() => window.__game.enemies().reduce((n, e) => n + e.hp, 0));
     console.log("guest", kind, JSON.stringify({ heard, left }));
     assert(left < 40, "the guest's skill lands on the host");
-    // A guest's parry: the host judges it, the guest's Attack becomes the counter, and that lands on the host.
+    // A guest's counter: the host judges and answers it, and the guest's own hero shows it.
     await page.evaluate(() => window.__game.killAll());
     await page.evaluate(([x, z]) => window.__game.spawnAt("golem", x, z - 2), await g.evaluate(() => { const m = window.__game.hero(); return [m.x, m.z]; }));
     await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "golem"), null, { timeout: 5000 });
     const id = await page.evaluate(() => window.__game.coop.players().find((p) => p.id !== "host").id), hp0 = (await g.evaluate(() => window.__game.hero())).hp;
     const cut = page.evaluate((id) => window.__game.coop.cutWhenGuarding(id, 20), id);
-    const saw = g.evaluate(() => new Promise((ok) => { // the guest's page answers as soon as it reads Counter
-      const G = window.__game, b = Object.fromEntries(G.buttons().map((q) => [q.id, q])), t0 = performance.now();
-      G.simulateTouch("start", 5, b.guard.x, b.guard.y);
+    const saw = g.evaluate(() => new Promise((ok) => {
+      const G = window.__game, b = G.buttons().find((q) => q.id === "guard"), t0 = performance.now(), n = G.sounds().length;
+      G.simulateTouch("start", 5, b.x, b.y);
       const f = () => {
-        const on = [...document.querySelectorAll(".btn")].some((q) => q.firstChild.textContent === "Counter");
+        const on = G.countering();
         if (!on && performance.now() - t0 < 5000) return requestAnimationFrame(f);
-        G.simulateTouch("end", 5); if (on) G.simulateTouch("start", 6, b.attack.x, b.attack.y);
+        G.simulateTouch("end", 5);
         ok(on);
       };
       f();
     }));
-    assert(await cut === hp0, "a guest's fresh guard parries on the host");
-    assert(await saw, "the guest sees Counter");
+    assert(await cut === hp0, "a guest's counter takes nothing on the host");
+    assert(await saw, "the guest's hero shows the counter");
     await page.waitForFunction(() => { const e = window.__game.enemies().find((q) => q.kind === "golem"); return !e || e.hp < 70; }, null, { timeout: 5000 });
-    await press(g, "attack", false, 6);
     if (kind === "Marksman") assert(heard.includes("boom"), "the guest hears the rocket land");
     // Its other skills land on the host too, each through its own button.
     for (const b of await g.evaluate(() => window.__game.buttons().map((q) => q.id).filter((q) => /^skill\d/.test(q)))) {
@@ -2306,7 +2412,7 @@ try {
     await new Promise((r) => setTimeout(r, 100));
   }
   browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-  const ctx = await browser.newContext({ viewport: { width: 896, height: 414 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await browser.newContext({ ...(name === "pc-hud" ? { viewport: { width: 1280, height: 720 } } : { viewport: { width: 896, height: 414 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }) });
   const page = await ctx.newPage();
   page.on("console", (m) => m.type() === "error" && errs.push("console: " + m.text()));
   page.on("pageerror", (e) => errs.push("pageerror: " + e));
@@ -2318,11 +2424,11 @@ try {
   };
   // Every scenario but "full" boots straight into a run, past the title and hub.
   // Phones start on High; these frame-timing scenarios start on Low (SwiftShader draws High at a few FPS).
-  const low = ["parry", "coop-heroes", "full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
+  const low = ["parry", "endless", "pc-hud", "perks", "coop-heroes", "full", "hero-anim", "moves", "aim", "economy", "coop", "jump", "guard", "chain", "caves-enemies", "maw", "airborne", "perks2"].includes(name);
   // Every scenario starts in a known world (the order is random otherwise); single-floor ones stop after it (?worlds=1).
   const world = { "caves-look": "caves", "caves-enemies": "caves", maw: "caves" }[name] ?? "medieval";
-  const oneWorld = ["full", "floor", "hero-anim", "anim", "economy-run"].includes(name);
-  await page.goto(`http://localhost:${port}/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name.startsWith("coop") ? "&net=bc" : ""}${["full", "slowsave", "boons", "bestiary", "economy-run", "coop", "coop-heroes"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain", "coop"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}${name === "bestiary" ? "" : "&sheets=0"}`);
+  const oneWorld = ["full", "endless", "floor", "hero-anim", "anim", "economy-run"].includes(name);
+  await page.goto(`http://localhost:${port}/?test=1&world=${world}${oneWorld ? "&worlds=1" : ""}${name.startsWith("coop") ? "&net=bc" : ""}${["full", "slowsave", "boons", "bestiary", "economy-run", "coop", "coop-heroes", "endless", "colors"].includes(name) ? "" : "&skip=run"}${["floor", "full", "door-walk", "moves", "anim", "aim", "economy", "economy-run", "shop", "chain", "coop", "endless"].includes(name) ? "&seed=7" : ""}${low ? "&quality=low" : ""}${name === "bestiary" ? "" : "&sheets=0"}`);
   await scenarios[name](page, h);
   console.log(JSON.stringify(await h.info()));
   if (errs.length) { failed = true; console.error(errs.join("\n")); }

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { fpHand, FP_REST } from "../core/fpHand.js";
+import { COLORS } from "../core/colors.js";
 import { heroMaterial, heroOutline, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
 import { JOINTS, createPose, heroPose, copyPose, crossfade } from "../core/heroPose.js";
@@ -70,8 +71,9 @@ const BLADE_REST = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.6
 // The Wanderer: a rig of pivots (names from core/heroPose JOINTS) posed each frame by applyHeroPose.
 // Faceted and toon-shaded like the mobs. Each joint's plain parts merge into one vertex-coloured mesh with an ink
 // outline; glowing parts (mask, gear, rune line) are a mesh each. About 1k triangles.
-export function makeHero(kind = "wanderer") {
-  const B = BODIES[kind] ?? BODIES.wanderer, GLOW = B.glow;
+// color: the palette (core/colors), which swaps some body colours and the glow.
+export function makeHero(kind = "wanderer", color = 0) {
+  const B = BODIES[kind] ?? BODIES.wanderer, V = COLORS[kind]?.[color], GLOW = V?.glow ?? B.glow, paint = (c) => V?.map?.[c] ?? c;
   const hero = new THREE.Group();
   const body = new THREE.Group();
   body.scale.setScalar(B.scale); // tall, small or big; the same joints, so every move fits
@@ -112,7 +114,7 @@ export function makeHero(kind = "wanderer") {
   if (B.alt) { J("main", joints.blade, 0, 0, 0); J("alt", joints.blade, 0, 0, 0).scale.setScalar(OFF); } // two weapons in one hand: applyHeroPose shows one
 
   const parts = []; // [joint, colour or glow material, geometry, in the afterimage silhouette]
-  const add = (j, c, g, ghost = false) => parts.push([joints[j], c, g, ghost]);
+  const add = (j, c, g, ghost = false) => parts.push([joints[j], paint(c), g, ghost]);
   let tip = [0, 0, BLADE_LEN], tipJoint = "blade", gripAt = [0, 0, GRIP_Z], rest = BLADE_REST, haloAt = ["spine", 0, 0.3, 0.24], bowAt = null;
   if (kind !== "wanderer" && BODIES[kind]) {
     ({ tip, tipJoint, gripAt, rest, haloAt, bow: bowAt } = B.build({ add, gear, mask, blade }));
@@ -249,14 +251,14 @@ export function makeHero(kind = "wanderer") {
   // First-person hand in camera space (-z forward): sleeve, glove, the Rift Blade's guard and blade tilted forward,
   // and the left fist on the grip below, its sleeve coming in from the lower left.
   const hand = new THREE.Group();
-  if (B.fp) { for (const [c, g] of B.fp()) hand.add(new THREE.Mesh(g, typeof c === "string" ? heroMaterial(c) : c === 1 ? blade : mask)); // 1: the weapon's glow
+  if (B.fp) { for (const [c, g] of B.fp()) hand.add(new THREE.Mesh(g, typeof c === "string" ? heroMaterial(paint(c)) : c === 1 ? blade : mask)); // 1: the weapon's glow
   if (B.fpAlt) { // the second weapon, shown in the first's place (poseHero)
     hand.userData.main = [...hand.children];
-    hand.userData.alt = B.fpAlt().map(([c, g]) => new THREE.Mesh(g, c === 1 ? blade : heroMaterial(c)));
+    hand.userData.alt = B.fpAlt().map(([c, g]) => new THREE.Mesh(g, c === 1 ? blade : heroMaterial(paint(c))));
     hand.add(...hand.userData.alt);
   }
   } else {
-  const fpCoat = heroMaterial(COAT), fpDark = heroMaterial(DARK), fpMetal = heroMaterial(METAL), fpLeather = heroMaterial(LEATHER);
+  const fpCoat = heroMaterial(paint(COAT)), fpDark = heroMaterial(paint(DARK)), fpMetal = heroMaterial(METAL), fpLeather = heroMaterial(LEATHER);
   const AX = new THREE.Vector3(0, Math.cos(0.8), -Math.sin(0.8)); // the blade's axis, tilted forward away from the eye
   const left = new THREE.Vector3(0, -0.08, -0.08).addScaledVector(AX, -0.16); // the left fist, down the grip
   const sleeve = new THREE.Vector3(-0.5, -0.5, 0).normalize(); // down and out to the left (the slam's wind-up still sweeps it past the centre)
@@ -277,7 +279,7 @@ export function makeHero(kind = "wanderer") {
     hand.add(frame);
     fpBow = makeBow(frame, { grip: FP_GRIP, side: 0.12 }, blade, skin);
     fpBow.hand = new THREE.Group();
-    for (const [c, g] of B.fpString()) fpBow.hand.add(new THREE.Mesh(g, heroMaterial(c)));
+    for (const [c, g] of B.fpString()) fpBow.hand.add(new THREE.Mesh(g, heroMaterial(paint(c))));
     fpBow.nock.add(fpBow.hand);
   }
   hand.rotation.set(0, 0.15, -0.15);
@@ -368,8 +370,8 @@ const addPart = (gs, cs, m) => { gs.push(m.geometry.clone().applyMatrix4(m.matri
 // A co-op teammate: the hero's body merged into one vertex-coloured skinned mesh (one draw call, plus one in the shadow
 // pass), tinted per player. The hero's own joints are its bones, so every pose fits it; the string and arrow of a bow
 // are bones too. Returns { obj, mesh, shadow(material): its shadow caster, pose(anim, dt), isArrow(vertex), dispose }.
-export function makeRemoteHero(tint, kind = "wanderer") {
-  const obj = makeHero(kind), { body, hand, halo, bow } = obj.userData, gs = [], cs = [], bones = [], drop = [hand, halo];
+export function makeRemoteHero(tint, kind = "wanderer", color = 0) {
+  const obj = makeHero(kind, color), { body, hand, halo, bow } = obj.userData, gs = [], cs = [], bones = [], drop = [hand, halo];
   obj.updateMatrixWorld(true);
   body.traverse((m) => {
     const arrow = m === bow?.arrow;

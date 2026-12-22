@@ -13,9 +13,19 @@ test("worldOrder: a forced first world leads, the rest keep their order; an unkn
 });
 
 test("later worlds are harder: +1 enemy and +25% health per world after the first", () => {
-  assert.deepEqual(worldScale(0), { extra: 0, hpMul: 1 });
-  assert.deepEqual(worldScale(1), { extra: 1, hpMul: 1.25 });
-  assert.deepEqual(worldScale(2), { extra: 2, hpMul: 1.5 });
+  assert.deepEqual(worldScale(0), { extra: 0, hpMul: 1, dmgMul: 1 });
+  assert.deepEqual(worldScale(1), { extra: 1, hpMul: 1.25, dmgMul: 1 });
+  assert.deepEqual(worldScale(2), { extra: 2, hpMul: 1.5, dmgMul: 1 });
+});
+
+test("Endless past the third world: enemies hit harder too, and rooms stop filling up", () => {
+  let last = worldScale(2);
+  for (let w = 3; w < 12; w++) {
+    const s = worldScale(w);
+    assert.ok(s.hpMul > last.hpMul && s.dmgMul > last.dmgMul, `world ${w + 1}`);
+    assert.equal(s.extra, Math.min(4, w));
+    last = s;
+  }
 });
 
 test("tokens over a chained run: rooms, +5 per boss, +3 for a win", () => {

@@ -55,11 +55,14 @@ export const rerollCost = (used, freeFirst = false) => (freeFirst && used === 0 
 
 // keep: ids to leave in their slot; null/missing slots are refilled at random, repeats allowed (they're bargains).
 // A unique perk (Seer's Lens) is never offered once owned, nor twice in one roll; a hero's own perks only to that hero.
-export function rollOffers(rng, n, keep = [], owned = {}, kit = "wanderer") {
+// favor: { perk id: times favored } after a boss; each time puts FAVOR more copies of that perk in the pool.
+export const FAVOR = 4;
+export function rollOffers(rng, n, keep = [], owned = {}, kit = "wanderer", favor = {}) {
   const out = Array.from({ length: n }, (_, i) => keep[i] ?? null);
   for (let i = 0; i < n; i++) {
     if (out[i]) continue;
-    const pool = perksFor(kit).filter((p) => !(p.unique && (owned[p.id] > 0 || out.includes(p.id))));
+    const pool = perksFor(kit).filter((p) => !(p.unique && (owned[p.id] > 0 || out.includes(p.id))))
+      .flatMap((p) => Array(1 + FAVOR * (favor[p.id] ?? 0)).fill(p));
     out[i] = pool[Math.floor(rng.next() * pool.length)].id;
   }
   return out;

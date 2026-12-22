@@ -1,10 +1,11 @@
 import { heartQuarters } from "./core/hearts.js";
 import { BINDABLE, keyLabel } from "./core/keys.js";
 import { PERKS } from "./core/loot.js";
-import { BOONS, MAX_BOONS, boonsFor } from "./core/meta.js";
+import { BOONS, MAX_BOONS, FAVOR, boonsFor } from "./core/meta.js";
 import { MOBS, MOB_IDS, mobHp, mobHits } from "./core/bestiary.js";
 import { spin, thumb } from "./render/preview.js";
 import { KITS, KIT_IDS } from "./core/combat.js";
+import { COLORS } from "./core/colors.js";
 
 // DOM HUD and dialogs. Every string from game data goes in through textContent.
 const el = (tag, cls = "", text) => {
@@ -29,6 +30,18 @@ const toastEl = el("div", "toast");
 toastEl.hidden = true;
 hud.append(corner, map);
 document.body.append(toastEl); // outside #hud, so a toast also shows above the menu
+// Mouse and keyboard: the counter, dash and skills by name, each with its key and the seconds left (index.html shows it
+// only where the round touch buttons are hidden).
+const bar = el("div", "cd-bar run-only"), slots = ["guard", "dash", "skill", "skill2", "skill3"].map((id) => {
+  const s = el("div", "cd-slot"), key = el("kbd"), name = el("span"), left = el("b");
+  s.dataset.id = id;
+  s.append(key, name, left);
+  bar.append(s);
+  return { id, s, key, name, left };
+});
+hud.append(bar);
+itemsEl.setAttribute("role", "button");
+itemsEl.setAttribute("aria-label", "Your perks");
 const btns = {};
 let shownItems = null, shownRev = -1, toastTimer = 0;
 
@@ -37,14 +50,16 @@ export function makeButtons(defs) {
   return defs.map(([id, , , rad]) => {
     const b = el("div", "btn run-only"), sub = el("small");
     b.style.cssText = `width:${rad * 2}px;height:${rad * 2}px;margin:-${rad}px 0 0 -${rad}px`;
-    b.append(el("span", "", id === "camera" ? "\u25ce" : id[0].toUpperCase() + id.slice(1)), sub);
+    b.append(el("span", "", id === "camera" ? "\u25ce" : id === "guard" ? "Counter" : id[0].toUpperCase() + id.slice(1)), sub);
     hud.append(b);
     btns[id] = { b, sub };
     return b;
   });
 }
 
-export function updateHud({ hp, maxHp, motes, cooldowns, extra, dash, counter, perks, perksRev, shopOk }) {
+// hero: what the HUD reads of it (game/hero.js); note: a word beside the Motes (Endless: the world's number).
+export function updateHud({ hero, keys, motes, perks, perksRev, shopOk, note = "" }) {
+  const { hp, cooldowns, kit: { extra }, dashCharges: dash, stats: { maxHp } } = hero;
   const hpI = Math.ceil(hp);
   if (hpBar._hp !== hpI || hpBar._max !== maxHp) { // only when health changes: no per-frame work
     hpBar._hp = hpI; hpBar._max = maxHp;
@@ -54,17 +69,26 @@ export function updateHud({ hp, maxHp, motes, cooldowns, extra, dash, counter, p
     for (let i = 0; i < q.length; i++) if (hpBar.children[i].dataset.q !== String(q[i])) hpBar.children[i].dataset.q = q[i];
     hpBar.setAttribute("aria-label", `Health ${Math.max(0, hpI)} of ${maxHp}`);
   }
-  set(motesEl, `Motes ${motes}`);
+  set(motesEl, `Motes ${motes}${note && ` \u00b7 ${note}`}`);
   set(shopMotes, `${motes}`);
   if (shopBtn._ok !== shopOk) { shopBtn._ok = shopOk; shopBtn.classList.toggle("off", !shopOk); }
   if (btns.dash) {
     set(btns.dash.sub, `\u00d7${dash}`);
     btns.dash.b.classList.toggle("off", dash < 1);
   }
-  if (btns.attack && btns.attack._c !== counter) { // after a parry
-    btns.attack._c = counter;
-    btns.attack.b.firstChild.textContent = counter ? "Counter" : "Attack";
-    btns.attack.b.classList.toggle("on", !!counter);
+  if (btns.guard) {
+    btns.guard.b.classList.toggle("off", !hero.guardReady);
+    btns.guard.b.classList.toggle("on", hero.guarding || hero.countering); // the stance is open, or has just caught a blow
+  }
+  for (const { id, s, key, name, left } of slots) {
+    const i = id === "skill" ? 0 : id[5] - 1, skill = i >= 0, cd = id === "guard" ? hero.guardWait : id === "dash" ? hero.dashWait : cooldowns[i];
+    if (s.hidden !== (cd === undefined)) s.hidden = cd === undefined;
+    if (cd === undefined) continue;
+    set(key, keyLabel(keys[id]));
+    set(name, id === "guard" ? "Counter" : !skill ? `Dash \u00d7${dash}` : i ? extra[i - 1].name : hero.skillKind === "thunder" ? "Thunder Rite" : hero.kit.skill.name);
+    set(left, cd > 0 ? cd.toFixed(1) : "Ready");
+    const off = id === "dash" ? dash < 1 : cd > 0;
+    if (s._off !== off) { s._off = off; s.classList.toggle("off", off); }
   }
   ["skill", "skill2", "skill3"].forEach((id, i) => { // the second and third only for a hero who has them (extra), by name
     const q = btns[id], cd = cooldowns[i];
@@ -142,13 +166,16 @@ export function mapDots(dots, colours) {
 export function setMode(mode) { hud.dataset.mode = mode; }
 
 // The menu button (top-left, both in the hub and in a run) and the hub's own panel.
-export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary, onHeroes, onName }) {
+export function makeHub({ onMenu, onEnter, onEndless, onPerks, onShop, onBoons, onCoop, onBestiary, onHeroes, onName }) {
   const menuBtn = el("button", "menu-btn", "\u2759\u2759");
   menuBtn.setAttribute("aria-label", "Menu");
   menuBtn.addEventListener("click", onMenu);
   const stats = el("div", "hub-stats hub-only");
   const enter = el("button", "hub-btn enter hub-only", "Enter the rift");
-  enter.addEventListener("click", onEnter);
+  enter.addEventListener("click", () => onEnter());
+  const endless = el("button", "hub-btn endless hub-only", "Endless");
+  endless.addEventListener("click", onEndless);
+  itemsEl.addEventListener("click", onPerks); // tap your perks to read what they do
   boonsBtn = el("button", "hub-btn keeper hub-only");
   boonsBtn.addEventListener("click", onBoons);
   shopBtn.append(el("span", "", "Shop"), shopMotes);
@@ -164,17 +191,17 @@ export function makeHub({ onMenu, onEnter, onShop, onBoons, onCoop, onBestiary, 
   nameBtn.addEventListener("click", onName);
   const row = el("div", "hub-row hub-only"); // side by side however long a label gets ("Co-op \u00b7 2")
   row.append(boonsBtn, coopBtn, bestiaryBtn, heroesBtn);
-  hud.append(menuBtn, shopBtn, stats, nextEl, row, nameBtn, enter);
+  hud.append(menuBtn, shopBtn, stats, nextEl, row, nameBtn, endless, enter);
   hubStats = stats;
 }
 const shopMotes = el("small");
 const shopBtn = el("button", "menu-btn shop-btn run-only");
 let hubStats = null, nextEl = null, boonsBtn = null, coopBtn = null, nameBtn = null;
 export const setCoopLabel = (t) => set(coopBtn, t);
-export function updateHub({ tokens, runs, wins, boons, name }) {
+export function updateHub({ tokens, runs, wins, boons, name, endless }) {
   if (!hubStats) return;
   set(nameBtn, name ? `\u270e ${name}` : "\u270e Your name");
-  set(hubStats, `Rift Tokens ${tokens}  \u00b7  Runs ${runs}  \u00b7  Wins ${wins}`);
+  set(hubStats, `Rift Tokens ${tokens}  \u00b7  Runs ${runs}  \u00b7  Wins ${wins}${endless ? `  \u00b7  Endless: world ${endless}` : ""}`);
   set(nextEl, boons.length ? `Next run: ${boons.map((id) => BOONS.find((b) => b.id === id)?.name ?? id).join(", ")}` : "");
 }
 // Enables the Rift Boons button once the save has loaded.
@@ -208,6 +235,7 @@ function openDialog(kind, box, { dim = true, autoMs = 0 } = {}) {
 // Resolves the open modal (Echo, shrine, shop...) with null and clears #overlay.
 export function closeDialog() { cur?.close(null); }
 export const dialogOpen = () => cur !== null;
+export const closeIntro = () => { if (cur?.box.dataset.kind === "intro") cur.close(null); };
 // In the hub, its own HUD would show through the dim backdrop: hidden until no dialog is left open.
 // hubHidden: a chain of dialogs (Bestiary, a mob's sheet, the Bestiary again) brings it back once the last one closes.
 let hubHidden = false;
@@ -287,6 +315,40 @@ export function showRunShop(model) {
   return p;
 }
 
+// What this run has given the player: every perk with its count and what it does, then the boons brought along.
+// favor: { perk id: times favored }.
+export function showPerks({ perks, boons, favor }) {
+  const box = el("div", "dialog boons perks");
+  const p = openDialog("perks", box);
+  const me = cur, grid = el("div", "bn-grid"), head = el("div", "rs-head"), foot = el("div", "rs-foot");
+  const mine = PERKS.filter((q) => perks[q.id] > 0);
+  head.append(el("h2", "", "Your perks"), el("span", "bn-count", `${mine.reduce((n, q) => n + perks[q.id], 0)} perk${mine.length === 1 && perks[mine[0].id] === 1 ? "" : "s"}${boons.length ? ` \u00b7 ${boons.length} boon${boons.length > 1 ? "s" : ""}` : ""}`));
+  const card = (cls, name, text, note) => { const c = el("div", `rs-card bn-card ${cls}`); c.append(el("strong", "", name), el("span", "rs-text", text), el("small", "", note)); grid.append(c); };
+  for (const q of mine) card(q.rarity, `${q.name}${perks[q.id] > 1 ? ` \u00d7${perks[q.id]}` : ""}`, q.text, favor[q.id] ? "Perk \u00b7 favored" : "Perk");
+  for (const id of boons) { const b = BOONS.find((q) => q.id === id); if (b) card("own", b.name, b.text, "Rift Boon"); }
+  foot.append(button("buy back", "Back to the fight", () => me.close(null)));
+  box.append(head, grid.children.length ? grid : el("p", "", "Nothing yet. Buy perks in the Shop, or take one from a boss."), foot);
+  return p;
+}
+
+// After a boss: pick one perk (list: the perks this hero can be offered) to turn up more often. Resolves its id, or null.
+export function showFavor(list, favor) {
+  const box = el("div", "dialog boons favor");
+  const p = openDialog("favor", box);
+  const me = cur, grid = el("div", "bn-grid"), head = el("div", "rs-head"), foot = el("div", "rs-foot");
+  head.append(el("h2", "", "Favor a perk"), el("span", "bn-count", `It turns up about ${FAVOR} times as often for the rest of this run`));
+  for (const q of list) {
+    const c = button(`rs-card bn-card bt-card ${q.rarity}${favor[q.id] ? " picked" : ""}`, "", () => me.close(q.id));
+    c.dataset.id = q.id;
+    c.append(el("strong", "", q.name), el("span", "rs-text", q.text));
+    if (favor[q.id]) c.append(el("small", "", `Favored \u00d7${favor[q.id]}`));
+    grid.append(c);
+  }
+  foot.append(button("buy back", "Skip", () => me.close(null)));
+  box.append(head, grid, foot);
+  return p;
+}
+
 // Rift Boons: model getSave() -> save, onPick(id). Re-renders after each pick; resolves on "Back".
 export function showBoons(getSave, onPick) {
   const box = el("div", "dialog boons");
@@ -337,9 +399,10 @@ export function showMobSheet(kind, count, isNew = false, kit = KITS.wanderer) {
 }
 
 // The hero picker: the heroes in a row, the shown one turning beside its health, speed, attack and skill.
-// current: the picked id; onPick(id) when the player chooses one. Resolves when closed.
+// current: the picked id; onPick(id) when the player chooses one. colors: hero -> its palette (core/colors); onColor(id, i)
+// when the player picks another. Resolves when closed.
 const SPEED = (m) => (m >= 1.1 ? "Fast" : m > 1 ? "A little fast" : m < 1 ? "A little slow" : "Normal");
-export function showHeroes(current, onPick) {
+export function showHeroes(current, onPick, colors, onColor) {
   const box = el("div", "dialog heroes");
   const p = openDialog("heroes", box);
   const me = cur;
@@ -356,7 +419,15 @@ export function showHeroes(current, onPick) {
     if (cur !== me) return;
     const k = KITS[shown];
     cards.forEach((c, i) => { c.classList.toggle("on", KIT_IDS[i] === shown); c.classList.toggle("rare", KIT_IDS[i] === current); });
-    art.replaceChildren(spin("hero:" + shown, 150, 170));
+    const dots = el("div", "swatches");
+    COLORS[shown].forEach((c, i) => {
+      const b = button(`swatch${i === (colors[shown] ?? 0) ? " on" : ""}`, "", () => { onColor(shown, i); draw(); });
+      b.style.background = `linear-gradient(135deg, ${c.swatch} 55%, ${c.glow} 56%)`;
+      b.title = c.name;
+      b.setAttribute("aria-label", `Color: ${c.name}`);
+      dots.append(b);
+    });
+    art.replaceChildren(spin(`hero:${shown}:${colors[shown] ?? 0}`, 150, 170), dots, el("small", "", COLORS[shown][colors[shown] ?? 0].name));
     info.replaceChildren(el("h2", "", k.name));
     for (const [label, v] of [["Health", String(k.hp)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text], ...k.extra.map((s, i) => [`Skill ${i + 2}`, s.text]), ["Counter", k.counter.text]]) {
       const r = el("div", "stat");
@@ -453,9 +524,10 @@ export function showIntro(lines, title = "") {
   return p;
 }
 
-// win: the last world's own victory line.
-export const showEnd = ({ won, motesEarned, tokens: t, win = "The keep falls quiet. The Anchor holds." }) =>
-  dialog("end", won ? "Victory" : "Fallen", [won ? win : "The Drift pulls you home.", `Motes left: ${motesEarned}`,
+// win: the last world's own victory line. endless: { world: reached now, best } after an Endless run.
+export const showEnd = ({ won, motesEarned, tokens: t, win = "The keep falls quiet. The Anchor holds.", endless = null }) =>
+  dialog("end", won ? "Victory" : "Fallen", [won ? win : "The Drift pulls you home.",
+    ...(endless ? [`Endless: you reached world ${endless.world}. ${endless.world >= endless.best ? "Your best yet!" : `Your best is world ${endless.best}.`}`] : []), `Motes left: ${motesEarned}`,
     `+${t.total} Rift Tokens (rooms ${t.rooms} \u00b7 boss ${t.boss} \u00b7 win ${t.win})`], [{ label: "Continue" }]);
 
 // Title over the hub backdrop. Resolves on the first tap.
@@ -469,7 +541,7 @@ export function showTitle() {
 }
 
 // Pause / settings menu in #menu, above any dialog. settings is read for the initial state;
-// onChange(key, value) applies a change. Resolves "resume" or "abandon".
+// onChange(key, value) applies a change. Resolves "resume", "perks" or "abandon".
 export const menuOpen = () => !menuEl.hidden;
 // keys (PC only, else null): { get() -> bindings, capture(action, done), reset() } for the key rebinding rows.
 // fullscreen: { on() -> bool, toggle() } for the Fullscreen row.
@@ -521,6 +593,7 @@ export function showMenu(settings, { inRun, onChange, keys = null, fullscreen = 
     sensBox.append(sens, sensVal);
     const actions = el("div", "choices");
     actions.append(button("card resume", inRun ? "Resume" : "Close", () => close("resume")));
+    if (inRun) actions.append(button("card perks", "Your perks", () => close("perks")));
     if (inRun) actions.append(button("card abandon", "Abandon run", () => close("abandon")));
     box.append(el("h2", "", inRun ? "Paused" : "Settings"), row("Quality", seg), row("Camera sensitivity", sensBox),
       row("Shift lock", toggle("shiftLock")), row("Targeting", aimSeg),

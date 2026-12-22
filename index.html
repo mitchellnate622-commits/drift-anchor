@@ -28,7 +28,7 @@ h1{margin:0 0 8px;font-size:32px;letter-spacing:2px}
 [hidden]{display:none!important}
 .hud-tl{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:calc(env(safe-area-inset-left) + 130px);display:flex;flex-direction:column;gap:4px;text-shadow:0 1px 2px #000}
 .motes{font-size:13px;color:#9fe8ff}
-.items{display:flex;flex-wrap:wrap;gap:4px;max-width:240px}
+.items{-webkit-tap-highlight-color:transparent;pointer-events:auto;cursor:pointer;display:flex;flex-wrap:wrap;gap:4px;max-width:240px}
 .items span{min-width:26px;height:22px;padding:0 4px;box-sizing:border-box;border:1px solid #d0a548;border-radius:5px;background:rgba(208,165,72,.25);font-size:11px;line-height:20px;text-align:center}
 .minimap{position:absolute;top:calc(env(safe-area-inset-top) + 18px);right:calc(env(safe-area-inset-right) + 10px)}
 .minimap div{position:absolute;box-sizing:border-box}
@@ -91,7 +91,13 @@ button{-webkit-tap-highlight-color:transparent}
 .bn-card .rs-text{font-size:11px;line-height:1.2;flex:1}
 .bn-card.own{background:linear-gradient(#4a2f22,#241523)}
 .bn-card.picked{border-color:#5ff4ff;box-shadow:0 0 10px rgba(95,244,255,.3)}
-@media (hover: hover) and (pointer: fine) { .btn { display: none } } /* mouse and keyboard: no on-screen buttons */
+.cd-bar{display:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 24px);gap:8px}
+.cd-slot{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:92px;padding:6px 8px;box-sizing:border-box;border:2px solid #d0a548;border-radius:10px;background:rgba(18,14,22,.72);font-size:12px;white-space:nowrap}
+.cd-slot kbd{font:inherit;font-weight:700;color:#9fe8ff}
+.cd-slot b{font-size:14px;color:#7dffb0}
+.cd-slot.off{border-color:rgba(239,230,216,.3)}
+.cd-slot.off b{color:#ffb4a8}
+@media (hover: hover) and (pointer: fine) { .btn { display: none } #hud[data-mode=run] .cd-bar { display: flex } } /* mouse and keyboard: a cooldown row in place of the on-screen buttons */
 .hearts{display:flex;flex-wrap:wrap;gap:3px;max-width:200px;filter:drop-shadow(0 0 1px #000) drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 .heart{width:20px;height:18px;--f:100%;background:linear-gradient(90deg,#e8434a var(--f),#3b2630 var(--f));clip-path:polygon(50% 100%,8% 58%,0 36%,4% 14%,18% 2%,34% 2%,50% 16%,66% 2%,82% 2%,96% 14%,100% 36%,92% 58%)}
 .heart[data-q="0"]{--f:0%}.heart[data-q="1"]{--f:25%}.heart[data-q="2"]{--f:50%}.heart[data-q="3"]{--f:75%}
@@ -100,6 +106,7 @@ button{-webkit-tap-highlight-color:transparent}
 .dialog.lobby .code{font-size:40px;font-weight:700;letter-spacing:8px;color:#9fe8ff;margin:4px 0}
 .dialog.lobby .status{color:#ffb4a8}
 .code-in{width:110px;height:48px;font:inherit;font-size:24px;text-align:center;letter-spacing:4px;text-transform:uppercase;border-radius:10px;border:2px solid #9fe8ff;background:#14202c;color:#efe6d8}
+.hub-btn.endless{right:calc(env(safe-area-inset-right) + 18px);bottom:calc(env(safe-area-inset-bottom) + 80px);border:2px solid #ff8a3d;background:rgba(56,26,14,.85)}
 .hub-btn.enter{right:calc(env(safe-area-inset-right) + 18px);border:2px solid #5ff4ff;background:rgba(14,40,56,.85);box-shadow:0 0 16px rgba(95,244,255,.45)}
 #overlay.title{background:radial-gradient(ellipse at center,rgba(10,9,18,.25),rgba(10,9,18,.75));cursor:pointer}
 .title-box h1{font-size:46px;letter-spacing:6px;text-shadow:0 0 18px rgba(95,244,255,.6),0 2px 4px #000}
@@ -132,6 +139,12 @@ button{-webkit-tap-highlight-color:transparent}
 .hero-card{padding:6px 4px;font:inherit;color:#efe6d8;cursor:pointer;touch-action:manipulation}
 .hero-card strong{font-size:13px}
 .hero-card small{font-size:10px}
+.dialog.perks .bn-grid,.dialog.favor .bn-grid{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}
+.dialog.perks .bn-card{max-width:220px}
+.dialog.heroes .mob-art{text-align:center;font-size:12px}
+.swatches{display:flex;justify-content:center;gap:2px;margin-top:4px}
+.swatch{width:38px;height:38px;border:3px solid transparent;border-radius:50%;background-clip:padding-box!important;cursor:pointer;touch-action:manipulation}
+.swatch.on{border-color:#5ff4ff}
 .hero-card.on{background:linear-gradient(#4a3a58,#2c2236)}
 .hero-body{display:flex;gap:14px;align-items:center}
 .dialog.heroes .stat span{flex-basis:52px}

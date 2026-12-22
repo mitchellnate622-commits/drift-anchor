@@ -15,7 +15,7 @@ const THUNDER = { n: 3, range: 12, dmg: 30 }, ANCHOR_IFRAMES = 1;
 
 // Facing f points along (sin f, cos f); 0 is +z, as in core/combat.js.
 // kind: the hero (core/combat KITS); setKind swaps the body and kit in place (the hub's hero picker).
-export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind = "wanderer") {
+export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind = "wanderer", color = 0) {
   let obj, kit, mats, emissive0, bladeI, glow, gear, halo;
   const fwd = { x: 0, z: -1 };
 
@@ -58,7 +58,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     get kind() { return kit.id; },
     get kit() { return kit; },
     // Swaps the body and kit (the hub). The caller sets the kit's stats (computeStats with the kind).
-    setKind(k) { if (kitOf(k) === kit) return; build(k); self.setStats(self.stats); self.place(self.x, self.z, self.facing); animate(0); },
+    get color() { return color; }, // its palette (core/colors)
+    setKind(k, c = 0) { if (kitOf(k) === kit && c === color) return; color = c; build(k); self.setStats(self.stats); self.place(self.x, self.z, self.facing); animate(0); },
     onSound: null, // (name, kit) for "swing", "skill", "dash", "rocket" and "hurt"
     onDash: null, // (x, z, facing) when a dash starts
     onSwing: null, // (combo) when a swing starts
@@ -140,6 +141,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     get flow() { return flow; }, // the Martial Artist's
     get guarding() { return guardT >= 0; }, // the counter stance is open
     get guardReady() { return guardRest <= 0; },
+    get guardWait() { return Math.max(0, guardRest); }, // s until the next counter
+    get dashWait() { return charges < self.stats.dashCharges ? (1 - (charges % 1)) * HERO.dashCd : 0; }, // s until the next dash charge
     get countering() { return counterT > 0; }, // it has just caught a blow
     syncCounter(on) { if (on && counterT <= 0) { self.onGuard?.("parry"); guardT = -1; guardRest = 0; follow(); } counterT = on ? Math.max(counterT, 0.2) : 0; }, // a guest: the host decides, its own hero shows it
     // from: the enemy whose blade it is, or the shot itself; none for what can't be countered (ground attacks).
@@ -1058,7 +1061,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       obj.userData.ghost.dispose();
     }
     kit = kitOf(k);
-    obj = self.obj = makeHero(kit.id);
+    obj = self.obj = makeHero(kit.id, color);
     scene.add(obj);
     mats = [];
     obj.userData.body.traverse((m) => { if (m.isMesh && m.material.emissive && !mats.includes(m.material)) mats.push(m.material); });

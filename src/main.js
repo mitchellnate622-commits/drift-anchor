@@ -10,7 +10,8 @@ import { createCamera } from "./camera.js";
 import { createFeel } from "./core/feel.js";
 import { createRng } from "./core/rng.js";
 import { clampDt } from "./core/aim.js";
-import { computeStats, PERKS } from "./core/loot.js";
+import { computeStats, PERKS, perksFor } from "./core/loot.js";
+import { cleanColor } from "./core/colors.js";
 import { perkPrice, rerollCost, pickBoon, copiesOf, ALTAR, boonsFor, switchHero } from "./core/meta.js";
 import { GUARD, ENEMIES, BOSSES, KIT_IDS } from "./core/combat.js";
 import { generateFloor } from "./core/floorgen.js";
@@ -115,7 +116,8 @@ function lockCamera(dt) {
 }
 heroScene.add(...rig.hero);
 
-const hero = createHero(heroScene, computeStats({}, [], save.hero), undefined, save.hero);
+function colorOf(id) { return save.colors[id] ?? 0; } // the palette this player picked for a hero
+const hero = createHero(heroScene, computeStats({}, [], save.hero), undefined, save.hero, colorOf(save.hero));
 let heroShadow = heroShadowProxy(hero.obj);
 world.add(heroShadow.group);
 const caps = CAPS[quality === "high" ? "medium" : quality];
@@ -142,9 +144,9 @@ function useKit(k) {
   for (const q of kits) q.group.visible = q.heroGroup.visible = q === k;
 }
 // The hub's hero picker: the body, kit and base stats change at once; the shadow caster and afterimage follow.
-function swapHero(id) {
-  if (id === hero.kind) return;
-  hero.setKind(id);
+function swapHero(id, color = colorOf(id)) {
+  if (id === hero.kind && color === hero.color) return;
+  hero.setKind(id, color);
   hero.setStats(computeStats({}, [], id));
   hero.reset({ facing: -0.4 });
   relayout = true; // its own skill buttons
@@ -165,7 +167,7 @@ hero.onBulwark = () => { fx.hitSpark(hero.x, hero.z, 30); audio.play("hit"); fee
 // None in first person, where the eye is inside the body (the hand has no blade tip to trail).
 const tipW = new THREE.Vector3(), hiltW = new THREE.Vector3();
 let lastAction = "none", dashGhosts = 0, dashF = 0; // dashGhosts: afterimages still to come this dash (mid, end)
-const trailColor = () => (hero.kind === "wanderer" ? undefined : hero.obj.userData.glow);
+const trailColor = () => (hero.kind === "wanderer" && !hero.color ? undefined : hero.obj.userData.glow);
 hero.onSwing = (combo) => fx.trail.begin(combo, trailColor());
 hero.onDash = (x, z, f) => {
   dashGhosts = 0;
@@ -240,8 +242,8 @@ function nameTag(text, color) {
 // drawn only while in the same room as the one watching; room is that teammate's room id.
 const remotes = new Map();
 const castMat = new THREE.MeshBasicMaterial();
-function addRemote(id, i, kind, name) {
-  const body = makeRemoteHero(TINTS[i % TINTS.length], kind), shadow = body.shadow(castMat), tag = nameTag(nameOr(name, i), TINTS[i % TINTS.length]);
+function addRemote(id, i, kind, name, color) {
+  const body = makeRemoteHero(TINTS[i % TINTS.length], kind, cleanColor(kind, color)), shadow = body.shadow(castMat), tag = nameTag(nameOr(name, i), TINTS[i % TINTS.length]);
   shadow.castShadow = true;
   shadow.layers.set(1); // only the sun's shadow camera sees it, as with the hero's proxy
   heroScene.add(body.obj, tag);
@@ -339,7 +341,7 @@ async function hostGame() {
   link.on("join", (id) => {
     if (state !== "hub") return link.refuse(id, "busy"); // no joining mid-run
     if (net.peers.size + 1 >= MAX_PLAYERS) return link.refuse(id, "full");
-    net.peers.set(id, { boons: [], kind: "wanderer", name: "" });
+    net.peers.set(id, { boons: [], kind: "wanderer", color: 0, name: "" });
     link.welcome(id);
     lobbyChanged();
     ui.toast("A friend joined");
@@ -369,7 +371,7 @@ async function joinGame(raw) {
   sendBoons();
   refreshLobby();
 }
-const sendBoons = () => { if (net?.role === "guest") net.link.send("host", { t: "boons", b: save.boons, k: save.hero, n: save.name }); }; // and the picked hero and name
+const sendBoons = () => { if (net?.role === "guest") net.link.send("host", { t: "boons", b: save.boons, k: save.hero, c: colorOf(save.hero), n: save.name }); }; // and the picked hero, its colours and the name
 function leaveNet() { net?.link.close(); net = null; }
 
 // Host: a guest's boons (from their own hub), inputs and shop requests. Everything is checked here.
@@ -378,6 +380,7 @@ function onHostMsg(id, m) {
   if (!peer || !m) return;
   if (m.t === "boons") {
     peer.kind = KIT_IDS.includes(m.k) ? m.k : "wanderer";
+    peer.color = cleanColor(peer.kind, m.c);
     peer.boons = Array.isArray(m.b) ? m.b.filter((b) => boonsFor(peer.kind).some((q) => q.id === b)).slice(0, 2) : []; // known boons only
     const name = cleanName(m.n);
     if (name !== peer.name) { peer.name = name; lobbyChanged(); }
@@ -398,6 +401,7 @@ function onHostMsg(id, m) {
     p.cam.firstPerson = !!m.fp;
     p.hero.target = m.tg == null ? null : p.sim.kit.enemies.list().find((e) => e.nid === m.tg && e.alive) ?? null; // in that player's room
   } else if (m.t === "pick") run.pickReward(p, String(m.id)); // only one of the choices it was sent counts
+  else if (m.t === "favor") run.favor(p, String(m.id));
   else if (m.t === "buy") { const slot = Math.trunc(Number(m.slot)) || 0; if (p.offers[slot] === m.id) run.buy(slot, p); } // the card the guest saw, or nothing
   else if (m.t === "reroll") run.reroll(p);
   else if (m.t === "pay") { if (!run.altarPay(p)) net.link.send(id, { t: "refused" }); }
@@ -430,7 +434,7 @@ function sendSnapshots(dt) {
     net.link.send(p.id, { ...bySim.get(sim), me: { m: p.motesEarned, o: p.offers, pb: p.perksBought, rr: p.rerollsThisVisit, pk: p.perks, pv: p.perksRev } });
   }
 }
-function startCoop() {
+function startCoop(endless) {
   const boons = save.boons, ids = [...net.peers.keys()], offstage = new THREE.Group(); // guests' heroes simulate, unseen
   save.boons = [];
   persist();
@@ -441,13 +445,14 @@ function startCoop() {
     h.projectiles = projectiles;
     h.targetMode = "manual"; // the guest picks; its input names the target
     h.reset({ x: (i + 1) * 0.8 }); // where the guest puts itself (guestStart)
-    addRemote(id, i + 1, kind, net.peers.get(id).name);
+    addRemote(id, i + 1, kind, net.peers.get(id).name, net.peers.get(id).color);
     return { id, hero: h, boons: b };
   });
-  startRun(seed, boons, guests);
+  startRun(seed, boons, guests, endless);
+  const colors = ["host", ...ids].map((id) => (id === "host" ? hero.color : net.peers.get(id).color));
   const kinds = ["host", ...ids].map((id) => (id === "host" ? hero.kind : net.peers.get(id).kind)); // each player's hero, in ids order
   const names = ["host", ...ids].map((id) => (id === "host" ? save.name : net.peers.get(id).name));
-  for (const id of ids) net.link.send(id, { t: "start", seed, ids: ["host", ...ids], you: id, worlds: run.worlds, kinds, names, b: net.peers.get(id).boons }); // b: the boons the host runs for them
+  for (const id of ids) net.link.send(id, { t: "start", seed, ids: ["host", ...ids], you: id, worlds: run.worlds, endless, kinds, colors, names, b: net.peers.get(id).boons }); // b: the boons the host runs for them
 }
 
 function onGuestMsg(m) {
@@ -458,8 +463,11 @@ function onGuestMsg(m) {
   else if (m.t === "altar" && mirror && state === "run") ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (v === "pay") net?.link.send("host", { t: "pay" }); });
   else if (m.t === "refused") ui.toast("The altar refuses.");
   else if (m.t === "toast" && typeof m.text === "string") ui.toast(m.text.slice(0, 80));
-  else if (m.t === "reward" && mirror && Array.isArray(m.choices))
-    ui.showReward(m.choices.filter((id) => PERKS.some((q) => q.id === id))).then((id) => { if (id) net?.link.send("host", { t: "pick", id }); });
+  else if (m.t === "reward" && mirror && Array.isArray(m.choices)) {
+    const M = mirror;
+    bossReward(m.choices.filter((id) => PERKS.some((q) => q.id === id)), M.favor, () => M.econ.pk,
+      (id) => net?.link.send("host", { t: "pick", id }), (id) => { M.favor[id] = (M.favor[id] ?? 0) + 1; net?.link.send("host", { t: "favor", id }); });
+  }
 }
 function guestStart(m) {
   if (state === "end") goHub(); // still on the last run's end screen: the host has already gone on
@@ -479,9 +487,9 @@ function guestStart(m) {
   cam.preset("third");
   cam.yaw = hero.facing + Math.PI;
   enemies.puppet = true;
-  m.ids.forEach((id, i) => { if (id !== m.you) addRemote(id, i, KIT_IDS.includes(m.kinds?.[i]) ? m.kinds[i] : "wanderer", m.names?.[i]); });
+  m.ids.forEach((id, i) => { if (id !== m.you) addRemote(id, i, KIT_IDS.includes(m.kinds?.[i]) ? m.kinds[i] : "wanderer", m.names?.[i], m.colors?.[i]); });
   applyWorld(WORLDS[m.worlds?.[0]] ?? WORLDS.medieval);
-  mirror = { seed: m.seed, boons, worlds: m.worlds ?? ["medieval"], w: 0, rooms: floorRooms(m.seed, 0), roomId: -1, room: null, visited: new Set(), map: new Map(),
+  mirror = { seed: m.seed, boons, worlds: m.worlds ?? ["medieval"], endless: !!m.endless, favor: {}, w: 0, rooms: floorRooms(m.seed, 0), roomId: -1, room: null, visited: new Set(), map: new Map(),
     econ: { m: 0, o: [], pb: 0, rr: 0, pk: {}, pv: -1 }, cleared: 0, myRev: 0, sendT: 0, pressed: new Set(), tag: 0, heroes: [hero, ...remotes.values()], dot: Math.max(0, m.ids.indexOf(m.you)) };
   state = "run";
   paused = false;
@@ -518,7 +526,7 @@ function applySnapshot(s) {
     M.rooms = floorRooms(M.seed, s.w);
     M.visited = new Set();
     M.roomId = -1; // room ids repeat across floors: always rebuild
-    enterWorld(WORLDS[M.worlds[s.w]]);
+    enterWorld(WORLDS[M.worlds[s.w % M.worlds.length]], s.w);
   }
   if (s.r !== M.roomId) mirrorEnter(s.r, s);
   if (!!s.rf !== !!guestRift.parent) (s.rf ? M.room.group.add(guestRift) : guestRift.removeFromParent());
@@ -609,22 +617,43 @@ function guestFrame(s, dt) {
     M.pressed.clear();
   }
   const e = M.econ;
-  ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: e.m, cooldowns: hero.cooldowns, extra: hero.kit.extra, dash: hero.dashCharges, counter: hero.countering, perks: e.pk, perksRev: e.pv, shopOk: true });
+  ui.updateHud({ hero, keys: save.settings.keys, motes: e.m, perks: e.pk, perksRev: e.pv, shopOk: true, note: worldNote() });
+}
+// Endless: the world the players are in (1: the first), kept as the save's best if it is; null in a normal run.
+const worldNo = () => (mirror ? mirror.endless && mirror.w + 1 : run?.endless && run.worldIndex + 1) || 0;
+const worldNote = () => (worldNo() ? `World ${worldNo()}` : "");
+function bankEndless() {
+  const world = worldNo();
+  save.endless = Math.max(save.endless, world);
+  return world ? { world, best: save.endless } : null;
+}
+// A boss's reward, for the host or a guest: a free perk, then one to favor. owned() -> perk counts, once the pick is in.
+async function bossReward(choices, favor, owned, onPick, onFavor) {
+  input.setPointerLock(false);
+  const id = await ui.showReward(choices);
+  if (id) { // null: something else closed it
+    onPick(id);
+    const has = owned(), f = await ui.showFavor(perksFor(hero.kind).filter((q) => !(q.unique && (has[q.id] > 0 || q.id === id))), favor);
+    if (f) onFavor(f);
+  }
+  input.setPointerLock(hero.shiftLock && state === "run" && !ui.menuOpen() && !ui.dialogOpen());
 }
 function guestEnd(m) {
   if (!mirror || state !== "run") return;
   save.tokens += m.tokens.total;
   save.runs++;
   if (m.won) { save.wins++; hero.setVictory(true); }
+  const endless = bankEndless();
   persist();
   state = "end";
-  ui.showEnd({ won: m.won, motesEarned: mirror.econ.m, tokens: m.tokens, win: def.win }).then(() => { if (state === "end" && mirror) goHub(); });
+  ui.showEnd({ won: m.won, motesEarned: mirror.econ.m, tokens: m.tokens, win: def.win, endless }).then(() => { if (state === "end" && mirror) goHub(); });
 }
 // The host closed the game: a run in progress is banked as a loss.
 function hostLeft() {
   if (mirror && state === "run") {
     save.tokens += runTokensChain({ rooms: mirror.cleared, bosses: mirror.bk ?? 0, won: false }).total; // as the host would have paid
     save.runs++;
+    bankEndless();
     persist();
   }
   net = null;
@@ -663,7 +692,7 @@ const hub = createHub();
 
 // States: "title" -> "hub" -> "run" -> "end" (the end dialog over the run) -> "hub".
 let state = "title", paused = false, run = null, shopOpen = false;
-ui.makeHub({ onMenu: openMenu, onEnter: enterRift, onShop: openShop, onBoons: openBoons, onCoop: openCoop, onBestiary: openBestiary, onHeroes: openHeroes, onName: openName });
+ui.makeHub({ onMenu: openMenu, onEnter: () => enterRift(), onEndless: () => enterRift(true), onPerks: openPerks, onShop: openShop, onBoons: openBoons, onCoop: openCoop, onBestiary: openBestiary, onHeroes: openHeroes, onName: openName });
 ui.setMode("title");
 ui.setBoonsReady(false);
 applySettings();
@@ -714,7 +743,8 @@ function openMenu() {
   ui.showMenu({ ...save.settings, quality: save.settings.quality ?? quality, shake: save.settings.shake ?? shakeDefault }, { inRun, onChange: setSetting, keys, fullscreen: { on: fsOn, toggle: toggleFullscreen } }).then((v) => {
     input.cancelCapture();
     paused = shopOpen; // a shop opened under the menu (hidden tab) stays paused
-    if (v === "abandon" && state === "run") { if (mirror) guestQuit(); else run.abandon(); } // ends the run as a loss
+    if (v === "perks" && !shopOpen) { ui.closeIntro(); openPerks(); }
+    else if (v === "abandon" && state === "run") { if (mirror) guestQuit(); else run.abandon(); } // ends the run as a loss
     else input.setPointerLock(hero.shiftLock && state === "run" && !shopOpen);
   });
 }
@@ -734,6 +764,9 @@ function openHeroes() {
   ui.showHeroes(save.hero, (id) => {
     save = switchHero(save, id); // the old hero's own boons are paid back
     persist(); swapHero(id); ui.updateHub(save); sendBoons();
+  }, save.colors, (id, i) => {
+    save.colors[id] = i;
+    persist(); swapHero(save.hero); sendBoons();
   });
 }
 function openName() {
@@ -775,28 +808,33 @@ function showNewMobs() {
 function openShop() {
   if (mirror) return openGuestShop();
   if (state !== "run" || shopOpen || ui.menuOpen() || ui.dialogOpen() || !run.shopOpenable()) return; // never over a boss reward or altar: it would close it unanswered
-  shopOpen = true;
-  paused = true;
-  input.setPointerLock(false);
-  ui.showRunShop({
+  pauseFor(ui.showRunShop({
     motes: () => run.motesEarned, offers: () => run.offers, price: (id) => perkPrice(id, run.perksBought, copiesOf(run.offers, id)),
     rerollCost: () => rerollCost(run.rerollsThisVisit, run.boons.includes("lucky_coin")), owned: (id) => run.perks[id] ?? 0,
     onBuy: (slot) => run.buy(slot), onReroll: () => run.reroll(),
-  }).then(() => {
+  }));
+}
+// The run waits while a shop or the perk list is open (a guest's pause only stops its own input).
+function pauseFor(dialog) {
+  shopOpen = true;
+  paused = true;
+  input.setPointerLock(false);
+  return dialog.then(() => {
     shopOpen = false;
     if (state !== "run") return; // the run ended meanwhile: its dialog owns what follows
     if (!ui.menuOpen()) paused = false;
     input.setPointerLock(hero.shiftLock && !ui.menuOpen());
   });
 }
+function openPerks() {
+  if (state !== "run" || shopOpen || ui.menuOpen() || ui.dialogOpen()) return;
+  pauseFor(ui.showPerks(mirror ? { perks: mirror.econ.pk, boons: mirror.boons, favor: mirror.favor } : { perks: run.perks, boons: run.boons, favor: run.player("host").favor }));
+}
 // A guest's shop: its wallet as the host last sent it; a purchase is a request the host checks, shown at once here.
 function openGuestShop() {
   if (state !== "run" || shopOpen || ui.menuOpen() || ui.dialogOpen()) return;
-  shopOpen = true;
-  paused = true; // a guest's pause only stops its own input
-  input.setPointerLock(false);
   const E = () => mirror.econ, lucky = mirror.boons.includes("lucky_coin");
-  ui.showRunShop({
+  pauseFor(ui.showRunShop({
     motes: () => E().m, offers: () => E().o, price: (id) => perkPrice(id, E().pb, copiesOf(E().o, id)), rerollCost: () => rerollCost(E().rr, lucky), owned: (id) => E().pk[id] ?? 0,
     onBuy: (slot) => {
       const e = E(), id = e.o[slot], price = id && perkPrice(id, e.pb, copiesOf(e.o, id));
@@ -813,12 +851,7 @@ function openGuestShop() {
       return true;
     },
     bind: (fn) => { mirror.shopRender = fn; },
-  }).then(() => {
-    shopOpen = false;
-    if (mirror) mirror.shopRender = null;
-    if (!ui.menuOpen()) paused = false;
-    input.setPointerLock(hero.shiftLock && state === "run" && !ui.menuOpen());
-  });
+  })).then(() => { if (mirror) mirror.shopRender = null; });
 }
 // Fullscreen where the browser allows it (PC, Android, iPad). iPhone Safari has none for pages: there a home-screen
 // app (manifest + apple tags in index.html) opens without browser bars, so the button explains how.
@@ -865,17 +898,17 @@ function goHub() {
   hero.reset({ facing: -0.4 });
 }
 
-function enterRift() {
+function enterRift(endless = false) {
   if (state !== "hub") return;
   if (net?.role === "guest") return void ui.toast("Only the host can enter the rift.");
-  if (net?.role === "host" && net.peers.size) return startCoop();
+  if (net?.role === "host" && net.peers.size) return startCoop(endless);
   const boons = save.boons;
   save.boons = []; // used up now, so a death, abandon or win can't reuse them
   persist();
-  startRun(seedOf(), boons);
+  startRun(seedOf(), boons, [], endless);
 }
 
-function startRun(seed, boons = [], guests = []) {
+function startRun(seed, boons = [], guests = [], endless = false) {
   run?.dispose();
   ui.closeDialog();
   hero.setStats(computeStats({}, boons, hero.kind)); // before reset, so Iron Coat and Twin Step start full
@@ -889,7 +922,7 @@ function startRun(seed, boons = [], guests = []) {
   const order = worldOrder(WORLD_IDS, test && params.get("world")).slice(0, (test && Number(params.get("worlds"))) || WORLD_IDS.length);
   applyWorld(WORLDS[order[0]]);
   while (kits.length <= guests.length) makeKit(); // one per player: everyone may be in a room of their own
-  const me = createRun({ seed, worlds: order.map((id) => WORLDS[id]), hero, kits: kits.slice(0, guests.length + 1), quality, boons, guests, fxFor: coop ? relayFx : undefined });
+  const me = createRun({ seed, worlds: order.map((id) => WORLDS[id]), hero, kits: kits.slice(0, guests.length + 1), quality, boons, guests, endless, fxFor: coop ? relayFx : undefined });
   run = me;
   const showRoom = () => { fx.trail.end(); useKit(run.kit); r.renderShadows(); }; // the kit of the host's room, its static shadows
   showRoom();
@@ -899,14 +932,15 @@ function startRun(seed, boons = [], guests = []) {
   run.on("cache", (n) => queueEvent("host", -1, "toast", `Mote cache +${n}`));
   run.on("reward", ({ player, choices }) => { // each player's own boss reward screen, at once
     if (player !== "host") return void net?.link.send(player, { t: "reward", choices });
-    ui.showReward(choices).then((id) => { if (id && run === me) run.pickReward(run.player("host"), id); });
+    const p = me.player("host");
+    bossReward(choices, p.favor, () => p.perks, (id) => run === me && me.pickReward(p, id), (id) => run === me && me.favor(p, id));
   });
   run.on("lucky", ({ player }) => { // Lucky Coin's free perk
     const text = "Lucky Coin: that one was free!";
     if (player !== "host") return void net?.link.send(player, { t: "toast", text });
     audio.play("coin"); ui.toast(text);
   });
-  run.on("world", ({ def: d }) => enterWorld(d)); // across a rift
+  run.on("world", ({ def: d, index }) => enterWorld(d, index)); // across a rift
   run.on("altar", (id) => { // co-op: whoever walks into the shrine room gets its offer
     if (id !== "host") return void net?.link.send(id, { t: "altar" });
     ui.showAltar({ can: hero.hp > ALTAR.hp }).then((v) => { if (v === "pay" && run === me) run.altarPay(run.player("host")); });
@@ -921,9 +955,10 @@ function startRun(seed, boons = [], guests = []) {
     save.tokens += res.tokens.total;
     save.runs++;
     if (res.won) { save.wins++; hero.setVictory(true); }
+    const endless = bankEndless();
     persist();
     state = "end";
-    ui.showEnd({ ...res, win: def.win }).then(() => { if (run === me) goHub(); });
+    ui.showEnd({ ...res, win: def.win, endless }).then(() => { if (run === me) goHub(); });
   });
   state = "run";
   paused = false;
@@ -935,13 +970,13 @@ function startRun(seed, boons = [], guests = []) {
 }
 
 // A run arrives in a world (across a rift): its look, its programs compiled behind its intro, a fresh camera.
-function enterWorld(d) {
+function enterWorld(d, index) {
   applyWorld(d);
   warm();
   cam.yaw = hero.facing + Math.PI;
   cam.snap();
   dashGhosts = 0;
-  ui.showIntro(d.intro, d.name);
+  ui.showIntro(d.intro, worldNo() ? `World ${index + 1}: ${d.name}` : d.name);
 }
 
 // Compiles every program a fight can need (each enemy crowd and its outline, swing arcs) before the first room
@@ -1040,7 +1075,7 @@ r.three.setAnimationLoop((t) => {
       moveFx();
       shake = f;
       if (hold?.()) { hold = null; paused = true; }
-      ui.updateHud({ hp: hero.hp, maxHp: hero.stats.maxHp, motes: run.motesEarned, cooldowns: hero.cooldowns, extra: hero.kit.extra, dash: hero.dashCharges, counter: hero.countering, perks: run.perks, perksRev: run.perksRev, shopOk: run.shopOpenable() });
+      ui.updateHud({ hero, keys: save.settings.keys, motes: run.motesEarned, perks: run.perks, perksRev: run.perksRev, shopOk: run.shopOpenable(), note: worldNote() });
     }
     // Paused: draw once (the frame behind the menu), then stop rendering to save battery.
     if (!portrait && (live || !drawnPaused)) drawRun(run.room(), paused ? 0 : dt, t);
@@ -1169,8 +1204,12 @@ function testHooks() {
       const e = enemies.list().find((q) => q.kind === kind);
       return e ? (e.act ? Object.keys(ACTIONS)[e.act] : "move") : null;
     },
+    // An idle enemy held in one pose (photos): act an ACTIONS name, null for its own again.
+    poseEnemy(kind, act, p) { const e = enemies.list().find((q) => q.kind === kind); if (e) e.pose = act ? [0.6, ACTIONS[act], p, 0] : null; },
     setEnemyHp(kind, hp) { const e = enemies.list().find((q) => q.kind === kind && q.alive); if (e) e.hp = hp; },
     shield: () => hero.bulwarkReady,
+    countering: () => hero.countering,
+    heroGlow: () => hero.obj.userData.glow,
     enemyImmune: (kind) => enemies.list().find((q) => q.kind === kind)?.immune ?? null,
     sounds: () => soundLog.slice(),
     setStat(k, v) { hero.stats = { ...hero.stats, [k]: v }; },
@@ -1274,6 +1313,7 @@ function testHooks() {
       riftOpen: () => run.riftOpen,
       worldIndex: () => run.worldIndex,
       offers: () => [...run.offers],
+      favor: (id = "host") => ({ ...run.player(id).favor }),
       setOffers: (o) => { run.offers = [...o]; }, // test-only: a chosen roll
       buy: (slot) => run.buy(slot),
       reroll: () => run.reroll(),

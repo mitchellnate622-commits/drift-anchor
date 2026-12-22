@@ -49,9 +49,27 @@ test("migrate converts v1 once", () => {
 });
 
 test("migrate keeps good data", () => {
-  const good = { version: 2, rev: 9, tokens: 12, boons: ["lucky_coin"], runs: 4, wins: 1, bestiary: { knight: 4, deep_maw: 1 }, hero: "spear", name: "Nate",
+  const good = { version: 2, rev: 9, tokens: 12, boons: ["lucky_coin"], runs: 4, wins: 1, bestiary: { knight: 4, deep_maw: 1 }, hero: "spear", colors: { spear: 2, mage: 1 }, endless: 5, name: "Nate",
     settings: { quality: "high", sens: 1.5, sound: false, perf: true, view: "top", shiftLock: true, targeting: "manual", keys: { ...DEFAULT_KEYS, guard: "f", dash: "e", camera: "q" } } };
   assert.deepEqual(migrate(good), good);
+});
+
+test("migrate drops colours no hero has and a broken Endless record", () => {
+  const m = migrate({ version: 2, colors: { spear: 99, mage: "1", archer: -1, rogue: 1.5, nobody: 1, monk: 3 }, endless: "x" });
+  assert.deepEqual([m.colors, m.endless], [{ monk: 3 }, 0]);
+  assert.deepEqual(migrate({ version: 2, colors: [1, 2] }).colors, {});
+});
+
+test("every hero has four palettes, and each swaps colours its body really has", async () => {
+  const { COLORS } = await import("../src/core/colors.js"), { KIT_IDS } = await import("../src/core/combat.js");
+  const src = (await import("node:fs")).readFileSync(new URL("../src/world/models.js", import.meta.url), "utf8");
+  assert.deepEqual(Object.keys(COLORS).sort(), [...KIT_IDS].sort());
+  for (const [id, list] of Object.entries(COLORS)) {
+    assert.equal(list.length, 4, id);
+    assert.equal(new Set(list.map((c) => c.glow)).size, 4, `${id}: four different glows`);
+    for (const c of list.slice(1)) for (const from of Object.keys(c.map)) assert.ok(src.includes(`"${from}"`), `${id} ${c.name}: ${from}`);
+    assert.equal(list[0].map, undefined, `${id}: the first is its own look`);
+  }
 });
 
 test("a saved name is cleaned: control characters out, trimmed, 12 characters at most", () => {

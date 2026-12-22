@@ -14,9 +14,9 @@ const mkHero = () => ({ x: 0, y: 0, z: 0, floorY: 0, facing: 0, dead: false, hp:
   place(x, z, f) { this.x = x; this.z = z; this.facing = f; } });
 const world = (id) => ({ id, enemies: ["knight"], boss: "hollow_regent" });
 const IDLE = { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() }, CAM = { yaw: 0 };
-function setup(n = 2, worlds = [world("a"), world("b")]) {
+function setup(n = 2, worlds = [world("a"), world("b")], endless = false) {
   const heroes = Array.from({ length: n }, mkHero), kits = heroes.map(kit);
-  const run = createRun({ seed: 7, worlds, hero: heroes[0], kits, quality: "low", guests: heroes.slice(1).map((hero, i) => ({ id: `g${i}`, hero, boons: [] })) });
+  const run = createRun({ seed: 7, worlds, hero: heroes[0], kits, quality: "low", endless, guests: heroes.slice(1).map((hero, i) => ({ id: `g${i}`, hero, boons: [] })) });
   for (const p of run.players.slice(1)) run.setInput(p.id, IDLE, CAM);
   const tick = (s = 0.1) => run.update(s, IDLE, CAM);
   return { run, heroes, kits, tick };
@@ -142,4 +142,64 @@ test("launched, an enemy hangs helpless, comes down stunned, and only so many bl
   for (let i = 0; i < 20; i++) { en.launch(k, 4.2, 7); step(0.1); }
   assert.ok(step(1) >= 0 && k.y === 0, "down in the end");
   assert.equal(far.t ?? 0, 0, "it never got a blow in");
+});
+
+// Walks the players to the boss room (every fight on the way won), fells the boss and crosses its rift.
+function beatWorld(run, tick, heroes) {
+  const boss = run.rooms.findIndex((r) => r.type === "boss"), prev = { [run.roomId]: null }, q = [run.roomId];
+  while (q.length) { const r = q.shift(); for (const n of Object.values(run.rooms[r].doors)) if (!(n in prev)) { prev[n] = r; q.push(n); } }
+  const path = []; for (let r = boss; r !== null; r = prev[r]) path.unshift(r);
+  for (let i = 1; i < path.length; i++) {
+    for (const p of run.players) assert.ok(run.enterDoor(doorTo(run, path[i - 1], path[i]), p), `door to ${path[i]}`);
+    if (run.state === "fight") clearRoom(run, run.players[0], tick);
+  }
+  const en = run.kit.enemies, b = en.list().find((e) => e.kind === run.def.boss), hp = b.maxHp;
+  en.kill(b);
+  return { hp, cross() { heroes.forEach((h, i) => h.place(6, i, 0)); tick(); heroes.forEach((h) => h.place(0, 0, 0)); tick(); } };
+}
+
+test("Endless: the worlds go round, each harder, until everyone falls; nobody wins", () => {
+  const { run, heroes, tick } = setup(2, [world("a"), world("b")], true);
+  const seen = [], hps = [];
+  let ended = null;
+  run.on("end", (r) => { ended = r; });
+  for (let i = 0; i < 5; i++) {
+    const w = beatWorld(run, tick, heroes);
+    assert.equal(run.riftOpen, true, `a rift out of world ${i + 1}`);
+    seen.push(run.def.id); hps.push(w.hp);
+    w.cross();
+    assert.equal(run.worldIndex, i + 1);
+  }
+  assert.deepEqual(seen, ["a", "b", "a", "b", "a"]);
+  assert.ok(hps.every((h, i) => !i || h > hps[i - 1]), hps.join());
+  assert.ok(heroes.every((h) => Math.abs(h.harm - 1.45) < 1e-9), "world 6: enemies deal 45% more");
+  assert.equal(ended, null);
+  for (const h of heroes) h.dead = true;
+  tick();
+  assert.equal(ended.won, false);
+  assert.equal(ended.tokens.boss, 25);
+});
+
+test("a normal run is won at its last boss", () => {
+  const { run, heroes, tick } = setup(1);
+  beatWorld(run, tick, heroes).cross();
+  beatWorld(run, tick, heroes);
+  assert.equal(run.state, "victory");
+});
+
+test("after a boss each player favors one perk of their own hero's, once", () => {
+  const { run, heroes, tick } = setup(2, undefined, true);
+  const [host, guest] = run.players;
+  assert.equal(run.favor(host, "thick"), false, "no boss yet");
+  const w = beatWorld(run, tick, heroes);
+  assert.equal(run.favor(host, "nope"), false);
+  assert.equal(run.favor(host, "conduit"), false, "another hero's perk");
+  assert.equal(run.favor(host, "thick"), true);
+  assert.equal(run.favor(host, "thick"), false, "once a boss");
+  assert.equal(run.favor(guest, "coil"), true);
+  assert.deepEqual([host.favor, guest.favor], [{ thick: 1 }, { coil: 1 }]);
+  w.cross();
+  beatWorld(run, tick, heroes);
+  assert.equal(run.favor(host, "thick"), true);
+  assert.deepEqual(host.favor, { thick: 2 });
 });
