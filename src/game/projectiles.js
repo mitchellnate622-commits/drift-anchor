@@ -4,15 +4,15 @@ import { SHOT_Y, inBody } from "../core/combat.js";
 import { mergeGeometries, place } from "../world/merge.js";
 import { toonMaterial } from "../render/toon.js";
 
-// An arrow along +z: a wooden shaft, an iron head at the tip and two crossed pale fletchings at the tail.
-function arrowGeometry() {
+// An arrow along +z: a wooden shaft, an iron head at the tip and two crossed fletchings at the tail: pale, the hero's gold.
+function arrowGeometry(feather = "#e6dcc8") {
   const gs = [
     place(new THREE.CylinderGeometry(0.016, 0.016, 0.72, 5), 0, 0, 0, Math.PI / 2),
     place(new THREE.ConeGeometry(0.045, 0.13, 6), 0, 0, 0.42, Math.PI / 2),
     place(new THREE.BoxGeometry(0.11, 0.004, 0.16), 0, 0, -0.29),
     place(new THREE.BoxGeometry(0.004, 0.11, 0.16), 0, 0, -0.29),
   ];
-  const cs = ["#7a5230", "#3b3a42", "#e6dcc8", "#e6dcc8"].map((c) => new THREE.Color(c));
+  const cs = ["#7a5230", "#3b3a42", feather, feather].map((c) => new THREE.Color(c));
   const g = mergeGeometries(gs, cs);
   for (const x of gs) x.dispose();
   return g;
@@ -57,15 +57,17 @@ export function createProjectiles(scene, cap) {
   shards.frustumCulled = false;
   shards.count = 0;
   scene.add(shards);
-  // Hero arrows (bolts): a long amber streak with a bright head, their own instanced draw.
-  const bolts = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.07, 0).scale(0.7, 0.7, 7), toonMaterial({ color: "#ffd27a", emissive: "#ff9a2a" }), cap);
+  const mat = toonMaterial({ color: "#ffffff" }).clone();
+  mat.vertexColors = true;
+  // Hero arrows (bolts), bigger: the camera sees them from behind, tail on. Their own instanced draw.
+  const bolts = new THREE.InstancedMesh(arrowGeometry("#f0a92e").scale(2.2, 2.2, 1.6), mat, cap);
   bolts.frustumCulled = false;
   bolts.count = 0;
   scene.add(bolts);
   // The Mage's orbs (one draw, coloured by element) and the Marksman's rocket (its flame part of it).
   const spells = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.17, 0).scale(1, 1, 1.7), new THREE.MeshBasicMaterial({ color: "#ffffff" }), cap);
   spells.setColorAt(0, SPELL.fire); // makes the colour buffer before the shader is compiled
-  const rockets = new THREE.InstancedMesh(rocketGeometry(), Object.assign(toonMaterial({ color: "#ffffff" }).clone(), { vertexColors: true }), cap);
+  const rockets = new THREE.InstancedMesh(rocketGeometry(), mat, cap);
   const spears = new THREE.InstancedMesh(spearGeometry(), rockets.material, cap);
   for (const m of [spells, rockets, spears]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
   // Mage orbs (a glowing green ball) and the Marksman's grenade (a grey lump), each their own instanced draw.
@@ -73,8 +75,6 @@ export function createProjectiles(scene, cap) {
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.45, 0), toonMaterial({ color: "#6f7466" }), cap);
   for (const m of [orbs, rocks]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
   const live = [];
-  const mat = toonMaterial({ color: "#ffffff" }).clone();
-  mat.vertexColors = true;
   const mesh = new THREE.InstancedMesh(arrowGeometry(), mat, cap);
   mesh.frustumCulled = false;
   mesh.count = 0;

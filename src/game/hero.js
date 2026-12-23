@@ -967,7 +967,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     if (chargeT <= 0) {
       chargeHit.length = 0;
       drop();
-      if (self.stats.quickThrow) skillCd = Math.min(skillCd, 1.5 * self.stats.skillCdMul); // Swift Return
+      const { x, z } = self;
+      if (self.stats.aftershock) later(0.35, () => { FX.zap(x, z, K.radius); FX.dust(x, z); return blast(x, z, K.radius, K.land, true); });
       fx.zap(self.x, self.z, K.radius); fx.dust(self.x, self.z);
       fx.slash(self.x, self.z, self.facing, K.radius, 360, bladeColor(), 0.3, self.y + 0.8);
       swingDur = swingT = 0.3; hitAt = 0.2; hitDone = true; combo = 2; sinceSwing = 0; // the spear torn out and swung round

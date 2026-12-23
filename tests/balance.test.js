@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { register } from "node:module";
 import { computeStats } from "../src/core/loot.js";
+import { KITS } from "../src/core/combat.js";
 register("./stubs/hooks.mjs", import.meta.url);
 const { createHero } = await import("../src/game/hero.js");
 
@@ -33,9 +34,11 @@ test("Leech Thread: many small hits can't outheal a fight, and more stacks still
   assert.ok(five > one && five <= 14, `5 stacks: ${five}`);
 });
 
-test("Swift Return: the Spear's throw keeps a short cooldown", () => {
-  const { run, shots } = setup("spear", {}, ["twin_charge"], [[0, 30]]);
-  run(12, () => ["skill"], []);
-  const throws = shots.filter((s) => s.kind === "spear" && !s.ghost).length;
-  assert.ok(throws >= 4 && throws <= 8, `${throws}`);
+test("the Spear's throw waits as long as Spinning Wall, Aftershock or not, however fast it is pressed", () => {
+  assert.equal(KITS.spear.skill.cd, KITS.spear.extra[0].cd);
+  for (const boons of [[], ["twin_charge"]]) {
+    const { run, shots } = setup("spear", {}, boons, [[0, 30]]);
+    run(15, () => ["skill"], []);
+    assert.equal(shots.filter((s) => s.kind === "spear" && !s.ghost).length, 2, boons.join());
+  }
 });

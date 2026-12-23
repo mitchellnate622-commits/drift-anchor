@@ -24,7 +24,7 @@ export const BOONS = [
   { id: "riftstorm", kit: "wanderer", name: "Riftstorm", cost: 10, text: "Spin slash spins a second time." },
   { id: "ricochet", kit: "archer", name: "Ricochet", cost: 10, text: "Arrows bounce to one more enemy within 6 m." },
   { id: "first_blood", kit: "rogue", name: "First Blood", cost: 10, text: "Your first hit on every enemy counts as from behind." },
-  { id: "twin_charge", kit: "spear", name: "Swift Return", cost: 10, text: "Leaping to your spear readies the throw again in 1.5 s." },
+  { id: "twin_charge", kit: "spear", name: "Aftershock", cost: 10, text: "Leap to your spear and the ground bursts a second time where you land." },
   { id: "unbroken", kit: "monk", name: "Unbroken", cost: 10, text: "Being hit no longer costs you Flow." },
   { id: "cluster", kit: "marksman", name: "Cluster Rocket", cost: 10, text: "Rockets scatter 4 bomblets that burst for 20 each." },
   { id: "mirror_soul", kit: "samurai", name: "Mirror Soul", cost: 10, text: "A blow turned by Still Water readies the stance again at once." },

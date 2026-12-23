@@ -44,7 +44,7 @@ export const KITS = {
   // thrown (kind lance): it sticks for `stay` s, then flies back; pressed again, the hero leaps to it.
   spear: { id: "spear", name: "The Spear", role: "Long reach, throw and leap", weapon: "spear", hp: 115, move: 1,
     melee: { combo: [12, 12, 16, 26], swing: 0.46, comboWindow: 0.7, range: [3.2, 3.2, 2.8, 3.4], arcDeg: [40, 40, 200, 60], tip: { from: 2.1, mul: 1.4 } },
-    skill: { kind: "lance", name: "Spear Throw", dmg: 28, dist: 9, speed: 26, stay: 2.5, back: 20, rush: 24, radius: 2.6, land: 24, width: 1.1, cd: 5,
+    skill: { kind: "lance", name: "Spear Throw", dmg: 28, dist: 9, speed: 26, stay: 2.5, back: 20, rush: 24, radius: 2.6, land: 24, width: 1.1, cd: 10,
       text: "Spear Throw: 28 to everything in its path. Then press Skill again to leap to it (24 on the way, 24 where you land), or attack to call it back for 20." },
     text: "Two thrusts, a wide sweep, then an overhead blow. Hits with the tip, over 2 m away, deal 40% more." },
   // step: each blow steps in up to so far. rising: Attack out of a dash is an uppercut that launches; tapped, not held, it

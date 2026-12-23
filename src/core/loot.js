@@ -7,7 +7,7 @@ export const BASE_STATS = {
   meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, // the newer boons
   // One hero's own (perks and boons with a kit)
   waveDmg: 0, spinR: 0, spinAgain: false, splitShots: 0, rainAgain: 0, ricochet: false, flurryHits: 0, backCd: 0, firstBlood: false,
-  throwMore: 0, tipMul: 0, quickThrow: false, flowMax: 0, juggleMul: 0, unbroken: false, farMul: 0, blastR: 0, cluster: false,
+  throwMore: 0, tipMul: 0, aftershock: false, flowMax: 0, juggleMul: 0, unbroken: false, farMul: 0, blastR: 0, cluster: false,
   iaiSooner: 0, iaiMul: 0, mirrorSoul: false, frostT: 0, sparkJumps: 0, prism: false,
   clockMore: 0, voltMore: 0, twinBeam: false, rageMul: 0, moonMore: 0, moonborn: false,
 };
@@ -70,7 +70,7 @@ const BOON_STATS = {
   overcharge: (s) => { s.skillCdMul *= 0.5; s.skillHpCost = 10; },
 };
 // Each hero's own boon (meta.js BOONS with a kit) is one switch.
-const KIT_BOONS = { riftstorm: ["wanderer", "spinAgain"], ricochet: ["archer", "ricochet"], first_blood: ["rogue", "firstBlood"], twin_charge: ["spear", "quickThrow"],
+const KIT_BOONS = { riftstorm: ["wanderer", "spinAgain"], ricochet: ["archer", "ricochet"], first_blood: ["rogue", "firstBlood"], twin_charge: ["spear", "aftershock"],
   unbroken: ["monk", "unbroken"], cluster: ["marksman", "cluster"], mirror_soul: ["samurai", "mirrorSoul"], prism: ["mage", "prism"], twin_beam: ["cyborg", "twinBeam"], moonborn: ["wolf", "moonborn"] };
 
 export function computeStats(perks = {}, boons = [], kit = "wanderer") {

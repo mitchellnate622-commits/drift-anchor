@@ -150,11 +150,11 @@ test("each hero's own perks and boon change that hero, and nobody else", () => {
   const cd = (p) => play("rogue", [[0, 1.2]], [[0.7, [], ["skill"]], [0.7, ["attack"]]], 0, p).h.skillCooldown;
   assert.ok(cd({ opportunist: 1 }) < cd({}) - 0.4);
   assert.deepEqual(play("rogue", [[0, 1.3, { facing: at }]], [[0.6, ["attack"]]], 0, {}, ["first_blood"]).hits.slice(0, 2).map((x) => x[1]), [12, 6]);
-  // Spear: a harder throw; harder at the tip; the leap readies the throw
+  // Spear: a harder throw; harder at the tip; the landing bursts again
   assert.equal(skill("spear", [[0, 4]], 0.3, { long_throw: 1 }).shots[0].dmg, 36);
   assert.equal(hit("spear", "keen_tip", 1, [[0, 3.2]], [[0.4, ["attack"]]])[0][1], 20);
-  const leap = (boons) => play("spear", [[3, 0]], [[0.6, [], ["skill"]], [0.6, [], ["skill"]]], 0, {}, boons).h.skillCooldown;
-  assert.ok(leap([]) > 3 && leap(["twin_charge"]) > 0.8 && leap(["twin_charge"]) <= 1.5);
+  const leap = (boons) => play("spear", [[0, 4]], [[0.6, [], ["skill"]], [1, [], ["skill"]]], 0, {}, boons).hits.filter((x) => x[1] === 24).length;
+  assert.deepEqual([leap([]), leap(["twin_charge"])], [2, 3]); // on the way and where it lands; the second burst with Aftershock
   // Martial Artist: more Flow; harder on what is in the air
   const up = [[0, 1.3, { facing: at, y: 0.8 }]];
   assert.deepEqual([hit("monk", null, 0, up, [[0.2, ["attack"]]])[0][1], hit("monk", "skyhook", 1, up, [[0.2, ["attack"]]])[0][1]], [12, 14]);
