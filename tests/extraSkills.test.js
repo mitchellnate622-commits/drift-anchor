@@ -201,6 +201,25 @@ test("Maul: a low rush, untouchable on the way; five bites and a throw; when the
   assert.ok(none.h.z > 3 && none.h.cooldowns[0] > 5);
 });
 
+test("Maul: claws while it tears; a wall in the way or being revived ends it", () => {
+  const seen = new Set(), a = setup("wolf", [[0, 4]]);
+  for (let i = 0; i < 50; i++) { a.run(1 / 60, i ? [] : ["skill"]); if (a.hits.length > 1 && a.hits.length < 6) seen.add(a.h.anim.action); }
+  assert.deepEqual([...seen], ["swing"]);
+  const b = setup("wolf", [[0, 5.5]]);
+  room.solids.push({ x0: -3, x1: 3, z0: 2, z1: 3 });
+  b.run(0.4, ["skill"]);
+  room.solids.length = 0;
+  assert.equal(b.hits.length, 0);
+  b.run(0.5, [], [], { x: 0, y: -1 });
+  assert.ok(b.h.z < 1.4, `free to walk off: ${b.h.z}`);
+  const c = setup("wolf", [[0, 5]]);
+  c.run(0.35, ["skill"]);
+  c.h.dead = true; c.run(0.1); c.h.revive(50); c.list[0].z = -5;
+  const z = c.h.z, n = c.hits.length;
+  c.run(1);
+  assert.ok(Math.abs(c.h.z - z) < 0.01 && c.hits.length === n);
+});
+
 test("Overcharge: every skill holds two charges, for no health", () => {
   const { h, run } = setup("cyborg", [[0, 6]]);
   h.setStats(computeStats({}, ["overcharge"], "cyborg"));
@@ -213,6 +232,19 @@ test("Overcharge: every skill holds two charges, for no health", () => {
   run(0.8, ["skill2"]);
   assert.ok(h.cooldowns[1] < c, "no third");
   assert.equal(h.hp, hp);
+  // One skill never blocks another's second charge, and a second Gravity Well waits for the first to burst.
+  const y = setup("cyborg", [[0, 6]]), m = setup("mage", [[0, 5]]);
+  y.h.setStats(computeStats({}, ["overcharge"], "cyborg")); m.h.setStats(computeStats({}, ["overcharge"], "mage"));
+  y.run(1, ["skill2"]); y.run(0.45, ["skill3"]);
+  const beams = y.hits.filter((x) => x[1] === 42).length;
+  y.run(0.8, ["skill2"]);
+  assert.equal(y.hits.filter((x) => x[1] === 42).length, beams + 1);
+  m.run(0.7, ["skill"]);
+  assert.ok(m.h.cooldowns[0] > 0, "still pulling");
+  m.run(0.6, ["skill"]);
+  assert.equal(m.h.cooldowns[0], 0);
+  m.run(1.5, ["skill"]);
+  assert.equal(m.hits.filter((x) => x[1] === 40).length, 2);
 });
 
 test("Thunder Rite: a hero keeps every skill, and each one also calls lightning on the 3 nearest", () => {

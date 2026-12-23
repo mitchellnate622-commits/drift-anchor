@@ -43,7 +43,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   // spin; the Mage's ball of lightning; body: what has
   // the body for a moment (a leap, a great blow winding up, a silent step).
   const extraCd = [0, 0];
-  let skillC = 0, backT = 0, tie = null, flame = null, whirl = null, ball = null, body = null, rushT = 0, castAge = 9;
+  let skillC = 0, backT = 0, tie = null, flame = null, whirl = null, ball = null, body = null, rushT = 0, castK = null, castAge = 9; // castK, castAge: the last skill used, and s since
   // The Cyborg: s of Overclock left, and the enemies its wire reels in. The Werewolf: the Rage meter (0..100), s left as the
   // beast, and the skill that lets it out (combat.js kind "moon").
   let clockT = 0, clockN = 0, reel = null, rage = 0, beastT = 0, moon = null;
@@ -104,7 +104,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     place(x, z, facing = self.facing) {
       self.x = x; self.z = z; self.facing = facing;
       self.y = vy = lungeT = 0; airSwing = false; land(); // doors and resets land on the floor
-      dashT = chargeT = 0; jobs.length = 0; flurry = stance = well = tie = flame = whirl = ball = body = reel = null; backT = clockT = 0; drop(); rise = ""; // nothing carries through a door (a dash, a charge, a pending Arrow Rain)
+      letGo(); // nothing carries through a door (a dash, a charge, a pending Arrow Rain)
       self.target = null; // a new room's enemies are new records
       ironReady = true; // Iron Skin: one free hit per room
       px = x; pz = z; pf = facing; // a teleport is not a run
@@ -132,7 +132,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     },
     heal(n) { if (!self.dead) self.hp = Math.min(self.stats.maxHp, self.hp + n); },
     // Co-op: back up from downed with hp and a moment of i-frames.
-    revive(hp) { self.dead = false; self.hp = hp; anim.deathP = -1; iT = 1; },
+    revive(hp) { letGo(); self.dead = false; self.hp = hp; anim.deathP = -1; iT = 1; },
     // Enemies call this. I-frames (dash) and god mode ignore it.
     get bulwarkReady() { return self.stats.bulwark && shieldCd <= 0; },
     // Co-op guest: the host decides the shield; a break shows here (spark, sound) when the host says it's down.
@@ -382,7 +382,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
           const low = list.filter((q) => q.alive && !q.immune && reachY(q, self.y, false)), e = t?.alive && low.includes(t) && dist(t) <= K.range + 2 ? t : low[magnet(low, K.range)] ?? nearest(low, K.range)[0];
           skillT = skillDur = 0.36;
           fx.afterimage(self.x, self.z, self.facing); fx.dust(self.x, self.z);
-          if (e) body = { K, t: 0, e, n: 0, next: 0, near: false };
+          if (e) body = { K, t: 0, e, n: 0, next: 0, near: false, stuck: 0 };
           else { lungeV = 20; lungeT = 0.25; iT = Math.max(iT, 0.3); rushT = 0.5; } // no one to seize: a low rush ahead
         } else if (K.kind === "sweep") { // Reaping Sweep: two low kicks all round, whatever they catch falls
           swingT = 0;
@@ -538,12 +538,17 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     FX.afterimage(self.x, self.z, self.facing);
     self.onSound?.("dash"); self.onSound?.("skill", kit.id);
   }
-  // How long until skill K can be used again, with cd of its wait left: Overcharge's second charge lets one more wait stand.
-  const waitOf = (K, cd) => Math.max(0, cd - (self.stats.overcharge ? K.cd * self.stats.skillCdMul : 0));
-  const ready = (K, cd) => cd <= 0 || (waitOf(K, cd) <= 0 && castAge > 0.6); // castAge: a doubled press is not a second skill
+  function letGo() { // of everything a skill was still doing
+    dashT = chargeT = lungeT = 0; jobs.length = 0; flurry = stance = well = tie = flame = whirl = ball = body = reel = null; backT = clockT = 0; drop(); rise = "";
+  }
+  // How long until skill K can be used again, with cd of its wait left. Overcharge's second charge lets one more wait
+  // stand, but not cut short what the first is still doing (a well, a storm, an Overclock).
+  const lasting = { well: () => well?.t ?? 0, ball: () => ball?.t ?? 0, clock: () => clockT };
+  const waitOf = (K, cd) => (self.stats.overcharge ? Math.max(0, cd - K.cd * self.stats.skillCdMul, lasting[K.kind]?.() ?? 0) : Math.max(0, cd));
+  const ready = (K, cd) => cd <= 0 || (waitOf(K, cd) <= 0 && (castK !== K || castAge > 0.6)); // a doubled press is not a second skill
   // A skill is used: its wait goes on top of what is left. Every one calls Thunder Rite's lightning.
   function spend(K, cd) {
-    castAge = 0;
+    castK = K; castAge = 0;
     if (self.stats.thunder) later(0.15, thunder);
     return Math.max(0, cd) + K.cd * self.stats.skillCdMul;
   }
@@ -751,7 +756,9 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         const S = Math.sin(self.facing), C = Math.cos(self.facing), gap = dist(e) - e.radius - 0.7, step = Math.min(gap, K.speed * dt);
         if (step > 0) { moveCollide(self, S * step, C * step, R, RM.solids, RM.doors); px = self.x; pz = self.z; rushT = 0.3; }
         body.near = gap < 0.5;
-        if (!body.near) iT = Math.max(iT, 0.1); // untouchable on the way, not while tearing
+        body.stuck = body.near || gap - (dist(e) - e.radius - 0.7) > step * 0.3 ? 0 : body.stuck + dt;
+        if (body.stuck > 0.12) body = null; // something solid in the way
+        else if (!body.near) iT = Math.max(iT, 0.1); // untouchable on the way, not while tearing
         else if ((body.next -= dt) <= 0) {
           if (body.n++ < K.bites) {
             body.next = K.every;
@@ -1045,7 +1052,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     a.dashP = dashT > 0 ? 1 - dashT / HERO.dashTime : -1; // dash progress even while a swing owns the pose
     if (a.cut > 0) a.cut -= dt; // the Samurai's answer out of the stance
     if (body?.K.kind === "maul") { a.action = body.near && body.n ? "swing" : "skill"; a.p = body.near ? 1 - Math.max(0, body.next) / body.K.every : 0.4; a.combo = body.near ? body.n % 2 : 0; a.hitFrac = 0.4; } // stretched out flat, then claw after claw
-    if (body?.K.kind === "leap") { a.action = "swing"; a.p = Math.min(0.7, 0.2 + body.t); a.combo = 2; a.hitFrac = 0.72; } // the blade up over the head, down as it lands
+    else if (body?.K.kind === "leap") { a.action = "swing"; a.p = Math.min(0.7, 0.2 + body.t); a.combo = 2; a.hitFrac = 0.72; } // the blade up over the head, down as it lands
     else if (skillT > 0) { a.action = "skill"; a.p = 1 - skillT / skillDur; a.combo = skillC; }
     else if (a.cut > 0) { a.action = "skill"; a.p = 1 - a.cut / 0.3; a.combo = 1; }
     else if (swingT > 0) { a.action = airSwing ? "airslash" : "swing"; a.p = 1 - swingT / swingDur; a.combo = airSwing ? 0 : iai ? 3 : combo; a.hitFrac = 1 - hitAt / swingDur; } // a swing under a dash keeps its pose and trail
