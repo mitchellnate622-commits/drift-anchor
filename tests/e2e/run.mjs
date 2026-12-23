@@ -411,7 +411,7 @@ const scenarios = {
     const calls = (await h.info()).calls;
     assert(calls <= 150, `calls ${calls} <= 150`);
   },
-  // A chained run: Medieval's boss opens a rift; crossing heals, keeps perks and the price climb, empties the wallet,
+  // A chained run: Medieval's boss opens a rift; crossing heals, keeps perks, Motes and the price climb,
   // rolls new offers and makes the Hollow Deep harder; its boss wins the run and pays tokens for both worlds.
   // Then a new run leaves no trace of the cave (fog, programs).
   async chain(page, h) {
@@ -444,7 +444,8 @@ const scenarios = {
     assert(fit[0] >= 0 && fit[1] <= fit[2], `the favor screen fits: ${fit}`);
     await page.click("#overlay .dialog[data-kind=favor] button[data-id=thick]");
     assert(JSON.stringify(await g(() => window.__game.run.favor())) === '{"thick":1}', "the perk is favored");
-    assert((await g(() => window.__game.run.motes())) > 0, "Motes to lose");
+    const motes0 = await g(() => window.__game.run.motes());
+    assert(motes0 > 0, "Motes to carry");
     await g(() => { const G = window.__game; G.godMode(false); G.hurt(30); G.godMode(true); });
     await page.waitForTimeout(500);
     assert((await g(() => window.__game.world())) === "medieval", "standing in the rift as it opens doesn't cross: walk in");
@@ -461,7 +462,7 @@ const scenarios = {
     console.log("crossed", JSON.stringify({ before, after }));
     assert(after.w === 1 && after.intro, "world 2 with its intro");
     assert(after.hero.hp === after.max, "fully healed");
-    assert(after.motes === 0, "the wallet is empty");
+    assert(after.motes === motes0, `the wallet crosses too: ${before.motes} -> ${after.motes}`);
     assert(JSON.stringify(after.perks) === JSON.stringify(before.perks) && after.bought === before.bought, "perks and the price climb kept");
     const fight = await g(async () => { // the first fight of world 2
       const G = window.__game, R = G.run, { ENEMIES } = await import("/src/core/combat.js"), rooms = R.rooms();
@@ -857,7 +858,7 @@ const scenarios = {
     await walkTo("treasure");
     await g.waitForFunction(() => /Mote cache \+\d+/.test(document.querySelector(".toast")?.textContent ?? ""), null, { timeout: 5000 });
 
-    // The boss falls: the guest sees the rift; a downed, hurt guest crosses with the host and arrives healed, wallet empty.
+    // The boss falls: the guest sees the rift; a downed, hurt guest crosses with the host and arrives healed, wallet kept.
     await walkTo("boss");
     await page.waitForFunction(() => window.__game.run.state() === "boss", null, { timeout: 5000 });
     await page.evaluate(() => window.__game.placeHero(0, -3, 0));
@@ -875,7 +876,7 @@ const scenarios = {
     await page.evaluate(() => new Promise((ok) => setTimeout(() => { document.querySelector("#overlay .dialog[data-kind=favor] .back")?.click(); ok(); }, 50)));
     await page.evaluate((id) => window.__game.coop.hurt(id, 9999), gid);
     await g.waitForFunction(() => window.__game.coop.mirror().dead, null, { timeout: 5000 });
-    assert((await g.evaluate(() => window.__game.coop.mirror().motes)) > 0, "the guest has Motes to lose");
+    assert((await g.evaluate(() => window.__game.coop.mirror().motes)) > 0, "the guest has Motes to carry");
     await page.waitForTimeout(300);
     await page.evaluate(() => window.__game.placeHero(0, 0.3, 0)); // walk in
     await g.waitForFunction(() => window.__game.coop.mirror().w === 1, null, { timeout: 5000 });
@@ -886,7 +887,7 @@ const scenarios = {
     const progs = [await page.evaluate(() => window.__game.programs()), await g.evaluate(() => window.__game.programs())];
     assert(progs[1] <= progs[0] + 25, `the guest compiles its programs once, not again for other lights: host, guest ${progs}`);
     assert((await g.evaluate(() => window.__game.music())) === hw, "the guest hears the new world's music");
-    assert(gm.world === hw && !gm.dead && gm.hp === gm.max && gm.motes === 0 && !gm.rift, `the guest crossed healed, up, wallet empty: ${JSON.stringify(gm)}`);
+    assert(gm.world === hw && !gm.dead && gm.hp === gm.max && gm.motes > 0 && !gm.rift, `the guest crossed healed, up, wallet kept: ${JSON.stringify(gm)}`);
     await g.screenshot({ path: "test-results/coop-world2.png" });
 
     // The host leaves: the guest is told and returns to the hub with the run banked as a loss.

@@ -26,7 +26,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   let vy = 0, onGround = true, airJumps = 0, airSwing = false, airSlashes = 1, lungeT = 0;
   let shieldCd = 0; // Bulwark: ready at <= 0
   // Newer perks and boons: Iron Skin's hit this room; Leech, Spite and Meteor Fall wait for the enemy list in update.
-  let ironReady = true, leech = 0, spite = 0, meteor = false;
+  let ironReady = true, leech = 0, sip = 0, sipLeft = 0, // sip: Leech Thread's heal, sipLeft: how much of it there is room for (healMax a second)
+    spite = 0, meteor = false;
   // Kit state: the Rogue's sure backstab and Shadow Flurry ({ n: cuts left, t, seen: enemies cut this round }), the
   // Martial Artist's Flow, the Spear's leap to its thrown spear (chargeT), the Archer's and Mage's shot count, the
   // Samurai's draw cut (iai) and stance ({ t } while it lasts), the Mage's Gravity Well. jobs: what a skill still has
@@ -120,7 +121,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       charges = self.stats.dashCharges;
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
       backNext = iai = sheathed = false; flow = chargeT = shots = 0;
-      spite = leech = 0; meteor = false; // nothing queued from the last run's final frame
+      spite = leech = sip = 0; meteor = false; // nothing queued from the last run's final frame
       extraCd.fill(0); beastT = 0; rage = self.stats.moonborn ? 50 : 0;
       skillCd = rushT = dashT = iT = hurtT = shieldCd = 0;
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
@@ -432,6 +433,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       if (lance) stepLance(dt, input);
 
       // Leech Thread's heal, then Spite's and Meteor Fall's bursts (3 m and 2.5 m around the hero).
+      sipLeft = Math.min(self.stats.healMax, sipLeft + self.stats.healMax * dt);
+      if (sip) { const n = Math.min(sip, Math.floor(sipLeft)); sipLeft -= n; leech += n; sip = 0; }
       if (leech) { self.heal(leech); fx.healNumber(self.x, self.z, leech); leech = 0; }
       const burst = (dmg, r, ground = false) => { // ground: a shockwave along the floor, flying enemies are above it
         const list = enemies.list();
@@ -964,7 +967,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     if (chargeT <= 0) {
       chargeHit.length = 0;
       drop();
-      if (self.stats.quickThrow) skillCd = 0; // Swift Return
+      if (self.stats.quickThrow) skillCd = Math.min(skillCd, 1.5 * self.stats.skillCdMul); // Swift Return
       fx.zap(self.x, self.z, K.radius); fx.dust(self.x, self.z);
       fx.slash(self.x, self.z, self.facing, K.radius, 360, bladeColor(), 0.3, self.y + 0.8);
       swingDur = swingT = 0.3; hitAt = 0.2; hitDone = true; combo = 2; sinceSwing = 0; // the spear torn out and swung round
@@ -1079,7 +1082,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     enemies.damage(e, r.dmg, r.burn || burn);
     enemies.shove?.(e, e.x - pushAt.x, e.z - pushAt.z, r.dmg);
     if (tie?.foes.includes(e)) for (const o of tie.foes) if (o !== e && o.alive) { enemies.damage(o, Math.max(1, Math.round(r.dmg * tie.K.share))); if (!o.alive) killed = true; } // the Archer's ropes
-    leech += self.stats.healOnHit; // Leech Thread: per enemy hit, healed once per frame
+    sip += self.stats.healOnHit; // Leech Thread: per enemy hit, healed once per frame
     if (!e.alive) killed = true;
     if (!r.arc) return r.dmg;
     const list = enemies.list();

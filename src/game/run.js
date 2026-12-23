@@ -31,7 +31,7 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // that kit. A downed hero is revived by a teammate in the same room standing close; the run is lost when all are down.
 // Chained worlds: worlds (definitions, in the run's order) are visited one floor each. A non-final boss opens a rift
 // at the room's centre; walking into it (after first stepping clear of it) crosses once every living player is in
-// the boss room: everyone healed and back up, perks and the price climb kept, wallets emptied, fresh offers; each
+// the boss room: everyone healed and back up, perks, Motes and the price climb kept, fresh offers; each
 // later world is harder (core/chain.js). Event "world" (def, index) fires on each crossing.
 // Endless: the worlds go round again and again, harder each time, until the players fall.
 export function createRun({ seed, def, worlds = [def], hero, kits, quality, boons = [], guests = [], endless = false, fxFor = (id, kit) => kit.fx }) {
@@ -197,7 +197,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
         if (sim.state !== "fight" || sim.kit.enemies.list().length) continue; // after the last death animation
         cleared.add(sim.id);
         for (const d of sim.room.doors) d.open();
-        for (const p of players) p.motesEarned += ROOM_CLEAR_MOTES;
+        for (const p of players) p.motesEarned += Math.round(ROOM_CLEAR_MOTES * worldScale(w).motes);
         self.roomsCleared++;
         sim.state = "clear";
       }
@@ -223,7 +223,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       const kind = k.kind; // k is reused by enemies.js: read it now
       const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
       self.kills++;
-      p.motesEarned += moteDrop(isBoss(kind) ? "boss" : kind, p.hero.stats);
+      for (const q of isBoss(kind) ? players : [p]) q.motesEarned += moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes); // a boss pays everyone
       const R = p.hero.stats.reaperDmg;
       if (R && !isBoss(kind)) { // Reaper: the slain burst into their neighbours; a burst that kills bursts again
         const x = k.x, z = k.z;
@@ -245,14 +245,14 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
         p.canFavor = true;
         emit("reward", { player: p.id, choices: c });
       }
-      riftOpen = true; riftArmed = false; // the room stays shut: spend Motes before crossing
+      riftOpen = true; riftArmed = false; // the room stays shut: a moment to shop before crossing
       const sim = simOfKit(kit);
       sim.state = "clear";
       sim.room.group.add(rift);
       emit("sound", "boss", sim.id);
     };
   }
-  // Crossing to the next world: everyone healed and up, perks and the price climb kept, wallets emptied, new offers.
+  // Crossing to the next world: everyone healed and up, perks, Motes and the price climb kept, new offers.
   function cross() {
     riftOpen = false;
     for (const p of players) if (p.reward) self.pickReward(p, p.reward[0]); // crossed without choosing: the first one
@@ -263,7 +263,6 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       p.sim = null;
       if (p.hero.dead) p.hero.revive(p.hero.stats.maxHp);
       p.hero.hp = p.hero.stats.maxHp;
-      p.motesEarned = 0;
       p.offers = roll(p);
       p.hero.harm = worldScale(w).dmgMul;
       p.revT = 0;
@@ -389,7 +388,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
         emit("sound", "boss", id);
         sim.state = "boss";
       }
-    } else if (first && cur.type === "treasure") moteCache(cacheMotes(depth.get(id)), p);
+    } else if (first && cur.type === "treasure") moteCache(Math.round(cacheMotes(depth.get(id)) * worldScale(w).motes), p);
     if (cur.type === "shrine" && p.altarSeen !== altarKey(p)) { p.altarSeen = altarKey(p); altar(p); }
     if (me.sim && (first || p === me)) ui.drawMinimap(rooms, me.sim.id, visited);
     if (p === me) emit("room", cur);

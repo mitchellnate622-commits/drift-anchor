@@ -64,7 +64,8 @@ test('the new perks, per stack', () => {
 });
 test('the new boons', () => {
   const g = computeStats({ ward: 1, whetstone: 1 }, ['glass_cannon']);
-  close(g.damageMul, 2.15); assert.equal(g.maxHp, 70);
+  close(g.damageMul, 2.3); // double what the perks add too
+  assert.equal(g.maxHp, 70);
   const o = computeStats({ lens: 1 }, ['overcharge']);
   close(o.skillCdMul, 0.5 * 0.85); assert.equal(o.skillHpCost, 10);
   assert.equal(computeStats({}, ['meteor_fall']).meteorDmg, 20);

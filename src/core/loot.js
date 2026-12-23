@@ -1,7 +1,7 @@
 import { kitOf } from "./combat.js";
 export const BASE_STATS = {
   maxHp: 100, moveSpeed: 5, damageMul: 1, attackSpeedMul: 1, damageTakenMul: 1, rangeMul: 1,
-  skillCdMul: 1, burnChance: 0, arcChance: 0, arcTargets: 0, healOnHit: 0, dashTrail: false, dashCharges: 1,
+  skillCdMul: 1, burnChance: 0, arcChance: 0, arcTargets: 0, healOnHit: 0, healMax: 0, dashTrail: false, dashCharges: 1,
   healthBars: false, jumps: 1, emberBlade: false, bulwark: false, echoStep: false,
   execMul: 0, critChance: 0, lastStandMul: 0, spiteDmg: 0, moteMul: 0, ironSkin: false, // the newer perks
   meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, // the newer boons
@@ -20,7 +20,7 @@ export const PERKS = [
   { id: 'quickstep', name: 'Quickstep Charm', rarity: 'common', text: '+10% move speed per stack.', apply: (s, n) => { s.moveSpeed += MOVE * 0.1 * n; } },
   { id: 'ward', name: 'Ward Locket', rarity: 'common', text: '+20 max health per stack.', apply: (s, n) => { s.maxHp += 20 * n; } },
   { id: 'chain', name: 'Chain Spark', rarity: 'rare', text: '+8% chance to arc to more foes per stack.', apply: (s, n) => { s.arcChance += 0.08 * n; s.arcTargets = 1 + n; } },
-  { id: 'thread', name: 'Leech Thread', rarity: 'common', text: 'Heal 1 for each enemy you hit, per stack.', apply: (s, n) => { s.healOnHit += n; } },
+  { id: 'thread', name: 'Leech Thread', rarity: 'common', text: 'Heal 1 for each enemy you hit, per stack. At most 2 health a second, and 0.5 more for each further stack.', apply: (s, n) => { s.healOnHit += n; s.healMax = 1.5 + 0.5 * n; } },
   { id: 'lens', name: 'Echo Lens', rarity: 'rare', text: 'Skills recharge 15% faster per stack.', apply: (s, n) => { s.skillCdMul *= 0.85 ** n; } },
   { id: 'coil', name: 'Glass Coil', rarity: 'rare', text: '+10% attack speed per stack.', apply: (s, n) => { s.attackSpeedMul += 0.1 * n; } },
   { id: 'trail', name: 'Trail', rarity: 'rare', text: 'Dashing leaves a damaging trail.', apply: (s) => { s.dashTrail = true; } },
@@ -64,7 +64,7 @@ const BOON_STATS = {
   ember_blade: (s) => { s.burnChance = 1; s.emberBlade = true; },
   bulwark: (s) => { s.bulwark = true; },
   echo_step: (s) => { s.echoStep = true; },
-  glass_cannon: (s) => { s.damageMul = 2; s.maxHp = Math.round(s.maxHp / 2); }, // before the perks: Whetstone and Ward add on top
+  glass_cannon: (s) => { s.maxHp = Math.round(s.maxHp / 2); }, // before the perks: Ward adds on top. Its double damage is counted last (computeStats)
   meteor_fall: (s) => { s.meteorDmg = 20; },
   reaper: (s) => { s.reaperDmg = 10; },
   overcharge: (s) => { s.skillCdMul *= 0.5; s.skillHpCost = 10; },
@@ -77,6 +77,7 @@ export function computeStats(perks = {}, boons = [], kit = "wanderer") {
   const k = kitOf(kit), s = { ...BASE_STATS, maxHp: k.hp, moveSpeed: BASE_STATS.moveSpeed * k.move }; // the hero's own base
   for (const b of boons) { BOON_STATS[b]?.(s); if (KIT_BOONS[b]?.[0] === k.id) s[KIT_BOONS[b][1]] = true; }
   for (const p of perksFor(k.id)) if (perks[p.id] > 0) p.apply(s, perks[p.id]);
+  if (boons.includes("glass_cannon")) s.damageMul *= 2; // after the perks: doubles what they add too
   s.burnChance = Math.min(1, s.burnChance);
   s.arcChance = Math.min(1, s.arcChance);
   s.critChance = Math.min(1, s.critChance);

@@ -1,6 +1,6 @@
 import { PERKS, perksFor } from "./loot.js";
 
-export const MOTE_DROPS = { knight: 3, gargoyle: 2, archer: 2, burrower: 3, shardling: 2, bat: 1, goblin: 2, mage: 2, golem: 4, beetle: 1, ganger: 3, gunner: 2, drone: 1, riot: 4, boss: 0 };
+export const MOTE_DROPS = { knight: 3, gargoyle: 2, archer: 2, burrower: 3, shardling: 2, bat: 1, goblin: 2, mage: 2, golem: 4, beetle: 1, ganger: 3, gunner: 2, drone: 1, riot: 4, boss: 15 };
 export const ROOM_CLEAR_MOTES = 4;
 export const ALTAR = { hp: 20, motes: 15 };
 export const RARITY_PRICE = { common: 8, rare: 13 };
@@ -24,7 +24,7 @@ export const BOONS = [
   { id: "riftstorm", kit: "wanderer", name: "Riftstorm", cost: 10, text: "Spin slash spins a second time." },
   { id: "ricochet", kit: "archer", name: "Ricochet", cost: 10, text: "Arrows bounce to one more enemy within 6 m." },
   { id: "first_blood", kit: "rogue", name: "First Blood", cost: 10, text: "Your first hit on every enemy counts as from behind." },
-  { id: "twin_charge", kit: "spear", name: "Swift Return", cost: 10, text: "Leaping to your spear readies the throw again at once." },
+  { id: "twin_charge", kit: "spear", name: "Swift Return", cost: 10, text: "Leaping to your spear readies the throw again in 1.5 s." },
   { id: "unbroken", kit: "monk", name: "Unbroken", cost: 10, text: "Being hit no longer costs you Flow." },
   { id: "cluster", kit: "marksman", name: "Cluster Rocket", cost: 10, text: "Rockets scatter 4 bomblets that burst for 20 each." },
   { id: "mirror_soul", kit: "samurai", name: "Mirror Soul", cost: 10, text: "A blow turned by Still Water readies the stance again at once." },
@@ -40,7 +40,7 @@ export function switchHero(save, kit) {
 }
 
 export const cacheMotes = (depth) => 10 + 3 * depth;
-export const moteDrop = (kind, stats) => Math.round((MOTE_DROPS[kind] ?? 0) * (1 + (stats.moteMul ?? 0))); // Mote Magnet
+export const moteDrop = (kind, stats, pay = 1) => Math.round((MOTE_DROPS[kind] ?? 0) * (1 + (stats.moteMul ?? 0)) * pay); // Mote Magnet; pay: worldScale's motes
 
 export const OFFERS = 3; // perks on offer in the shop
 export const LUCKY_FREE = 1 / 3; // Lucky Coin: the chance a perk bought comes free

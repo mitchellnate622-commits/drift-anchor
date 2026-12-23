@@ -162,12 +162,21 @@ test("Endless: the worlds go round, each harder, until everyone falls; nobody wi
   }
   assert.deepEqual(seen, ["a", "b", "a", "b", "a"]);
   assert.ok(hps.every((h, i) => !i || h > hps[i - 1]), hps.join());
-  assert.ok(heroes.every((h) => Math.abs(h.harm - 1.45) < 1e-9), "world 6: enemies deal 45% more");
+  assert.ok(heroes.every((h) => Math.abs(h.harm - 1.3) < 1e-9), "world 6: enemies deal 30% more");
   assert.equal(ended, null);
   for (const h of heroes) h.dead = true;
   tick();
   assert.equal(ended.won, false);
   assert.equal(ended.tokens.boss, 25);
+});
+
+test("the Motes in your wallet cross the rift with you, and a boss pays", () => {
+  const { run, heroes, tick } = setup(2, undefined, true);
+  const w = beatWorld(run, tick, heroes), had = run.players.map((p) => p.motesEarned);
+  assert.ok(had.every((n) => n >= 15), had.join());
+  w.cross();
+  assert.equal(run.worldIndex, 1);
+  assert.deepEqual(run.players.map((p) => p.motesEarned), had);
 });
 
 test("a normal run is won at its last boss", () => {
