@@ -276,22 +276,22 @@ const scenarios = {
     await h.waitReady();
     const g = (f, a) => page.evaluate(f, a), me = () => g(() => window.__game.hero());
     const hpOf = () => g(() => window.__game.enemies().filter((e) => e.hp > 0).map((e) => e.hp));
-    const base = { healOnHit: 0, ironSkin: false, spiteDmg: 0, meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, jumps: 1 };
+    const base = { healOnHit: 0, healMax: 0, ironSkin: false, spiteDmg: 0, meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, jumps: 1 };
     const fresh = (stats) => g((st) => { const G = window.__game; G.clearAll(); G.godMode(false); for (const [k, v] of Object.entries(st)) G.setStat(k, v); G.placeHero(0, 0, 0); }, { ...base, ...stats });
     const swing = async () => { await page.mouse.down(); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForTimeout(450); };
     await page.mouse.move(448, 120);
 
     // Leech Thread: one sweep through 3 knights heals 3.
-    await fresh({ healOnHit: 1 });
+    await fresh({ healOnHit: 1, healMax: 4 });
     await g(() => { const G = window.__game; G.hurt(30); for (const x of [-0.7, 0, 0.7]) G.spawnAt("knight", x, 1.2); });
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(1000); // room for a second's worth of healing
     const hp0 = (await me()).hp;
     await swing();
     const hp1 = (await me()).hp, hit = (await hpOf()).filter((v) => v < 40).length;
     assert(hit === 3 && hp1 === hp0 + 3, `Leech heals 1 per enemy hit (${hit} hit: ${hp0} -> ${hp1})`);
     await h.shot("perks-leech");
     // No healing off a hit that does nothing: a Burrower underground is immune.
-    await fresh({ healOnHit: 3 });
+    await fresh({ healOnHit: 3, healMax: 9 });
     await g(() => { const G = window.__game; G.hurt(30); G.spawnAt("burrower", 0, 1.2); });
     await page.waitForTimeout(200);
     const b0 = (await me()).hp;

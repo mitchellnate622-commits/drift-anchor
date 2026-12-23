@@ -179,6 +179,15 @@ test("the Motes in your wallet cross the rift with you, and a boss pays", () => 
   assert.deepEqual(run.players.map((p) => p.motesEarned), had);
 });
 
+test("fractions of a Mote add up: Mote Magnet pays on enemies that drop only 1", () => {
+  const { run, tick, heroes } = setup(1), p = run.players[0];
+  heroes[0].stats.moteMul = 0.25;
+  const en = run.kit.enemies, m0 = p.motesEarned;
+  for (let i = 0; i < 8; i++) en.kill(en.spawn("bat", 5, 4));
+  tick();
+  assert.equal(p.motesEarned - m0, 10);
+});
+
 test("a normal run is won at its last boss", () => {
   const { run, heroes, tick } = setup(1);
   beatWorld(run, tick, heroes).cross();

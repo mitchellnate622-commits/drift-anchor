@@ -40,7 +40,8 @@ export function switchHero(save, kit) {
 }
 
 export const cacheMotes = (depth) => 10 + 3 * depth;
-export const moteDrop = (kind, stats, pay = 1) => Math.round((MOTE_DROPS[kind] ?? 0) * (1 + (stats.moteMul ?? 0)) * pay); // Mote Magnet; pay: worldScale's motes
+// Not whole: the run carries each player's fraction on (rounded one by one, +25% on a bat's 1 is nothing).
+export const moteDrop = (kind, stats, pay = 1) => (MOTE_DROPS[kind] ?? 0) * (1 + (stats.moteMul ?? 0)) * pay; // Mote Magnet; pay: worldScale's motes
 
 export const OFFERS = 3; // perks on offer in the shop
 export const LUCKY_FREE = 1 / 3; // Lucky Coin: the chance a perk bought comes free

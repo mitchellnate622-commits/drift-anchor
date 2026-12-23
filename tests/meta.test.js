@@ -110,12 +110,12 @@ test("the boons for everyone, each 10 tokens, each changing how a run plays", ()
   assert.ok(BOONS.every((b) => b.cost === 10 && b.name && b.text));
 });
 
-test("Mote Magnet: +25% Motes from kills a stack, rounded; a boss pays 15, and later worlds pay more", async () => {
+test("Mote Magnet: +25% Motes from kills a stack; a boss pays 15, and later worlds pay more", async () => {
   const { moteDrop } = await import("../src/core/meta.js");
   assert.equal(moteDrop("knight", { moteMul: 0 }), 3);
-  assert.equal(moteDrop("knight", { moteMul: 0.5 }), 5);
+  assert.equal(moteDrop("knight", { moteMul: 0.5 }), 4.5);
   assert.equal(moteDrop("boss", { moteMul: 0 }), 15);
-  assert.equal(moteDrop("knight", { moteMul: 0.5 }, 1.6), 7);
+  assert.equal(moteDrop("bat", { moteMul: 0.25 }, 2), 2.5);
 });
 
 test("Lucky Coin: 1 in 3 perks bought come free", () => { assert.equal(LUCKY_FREE, 1 / 3); });

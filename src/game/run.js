@@ -51,7 +51,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     const lucky = b.includes("lucky_coin");
     const shopRng = createRng(seed + 1 + k * 101); // its own stream: shopping never changes which enemies spawn
     const nOffers = OFFERS;
-    const p = { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: 0,
+    const p = { id, hero: h, boons: b, lucky, nOffers, shopRng, motesEarned: 0, moteRest: 0, // moteRest: the part of a Mote still owed
       perks: {}, perksRev: 0, perksBought: 0, favor: {}, canFavor: false, offers: [], rerollsThisVisit: 0,
       input: null, cam: null, fx: null, sim: null, revT: 0, waitT: 0 };
     p.offers = roll(p);
@@ -197,7 +197,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
         if (sim.state !== "fight" || sim.kit.enemies.list().length) continue; // after the last death animation
         cleared.add(sim.id);
         for (const d of sim.room.doors) d.open();
-        for (const p of players) p.motesEarned += Math.round(ROOM_CLEAR_MOTES * worldScale(w).motes);
+        for (const p of players) pay(p, ROOM_CLEAR_MOTES * worldScale(w).motes);
         self.roomsCleared++;
         sim.state = "clear";
       }
@@ -217,13 +217,14 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     },
   };
 
+  const pay = (p, n) => { p.moteRest += n; const whole = Math.floor(p.moteRest + 1e-6); p.moteRest -= whole; p.motesEarned += whole; };
   const simOfKit = (kit) => [...sims.values()].find((s) => s.kit === kit);
   for (const kit of kits) {
     kit.enemies.onKill = (k) => {
       const kind = k.kind; // k is reused by enemies.js: read it now
       const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
       self.kills++;
-      for (const q of isBoss(kind) ? players : [p]) q.motesEarned += moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes); // a boss pays everyone
+      for (const q of isBoss(kind) ? players : [p]) pay(q, moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes)); // a boss pays everyone
       const R = p.hero.stats.reaperDmg;
       if (R && !isBoss(kind)) { // Reaper: the slain burst into their neighbours; a burst that kills bursts again
         const x = k.x, z = k.z;
