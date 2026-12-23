@@ -289,10 +289,10 @@ function kitAction(kit, q, action, p, c, h) {
       q.rArm.x = q.lArm.x = lerp(-1.1, -1.5, w); q.rArm.z = q.lArm.z = 0; q.rArm.y = lerp(0.8, -1.35, w); q.lArm.y = lerp(-0.8, 1.35, w); q.rFore.x = q.lFore.x = lerp(-0.9, -0.15, w);
       q.spine.x = lerp(0.4, -0.25, w); q.lean = 0.4; q.lThigh.x = -0.8 * f; q.rThigh.x = 0.5 * f; q.head.x = -0.4;
       if (action === "airslash") tuck(q);
-    } else if (action === "skill" && c === 0) { // Maul: rushing in stretched out flat, claws first
+    } else if (action === "skill" && c === 0) { // Maul: a low bound, one knee driving forward, claws reaching ahead
       const k = smooth(p / 0.25) * (1 - smooth((p - 0.7) / 0.3));
-      q.lean = 0.4 + 0.65 * k; q.head.x = -0.8 * k; q.rArm.x = q.lArm.x = lerp(-0.6, -2.5, k); q.rArm.z = -0.15; q.lArm.z = 0.15; q.rFore.x = q.lFore.x = -0.25;
-      q.lThigh.x = lerp(-0.9, 0.55, k); q.rThigh.x = lerp(-0.9, 0.25, k); q.lShin.x = lerp(1.3, 0.4, k); q.rShin.x = lerp(1.3, 0.8, k); q.coat.x = -0.45 * k; // the tail streams out behind
+      q.lean = 0.35 + 0.45 * k; q.head.x = -0.7 * k; q.rArm.x = lerp(-0.6, -2.3, k); q.lArm.x = lerp(-0.6, -1.7, k); q.rArm.z = -0.2; q.lArm.z = 0.2; q.rFore.x = q.lFore.x = -0.35; q.y = -0.18 * k;
+      q.lThigh.x = lerp(-0.4, -1.75, k); q.lShin.x = lerp(0.6, 1.5, k); q.rThigh.x = 0.15 * k; q.rShin.x = lerp(0.4, 0.5, k); q.coat.x = -0.45 * k; // the tail streams out behind
     } else if (action === "skill") { // Blood Moon: the howl, head back, arms wide
       const k = smooth(p / 0.2) * (1 - smooth((p - 0.8) / 0.2));
       q.spine.x = -0.45 * k; q.head.x = -0.95 * k; q.lean = 0.05; q.rArm.x = q.lArm.x = 0.15; q.rArm.z = -0.75 * k; q.lArm.z = 0.75 * k; q.rFore.x = q.lFore.x = -0.9 * k; q.y = -0.04;
