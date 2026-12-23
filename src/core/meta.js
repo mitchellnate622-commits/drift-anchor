@@ -10,7 +10,7 @@ export const MAX_BOONS = 2;
 export const BOONS = [
   { id: "second_anchor", name: "Second Anchor", cost: 10, text: "Once, a killing blow leaves you at half health." },
   { id: "twin_step", name: "Twin Step", cost: 10, text: "Start with 2 dash charges." },
-  { id: "thunder_rite", name: "Thunder Rite", cost: 10, text: "Your skill strikes the 3 nearest enemies for 30." },
+  { id: "thunder_rite", name: "Thunder Rite", cost: 10, text: "Every skill you use also calls lightning on the 3 nearest enemies: 20 each, and a 0.5 s stun." },
   { id: "lucky_coin", name: "Lucky Coin", cost: 10, text: "Each perk you buy has a 1 in 3 chance to be free. Your first reroll each visit is free." },
   { id: "rift_wings", name: "Rift Wings", cost: 10, text: "Jump again in mid-air, with a second air slash." },
   { id: "ember_blade", name: "Ember Weapon", cost: 10, text: "Your weapon burns: every hit sets the enemy alight." },
@@ -19,7 +19,7 @@ export const BOONS = [
   { id: "glass_cannon", name: "Glass Cannon", cost: 10, text: "Double damage, half max health." },
   { id: "meteor_fall", name: "Meteor Fall", cost: 10, text: "Landing from a jump deals 20 damage around you." },
   { id: "reaper", name: "Reaper", cost: 10, text: "Slain enemies burst for 10 damage around them. Kills can chain." },
-  { id: "overcharge", name: "Overcharge", cost: 10, text: "Your skill recharges twice as fast, but each use costs 10 health." },
+  { id: "overcharge", name: "Overcharge", cost: 10, text: "Every skill holds 2 charges, and they come back 30% faster." },
   // Each hero's own (kit): shown and sold to that hero only.
   { id: "riftstorm", kit: "wanderer", name: "Riftstorm", cost: 10, text: "Spin slash spins a second time." },
   { id: "ricochet", kit: "archer", name: "Ricochet", cost: 10, text: "Arrows bounce to one more enemy within 6 m." },

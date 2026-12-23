@@ -400,7 +400,6 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     restat(p);
     p.hero.harm = 1;
     p.hero.anchor = p.boons.includes("second_anchor") ? 1 : 0;
-    p.hero.skillKind = p.boons.includes("thunder_rite") ? "thunder" : "spin";
   }
   // The host's wallet and shop stay readable on the run itself (HUD, shop, tests).
   for (const k of ["motesEarned", "perks", "perksRev", "perksBought", "offers", "rerollsThisVisit", "boons"])

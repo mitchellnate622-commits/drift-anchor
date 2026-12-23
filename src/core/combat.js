@@ -77,7 +77,8 @@ export const KITS = {
   // dash. rage: how much of the meter (to 100) a strike, the third one and being hurt fill; it quickens him up to `per`.
   wolf: { id: "wolf", name: "The Werewolf", role: "Rush in, tear apart", weapon: "claws", hp: 105, move: 1.1,
     melee: { combo: [7, 7, 14], swing: 0.3, comboWindow: 0.6, range: 1.8, arcDeg: 120, step: 3.4, stepV: 26, pull: 5.2, hunt: true, rage: { hit: 2, end: 4, hurt: 8, per: 0.12 } },
-    skill: { kind: "pounce", name: "Pounce", dmg: 20, radius: 2, range: 8, time: 0.34, rage: 6, cd: 4.5, text: "Pounce: leap up to 8 m onto your target for 20, untouchable on the way." },
+    skill: { kind: "maul", name: "Maul", dmg: 6, bites: 5, every: 0.12, fling: 14, radius: 2, range: 8, speed: 26, rage: 2, cd: 6,
+      text: "Maul: rush low along the ground at an enemy up to 8 m away, seize it, tear it 5 times for 6, then hurl it down for 14 to everything within 2 m. If it dies, you go for the next." },
     text: "Every claw strike leaps at the next enemy, up to 5 m away. The third gives you back a dash. Fighting fills your Rage." },
 };
 // More skills, for the heroes they fit: none, one or two each, with a button and a cooldown of their own. kind picks it in
@@ -97,7 +98,7 @@ extra("mage", { kind: "ball", label: "Storm", name: "Ball Lightning", dmg: 7, sp
 extra("cyborg", { kind: "beam", label: "Cannon", name: "Arm Cannon", dmg: 42, range: 16, width: 0.7, wind: 0.3, kick: 0.8, cd: 8, text: "your arm opens and burns a line 16 m long, through everything, for 42." });
 extra("cyborg", { kind: "wire", label: "Wire", name: "Hook Wire", dmg: 14, range: 8, arcDeg: 80, n: 3, hold: 0.8, zip: 5, cd: 7, text: "hooks up to 3 enemies ahead within 8 m and reels them in for 14. What's too heavy to pull reels you in instead." });
 // rage: needs the full meter in place of a cooldown. The beast: `time` s, `mul` x the damage, `take` x the hurt, faster, a heal a hit.
-extra("wolf", { kind: "moon", label: "Unleash", name: "Blood Moon", rage: true, dmg: 20, radius: 4.5, hold: 0.8, time: 10, mul: 1.5, take: 0.6, haste: 0.25, heal: 1, cd: 1, text: "with a full Rage meter, let the beast out: a howl for 20 that stuns, then 10 s of 50% more damage, 25% more speed, 40% less damage taken, 1 health a hit and Pounce twice as often." });
+extra("wolf", { kind: "moon", label: "Unleash", name: "Blood Moon", rage: true, dmg: 20, radius: 4.5, hold: 0.8, time: 10, mul: 1.5, take: 0.6, haste: 0.25, heal: 1, cd: 1, text: "with a full Rage meter, let the beast out: a howl for 20 that stuns, then 10 s of 50% more damage, 25% more speed, 40% less damage taken, 1 health a hit and Maul twice as often." });
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
 export const perHit = (v, i) => (Array.isArray(v) ? v[i] : v); // a melee number for combo hit i

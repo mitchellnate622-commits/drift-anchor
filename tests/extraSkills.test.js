@@ -181,12 +181,49 @@ test("the Werewolf rushes from enemy to enemy; a full Rage meter lets the beast 
   assert.deepEqual([h.rage, h.beastT], [0, 0]);
 });
 
-test("Pounce crosses the room onto its target, untouchable on the way", () => {
+test("Maul: a low rush, untouchable on the way; five bites and a throw; when the prey dies, on to the next", () => {
   const { h, hits, run } = setup("wolf", [[0, 5.5]]);
-  run(0.2, ["skill"]);
+  run(0.1, ["skill"]);
   h.hit(30);
-  assert.equal(h.hp, 105);
-  run(0.4);
-  assert.deepEqual(hits.map((x) => x.slice(0, 2)), [[0, 20]]);
-  assert.ok(h.z > 3.5 && h.rage === 6);
+  assert.ok(h.hp === 105 && h.y === 0 && h.z > 1.5, "along the ground, no leap");
+  run(1.2);
+  assert.deepEqual(hits.map((x) => x[1]), [6, 6, 6, 6, 6, 14]);
+  assert.equal(h.rage, 10);
+  const two = setup("wolf", [[0, 3], [1.5, 4.5]]);
+  two.run(0.3, ["skill"]);
+  assert.ok(two.hits.length >= 1 && two.hits.every((x) => x[0] === 0));
+  two.list[0].alive = false;
+  two.run(1.2);
+  assert.equal(two.hits.at(-1)[0], 1);
+  assert.equal(two.hits.length, 6);
+  const none = setup("wolf", []);
+  none.run(0.5, ["skill"]);
+  assert.ok(none.h.z > 3 && none.h.cooldowns[0] > 5);
+});
+
+test("Overcharge: every skill holds two charges, for no health", () => {
+  const { h, run } = setup("cyborg", [[0, 6]]);
+  h.setStats(computeStats({}, ["overcharge"], "cyborg"));
+  const hp = h.hp;
+  run(0.8, ["skill2"]);
+  assert.equal(h.cooldowns[1], 0, "one charge left");
+  run(0.8, ["skill2"]);
+  assert.ok(h.cooldowns[1] > 3.5 && h.cooldowns[1] < 5.6, `${h.cooldowns[1]}`);
+  const c = h.cooldowns[1];
+  run(0.8, ["skill2"]);
+  assert.ok(h.cooldowns[1] < c, "no third");
+  assert.equal(h.hp, hp);
+});
+
+test("Thunder Rite: a hero keeps every skill, and each one also calls lightning on the 3 nearest", () => {
+  const { h, hits, held, run } = setup("mage", [[0, 9], [2, 9], [-2, 9], [0, 11.9]]);
+  h.setStats(computeStats({}, ["thunder_rite"], "mage"));
+  run(0.3, ["skill"]);
+  assert.deepEqual(hits.map((x) => x.slice(0, 2)), [[0, 20], [1, 20], [2, 20]]);
+  assert.deepEqual(held.map((x) => x[1]), [0.5, 0.5, 0.5]);
+  run(1.2);
+  assert.ok(hits.some((x) => x[1] === 40), "Gravity Well still bursts");
+  hits.length = 0;
+  run(0.3, ["skill3"]);
+  assert.equal(hits.filter((x) => x[1] === 20).length, 3);
 });

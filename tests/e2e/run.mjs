@@ -271,12 +271,12 @@ const scenarios = {
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
   },
   // The newer perks and boons in play, and the Rift Wings: Leech Thread heals per enemy hit, Iron Skin takes the
-  // first hit of a room, Spite and Meteor Fall burst around the hero, Reaper chains a kill, Overcharge costs health.
+  // first hit of a room, Spite and Meteor Fall burst around the hero, Reaper chains a kill, Overcharge holds a second charge.
   async perks2(page, h) {
     await h.waitReady();
     const g = (f, a) => page.evaluate(f, a), me = () => g(() => window.__game.hero());
     const hpOf = () => g(() => window.__game.enemies().filter((e) => e.hp > 0).map((e) => e.hp));
-    const base = { healOnHit: 0, healMax: 0, ironSkin: false, spiteDmg: 0, meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, jumps: 1 };
+    const base = { healOnHit: 0, healMax: 0, ironSkin: false, spiteDmg: 0, meteorDmg: 0, reaperDmg: 0, overcharge: false, jumps: 1 };
     const fresh = (stats) => g((st) => { const G = window.__game; G.clearAll(); G.godMode(false); for (const [k, v] of Object.entries(st)) G.setStat(k, v); G.placeHero(0, 0, 0); }, { ...base, ...stats });
     const swing = async () => { await page.mouse.down(); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForTimeout(450); };
     await page.mouse.move(448, 120);
@@ -331,12 +331,15 @@ const scenarios = {
     const left = await hpOf();
     assert(left.length === 1 && left[0] === 30, `Reaper's burst hits the next knight (${left})`);
 
-    // Overcharge: each skill costs 10 health.
-    await fresh({ skillHpCost: 10 });
+    // Overcharge: a second charge, for no health.
+    await fresh({ overcharge: true });
     const o0 = (await me()).hp;
-    await page.mouse.down({ button: "right" }); await page.waitForTimeout(80); await page.mouse.up({ button: "right" });
-    await page.waitForTimeout(200);
-    assert((await me()).hp === o0 - 10, `Overcharge costs 10 health (${o0} -> ${(await me()).hp})`);
+    const press = async () => { await page.mouse.down({ button: "right" }); await page.waitForTimeout(80); await page.mouse.up({ button: "right" }); await page.waitForTimeout(900); };
+    await press();
+    assert((await me()).skillCd === 0, "one charge left");
+    await press();
+    assert((await me()).skillCd > 2 && (await me()).hp === o0, `both spent, no health lost: ${JSON.stringify(await me())}`);
+    await fresh({ overcharge: false });
 
     // Fliers: a hovering gargoyle is above a ground slash; a jump's air slash reaches it.
     await fresh({});
@@ -2167,23 +2170,16 @@ const scenarios = {
     a = await g(() => ({ anchor: window.__game.anchor(), ...window.__game.hero() }));
     assert(a.dead && a.hp === 0, `the next killing blow kills: ${JSON.stringify(a)}`);
 
-    // Thunder Rite: with no enemy the skill only starts its cooldown; then it hits the 3 nearest of 4 for 30.
-    await g(() => { const G = window.__game; G.startRunWith(["thunder_rite"]); G.godMode(true); G.clearAll(); G.placeHero(0, 0); });
-    assert(await g(() => window.__game.skillKind()) === "thunder", "the skill is Thunder Strike");
-    await page.mouse.click(448, 120, { button: "right" }); // M2: the skill
-    await page.waitForTimeout(300);
-    const cd = (await g(() => window.__game.hero())).skillCd;
-    assert(cd > 5 && cd <= 6, `Thunder Strike with no enemy starts the 6 s cooldown (${cd})`);
+    // Thunder Rite: the hero's own skill, and lightning on the 3 nearest of 4 for 20.
     await g(() => { const G = window.__game; G.startRunWith(["thunder_rite"]); G.godMode(true); G.clearAll(); G.placeHero(0, 0);
-      G.spawnAt("knight", 2, 0); G.spawnAt("knight", 0, 3); G.spawnAt("knight", -4, 0); G.spawnAt("knight", 6, 4); });
+      G.spawnAt("knight", 2, 0); G.spawnAt("knight", 0, 4.5); G.spawnAt("knight", -5, 0); G.spawnAt("knight", 7, 4); });
     await page.waitForTimeout(200);
     await page.mouse.click(448, 120, { button: "right" }); // M2: the skill
-    await page.waitForTimeout(300);
-    const es = await g(() => window.__game.enemies().map((e) => [Math.round(e.x), Math.round(e.z), e.hp]));
+    await page.waitForTimeout(700);
+    const es = await g(() => window.__game.enemies().map((e) => e.hp).sort((a, b) => a - b));
     console.log("thunder", JSON.stringify(es));
-    assert(es.filter(([, , hp]) => hp === 10).length === 3, `three knights took 30: ${JSON.stringify(es)}`);
-    assert(es.find(([x]) => x === 6)?.[2] === 40, "the farthest knight was not hit");
-    assert((await g(() => window.__game.hero())).skillCd > 5, "the skill is on cooldown");
+    assert(es.join() === "20,20,40", `the spin (25) and the lightning (20) fell the near one, two more took 20: ${es}`);
+    assert((await g(() => window.__game.hero())).skillCd > 4, "the skill is on cooldown");
 
     // Lucky Coin: 3 offers, the first reroll of a visit free, then 5 (25 Motes given to test it).
     await g(() => { window.__game.startRunWith(["lucky_coin"]); window.__game.giveMotes(25); });

@@ -179,7 +179,7 @@ hero.onDash = (x, z, f) => {
 function moveFx() {
   const a = hero.anim;
   const K = hero.kit, { bladeTip } = hero.obj.userData;
-  if (a.action === "skill" && lastAction !== "skill") { if (hero.skillKind === "spin" && K.skill.kind === "spin") fx.spinBurst(hero.x, hero.z, K.skill.radius); fx.trail.begin(3, trailColor()); }
+  if (a.action === "skill" && lastAction !== "skill") { if (K.skill.kind === "spin") fx.spinBurst(hero.x, hero.z, K.skill.radius); fx.trail.begin(3, trailColor()); }
   lastAction = a.action;
   // Sampled while the action layer is strong (heroPose's envelope ramps over p < 0.2 and p > 0.7). Shots draw no trail.
   if ((a.action !== "swing" && a.action !== "skill" && a.action !== "airslash") || hero.dead || (K.shot && a.action !== "airslash")) fx.trail.end();
@@ -482,7 +482,6 @@ function guestStart(m) {
   hero.setStats(computeStats({}, boons, hero.kind));
   hero.reset({ x: m.ids.indexOf(m.you) * 0.8 });
   hero.anchor = 0; // the host's copy of this hero holds the save
-  hero.skillKind = boons.includes("thunder_rite") ? "thunder" : "spin";
   dashGhosts = 0;
   cam.preset("third");
   cam.yaw = hero.facing + Math.PI;
@@ -1242,7 +1241,6 @@ function testHooks() {
     giveMotes(n) { run.motesEarned += n; },
     startRunWith(boons) { startRun(seedOf(), boons); ui.closeDialog(); }, // a fresh run with these boons, past the hub and the intro
     anchor: () => hero.anchor,
-    skillKind: () => hero.skillKind,
     // An idle enemy at an exact spot, for aiming checks.
     addBlock(x, z, w, h, d) { run.room().solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, wall: false, h }); }, // collision only
     spawnAt(kind, x, z) { const e = enemies.spawn(kind, x, z); e.idle = true; if (e.flying) e.y = kind === "bat" ? 1.35 : kind === "drone" ? 1.7 : 0.9; }, // fliers at their hover height (enemies.js)

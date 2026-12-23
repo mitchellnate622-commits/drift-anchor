@@ -289,7 +289,7 @@ function kitAction(kit, q, action, p, c, h) {
       q.rArm.x = q.lArm.x = lerp(-1.1, -1.5, w); q.rArm.z = q.lArm.z = 0; q.rArm.y = lerp(0.8, -1.35, w); q.lArm.y = lerp(-0.8, 1.35, w); q.rFore.x = q.lFore.x = lerp(-0.9, -0.15, w);
       q.spine.x = lerp(0.4, -0.25, w); q.lean = 0.4; q.lThigh.x = -0.8 * f; q.rThigh.x = 0.5 * f; q.head.x = -0.4;
       if (action === "airslash") tuck(q);
-    } else if (action === "skill" && c === 0) { // Pounce: stretched out flat, claws first
+    } else if (action === "skill" && c === 0) { // Maul: rushing in stretched out flat, claws first
       const k = smooth(p / 0.25) * (1 - smooth((p - 0.7) / 0.3));
       q.lean = 0.4 + 0.65 * k; q.head.x = -0.8 * k; q.rArm.x = q.lArm.x = lerp(-0.6, -2.5, k); q.rArm.z = -0.15; q.lArm.z = 0.15; q.rFore.x = q.lFore.x = -0.25;
       q.lThigh.x = lerp(-0.9, 0.55, k); q.rThigh.x = lerp(-0.9, 0.25, k); q.lShin.x = lerp(1.3, 0.4, k); q.rShin.x = lerp(1.3, 0.8, k); q.coat.x = -0.45 * k; // the tail streams out behind

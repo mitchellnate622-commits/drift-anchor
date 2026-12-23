@@ -4,7 +4,7 @@ export const BASE_STATS = {
   skillCdMul: 1, burnChance: 0, arcChance: 0, arcTargets: 0, healOnHit: 0, healMax: 0, dashTrail: false, dashCharges: 1,
   healthBars: false, jumps: 1, emberBlade: false, bulwark: false, echoStep: false,
   execMul: 0, critChance: 0, lastStandMul: 0, spiteDmg: 0, moteMul: 0, ironSkin: false, // the newer perks
-  meteorDmg: 0, reaperDmg: 0, skillHpCost: 0, // the newer boons
+  meteorDmg: 0, reaperDmg: 0, overcharge: false, thunder: false, // the newer boons
   // One hero's own (perks and boons with a kit)
   waveDmg: 0, spinR: 0, spinAgain: false, splitShots: 0, rainAgain: 0, ricochet: false, flurryHits: 0, backCd: 0, firstBlood: false,
   throwMore: 0, tipMul: 0, aftershock: false, flowMax: 0, juggleMul: 0, unbroken: false, farMul: 0, blastR: 0, cluster: false,
@@ -67,7 +67,8 @@ const BOON_STATS = {
   glass_cannon: (s) => { s.maxHp = Math.round(s.maxHp / 2); }, // before the perks: Ward adds on top. Its double damage is counted last (computeStats)
   meteor_fall: (s) => { s.meteorDmg = 20; },
   reaper: (s) => { s.reaperDmg = 10; },
-  overcharge: (s) => { s.skillCdMul *= 0.5; s.skillHpCost = 10; },
+  overcharge: (s) => { s.overcharge = true; s.skillCdMul *= 0.7; },
+  thunder_rite: (s) => { s.thunder = true; },
 };
 // Each hero's own boon (meta.js BOONS with a kit) is one switch.
 const KIT_BOONS = { riftstorm: ["wanderer", "spinAgain"], ricochet: ["archer", "ricochet"], first_blood: ["rogue", "firstBlood"], twin_charge: ["spear", "aftershock"],

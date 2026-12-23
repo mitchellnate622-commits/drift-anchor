@@ -92,7 +92,7 @@ export function updateHud({ hero, keys, motes, perks, perksRev, shopOk, note = "
     if (s.hidden !== (cd === undefined)) s.hidden = cd === undefined;
     if (cd === undefined) continue;
     set(key, keyLabel(keys[id]));
-    set(name, !skill ? `Dash \u00d7${dash}` : i ? extra[i - 1].name : hero.skillKind === "thunder" ? "Thunder Rite" : hero.kit.skill.name);
+    set(name, !skill ? `Dash \u00d7${dash}` : i ? extra[i - 1].name : hero.kit.skill.name);
     set(left, waitText(cd, extra[i - 1]) || "Ready");
     const off = id === "dash" ? dash < 1 : cd > 0;
     if (s._off !== off) { s._off = off; s.classList.toggle("off", off); }

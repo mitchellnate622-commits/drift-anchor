@@ -67,7 +67,7 @@ test('the new boons', () => {
   close(g.damageMul, 2.3); // double what the perks add too
   assert.equal(g.maxHp, 70);
   const o = computeStats({ lens: 1 }, ['overcharge']);
-  close(o.skillCdMul, 0.5 * 0.85); assert.equal(o.skillHpCost, 10);
+  close(o.skillCdMul, 0.7 * 0.85); assert.equal(o.overcharge, true);
   assert.equal(computeStats({}, ['meteor_fall']).meteorDmg, 20);
   assert.equal(computeStats({}, ['reaper']).reaperDmg, 10);
 });
