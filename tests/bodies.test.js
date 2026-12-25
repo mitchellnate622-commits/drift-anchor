@@ -11,13 +11,13 @@ function load(name) {
   const zip = file(`assets/${name}`), raw = gunzipSync(zip), start = 4 + raw.readUInt32LE(0), head = JSON.parse(raw.toString("utf8", 4, start));
   return { zip, raw, start, ...head };
 }
-const E = load("enemies.bin"), H = load("heroes.bin"), models = text("src/world/models.js");
+const E = load("enemies.bin"), H = load("heroes.bin"), W = load("props.bin"), models = text("src/world/models.js");
 const PIVOTS = Function(`return ${models.match(/ENEMY_PIVOTS = (\{[\s\S]*?\n\})/)[1]}`)();
 const pad = (n) => n + (-n & 3);
 const indexed = (raw, at, i, v, what) => { for (let k = 0; k < i; k++) assert.ok(raw.readUInt16LE(at + k * 2) < v, `${what}: index ${k}`); };
 
 test("the loader asks for exactly these files, so no browser pairs new code with an old copy", () => {
-  for (const [name, f] of [["enemies.bin", E], ["heroes.bin", H]]) {
+  for (const [name, f] of [["enemies.bin", E], ["heroes.bin", H], ["props.bin", W]]) {
     assert.equal(f.raw.length, f.start + f.size);
     assert.ok(text("src/world/bodies.js").includes(`${name}?v=${crc32(f.zip).toString(16).padStart(8, "0")}`), "run tools/blender/build.py");
   }
@@ -62,5 +62,34 @@ test("every hero has a body on the rig's joints, soles on the floor, and every p
       if (p.j.endsWith("Shin") && !p.m) assert.ok(Math.abs(p.lo[1] + 0.48) < 0.01, `${kind} ${p.j}: the sole at ${p.lo[1]}`); // models.js bootLow
     }
     for (const c of COLORS[kind]) for (const from of Object.keys(c.map ?? {})) assert.ok(pal.includes(from), `${kind} ${c.name}: no ${from} on the body`);
+  }
+});
+
+test("the worlds' pieces: each one a room asks for exists, and none is left over", () => {
+  const src = ["world/room", "world/medieval", "world/caves", "world/ruin", "world/neon", "game/hub"].map((f) => text(`src/${f}.js`)).join("\n"), names = Object.keys(W.kinds);
+  const asked = new Set([...src.matchAll(/["`]([a-z]+(?:_[a-z0-9]+)*(?:_\$\{.*?\}(?:_[a-z]+)?)?)["`]/g)].map((m) => m[1].replace(/\$\{.*\}/, "*")));
+  const used = (n) => [...asked].some((a) => new RegExp(`^${a.replace("*", "[0-9]")}(_[lr])?$`).test(n));
+  assert.deepEqual(names.filter((n) => !used(n)), []);
+  for (const m of src.matchAll(/put\("([a-z0-9_]+)"/g)) assert.ok(names.includes(m[1]), m[1]);
+  for (const m of src.matchAll(/(?:put|piece)\((?:\w+, )?`([a-z_]+)\$\{[^`]*\}([a-z_]*)`/g)) assert.ok(names.includes(`${m[1]}0${m[2]}`), m[0]);
+});
+
+test("the worlds' pieces keep to their place: floors under the warnings, cover as big as what stops a hero, budgets kept", () => {
+  const box = (n) => { const p = W.kinds[n].parts, at = (k, f, i) => f(...p.map((q) => q[k][i])); return [0, 1, 2].map((i) => [at("lo", Math.min, i), at("hi", Math.max, i)]); };
+  for (const [name, { pal, parts }] of Object.entries(W.kinds)) {
+    const tris = parts.reduce((n, p) => n + p.i / 3, 0);
+    assert.ok(tris <= (name === "isle" ? 4500 : 1500), `${name}: ${tris} triangles`);
+    for (const p of parts) {
+      const a = W.start + p.at + pad(p.v * 6) + pad(p.v * 3);
+      indexed(W.raw, a + p.v * 4, p.i, p.v, name);
+      for (let k = 0; k < p.v; k++) assert.ok(W.raw[a + k * 4] < pal.length, `${name}: palette`);
+    }
+    if (/_(floor|slab|flag|ring)(_|$)/.test(name) && name !== "flower_ring") assert.ok(box(name)[1][1] <= 0.022, `${name} stands ${box(name)[1][1]} m high: warnings start at 0.03`);
+  }
+  // [what a hero bumps into: half width, height, half depth] of what one can jump onto
+  for (const [n, hw, h, hd] of [["crate", 0.45, 0.9, 0.45], ["barrel", 0.45, 0.9, 0.45], ["keep_block", 0.6, 1.1, 0.6], ["keep_lowwall", 0.25, 1, 1.5], ["stump", 0.5, 0.85, 0.5], ["ruin_column", 1.1, 0.7, 0.35], ["tech_crate", 0.55, 0.8, 0.5], ["car_0", 1.25, 0.84, 0.58]]) {
+    const [x, y, z] = box(n);
+    assert.ok(Math.abs(y[1] - h) < 0.14, `${n} is ${y[1]} m high, stood on at ${h}`);
+    assert.ok(x[1] - x[0] > hw * 1.6 && z[1] - z[0] > hd * 1.6, `${n}: ${x} ${z}`);
   }
 });

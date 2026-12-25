@@ -2,15 +2,19 @@ import * as THREE from "three";
 import { toonMaterial, outlineFor } from "../render/toon.js";
 import { STYLES } from "../render/styles.js";
 import { kit, place, mergeGeometries } from "./merge.js";
+import { prop, PAINTED, LIT } from "./bodies.js";
 
 // Room space: centered on the origin, x in [-9, 9], z in [-6, 6], north = -z. Walls stand outside that box.
 const W = 9, D = 6, T = 0.6, BODY = 6.0, MERLON = 0.4, GAP = 1.2, DOOR_H = 2.6;
 export const CEILING_Y = BODY; // main.js hides the ceiling when the camera rises above it (top-down view)
 export const ROOM_W = W, ROOM_D = D; // the room's half-size: the camera stays inside it
 export const Box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-export const Cyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
+const Cyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
 const SIDES = { n: [true, -D - T / 2], s: [true, D + T / 2], w: [false, -W - T / 2], e: [false, W + T / 2] };
 const TOWERS = new Set(["boss", "shrine", "treasure"]);
+
+// Which of n for something at (x, z): the same every time, and it uses up none of the room's rolls.
+export const vary = (x, z, n) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return Math.floor((h - Math.floor(h)) * n); };
 
 // Invisible door-gap quads: camera ray targets only, so a camera behind a doorway fades the wall around it.
 const GAP_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
@@ -24,7 +28,7 @@ export function buildRoom(room, world, rng) {
   const mat = (color, emissive) => toonMaterial({ color, emissive });
   const group = new THREE.Group();
   const walls = [], doors = [], solids = [], lights = [], gaps = [];
-  const props = kit(), bare = kit(), floor = kit(), hall = kit();
+  const props = kit(), bare = kit(), floor = kit(), hall = kit(), roof = kit();
   const solid = (x, z, hw, hd, wall = false, h) => solids.push({ x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, wall, h });
 
   // Walls are collected first: pillars and banners mounted on a wall join its mesh (vertex colors),
@@ -36,19 +40,41 @@ export function buildRoom(room, world, rng) {
     wallDefs.push({ x0, x1, z0, z1, gs, cs });
     solid(cx, cz, w / 2, d / 2, true);
   };
-  const mount = (x, z, hex, geom) => {
-    const def = wallDefs.find((d) => gapTo(d, x, z) < 0.8);
-    def.gs.push(geom);
-    def.cs.push(new THREE.Color(hex));
+  // Puts a piece in the room. ry: turned about y. s (or sx, sy, sz): its size. swap: colours painted over (bodies.js prop).
+  // to: "props" (outlined, casts a shadow), "floor", "roof" (goes with the ceiling), a pile of the world's own (merge.js
+  // kit) or "wall" (joins the wall nearest to (x, z), or to `by`, and fades with it).
+  const piles = { props, floor, roof };
+  const put = (name, x, y, z, ry = 0, { s = 1, sx = s, sy = s, sz = s, rx = 0, rz = 0, swap, to = "props", by = [x, z] } = {}) => {
+    const [plain, lit] = prop(name, swap), at = (g) => place(g.clone(), x, y, z, rx, ry, rz, sx, sy, sz), pile = piles[to] ?? to;
+    if (to === "wall") { const def = wallDefs.find((d) => gapTo(d, ...by) < 0.8); def.gs.push(at(plain)); def.cs.push(null); } else if (plain) pile.add(PAINTED, at(plain));
+    if (lit) (pile === roof || pile === to && to !== "wall" ? pile : bare).add(LIT, at(lit));
+  };
+  // Turns a piece on the wall round (cx, cz) to face the room.
+  const facing = (cx, cz, alongX) => (alongX ? (cz > 0 ? Math.PI : 0) : cx > 0 ? -Math.PI / 2 : Math.PI / 2);
+  // A wall from pieces `wide` m wide, stretched to fit: name(i, middle along the wall, alongX) picks each. For world.wall.
+  const wallRun = (x0, x1, z0, z1, wide, name) => {
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, alongX = x1 - x0 >= z1 - z0, len = alongX ? x1 - x0 : z1 - z0, n = Math.max(1, Math.round(len / wide)), gs = [];
+    for (let i = 0; i < n; i++) {
+      const o = (alongX ? x0 : z0) + ((i + 0.5) * len) / n, id = name(i, o, alongX);
+      if (id) for (const g of prop(id)) if (g) gs.push(place(g.clone(), alongX ? o : cx, 0, alongX ? cz : o, 0, facing(cx, cz, alongX), 0, len / n / wide));
+    }
+    return { gs, cs: gs.map(() => null) };
+  };
+  // Small things along the foot of the walls, clear of the doorways and of what stands there. Nobody bumps into them.
+  const trim = (names, n, y = 0) => {
+    for (let i = 0; i < n; i++) {
+      const u = vary(i, n + room.id, 997) / 997, side = vary(i + 0.5, room.id, 4), alongX = side < 2, sgn = side % 2 ? 1 : -1, o = (u * 2 - 1) * ((alongX ? W : D) - 0.9);
+      const x = alongX ? o : sgn * (W - 0.55), z = alongX ? sgn * (D - 0.55) : o;
+      if (Math.abs(o) > 1.9 && !solids.some((b) => gapTo(b, x, z) < (b.wall ? 0.3 : 0.45))) put(names[vary(x, z, names.length)], x, y, z, u * 40, { s: 0.8 + (u * 7 % 1) * 0.5 });
+    }
   };
 
-  const stone = mat(P.stone), metal = mat(P.metal), gold = mat(P.gold), wood = mat(P.wood), fire = mat(P.fire, P.fire), dark = mat("#2a2230");
-  // What a world's room hooks (world.wall, mounts, floor, props, ceiling) build with. block is added before props.
+  const metal = mat(P.metal), dark = mat("#2a2230");
+  // What a world's room hooks (world.wall, mounts, floor, props, ceiling) build with.
   // Whatever joins the ceiling group is hidden while the camera is above it (main.js), so the top-down view stays open.
   const ceiling = new THREE.Group();
   group.add(ceiling);
-  const ctx = { P, rng, room, W, D, T, BODY, MERLON, mat, place, Box, Cyl, group, ceiling, props, bare, floor, lights, solids, mount, solid, gapTo,
-    stone, metal, gold, wood, fire, dark, block: null };
+  const ctx = { P, rng, room, W, D, T, BODY, mat, group, ceiling, floor, roof, lights, solids, solid, gapTo, put, wallRun, trim };
   for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
     const L = alongX ? W + T : D; // north and south walls run long to close the corners
     const door = room.doors[dir] !== undefined;
@@ -60,6 +86,8 @@ export function buildRoom(room, world, rng) {
     for (let i = 0; i < 7; i++) bars.push(place(Cyl(0.045, 0.045, 2.5, 6), ...at(-1.05 + i * 0.35, 1.25)));
     for (const y of [0.6, 1.9]) bars.push(place(alongX ? Box(2.4, 0.1, 0.08) : Box(0.08, 0.1, 2.4), ...at(0, y)));
     // No shadow: the map is not redrawn when it opens. Own transparent material: the bars fade with their wall.
+    const ry = facing(...[at(0, 0)[0], at(0, 0)[2]], alongX);
+    if (world.gate) bars.splice(0, bars.length, place(prop(world.gate)[0].clone(), ...at(0, 0), 0, ry));
     const mesh = new THREE.Mesh(mergeGeometries(bars), Object.assign(metal.clone(), { transparent: true }));
     mesh.renderOrder = -1;
     group.add(mesh);
@@ -70,9 +98,9 @@ export function buildRoom(room, world, rng) {
     gap.visible = false;
     group.add(gap);
     gaps.push([gap, wallDefs.at(-2), wallDefs.at(-1)]);
-    for (const s of open ? [] : [-1, 1]) { // the wall above the door in two halves, each part of the wall segment beside it
-      const hh = BODY - DOOR_H, [x, y, z] = at(s * 0.65, DOOR_H + hh / 2);
-      mount(x, z, P.stone, place(alongX ? Box(1.3, hh, T + 0.1) : Box(T + 0.1, hh, 1.3), x, y, z));
+    for (const s of open ? [] : [-1, 1]) { // the doorway's arch in two halves, each part of the wall segment beside it
+      const def = wallDefs.at(s < 0 ? -2 : -1), right = s * (alongX ? Math.cos(ry) : -Math.sin(ry)) > 0; // the piece's own right or left half
+      for (const g of prop(world.arch + (right ? "_r" : "_l"))) if (g) { def.gs.push(place(g.clone(), ...at(0, 0), 0, ry)); def.cs.push(null); }
     }
     // A short dark passage behind the doorway, so it opens onto stone instead of the void.
     const out = c > 0 ? 1 : -1, len = 3, mid = c + out * (T / 2 + len / 2);
@@ -96,7 +124,7 @@ export function buildRoom(room, world, rng) {
     }
 
   // Floor: flagstones over dark mortar (one tone: posterize turns close tones into a checkerboard).
-  const base = new THREE.Mesh(new THREE.PlaneGeometry(2 * W + 6, 2 * D + 6).rotateX(-Math.PI / 2), mat(P.mortar));
+  const base = new THREE.Mesh(new THREE.PlaneGeometry(2 * W + 6, 2 * D + 6).rotateX(-Math.PI / 2).translate(0, -0.045, 0), mat(P.mortar)); // below the flagstones' edges
   base.receiveShadow = true;
   group.add(base);
   world.floor(ctx);
@@ -122,15 +150,9 @@ export function buildRoom(room, world, rng) {
     walls.push(gap);
   }
 
-  const block = (m, x, z, w, h, d) => {
-    props.add(m, place(Box(w, h, d), x, h / 2, z));
-    solid(x, z, w / 2, d / 2, false, h); // low enough to jump onto
-  };
-  ctx.block = block;
   world.props(ctx); // the world's props, and exactly 2 point lights (every room shares compiled programs)
 
   // The ceiling: dark planks with beams across the room. It casts no shadow (the sun still lights the room).
-  const roof = kit();
   world.ceiling(ctx, roof);
   roof.build(ceiling);
   if (open) world.surround(ctx); // an open world dresses the land round the room

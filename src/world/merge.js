@@ -50,7 +50,7 @@ export function kit() {
     },
     build(parent, { outline, cast = false, receive = cast } = {}) {
       for (const [mat, geoms] of byMat) {
-        const mesh = new THREE.Mesh(mergeGeometries(geoms), mat);
+        const mesh = new THREE.Mesh(mergeGeometries(geoms, mat.vertexColors && geoms.map(() => null)), mat); // vertex-coloured pieces keep their own
         mesh.castShadow = cast;
         mesh.receiveShadow = receive;
         if (outline) mesh.add(outlineFor(mesh, outline));

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { toonMaterial, outlineFor } from "../render/toon.js";
 import { glowSprite, createBlobs } from "../world/models.js";
-import { place } from "../world/merge.js";
+import { prop, PAINTED, LIT } from "../world/bodies.js";
 import { createRng } from "../core/rng.js";
 
 const CYAN = "#5ff4ff", GOLD = "#f0c060", INK = "#120e16";
@@ -19,23 +19,18 @@ export function createHub() {
     return mesh;
   };
 
-  // Island: a jagged downward rock with a grass cap.
-  const rockGeom = new THREE.ConeGeometry(4.6, 4.2, 10, 3).rotateX(Math.PI).translate(0, -2.2, 0);
-  const p = rockGeom.attributes.position;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) < -0.2 && p.getY(i) > -4.2) {
-    p.setX(i, p.getX(i) * (0.8 + rng.next() * 0.35));
-    p.setZ(i, p.getZ(i) * (0.8 + rng.next() * 0.35));
-    p.setY(i, p.getY(i) + (rng.next() - 0.5) * 0.5);
-  }
-  rockGeom.computeVertexNormals();
-  scene.add(outlined(rockGeom, toonMaterial({ color: "#5a4a5e" })));
-  scene.add(outlined(new THREE.CylinderGeometry(4.75, 4.6, 0.35, 10).translate(0, -0.17, 0), toonMaterial({ color: "#4f8a5a" })));
-  for (const [x, z, s] of [[-1.2, 1.6, 0.22], [1.5, 2.2, 0.3], [3.4, 1.2, 0.26], [-3.6, 0.6, 0.34], [0.6, -3.2, 0.28]]) // stones
-    scene.add(outlined(place(new THREE.IcosahedronGeometry(s, 0), x, s * 0.4, z, rng.next(), rng.next()), toonMaterial({ color: "#7d6f82" })));
-  for (const [x, z, s] of [[-7, -5, 0.8], [7.5, -6, 1.1], [-5.5, 3, 0.5], [6, 2.5, 0.6]]) { // drifting shards
-    const g = place(new THREE.IcosahedronGeometry(s, 0), x, -1 + rng.next() * 2, z, rng.next(), rng.next());
-    scene.add(outlined(g, toonMaterial({ color: "#4a3d52" })));
-  }
+  // One of the pieces modelled in Blender (tools/blender/props.py), inked, with what glows on it.
+  const piece = (parent, name, x = 0, y = 0, z = 0, ry = 0, s = 1) => {
+    const g = new THREE.Group(), [plain, lit] = prop(name);
+    g.add(outlined(plain, PAINTED));
+    if (lit) g.add(new THREE.Mesh(lit, LIT));
+    g.position.set(x, y, z); g.rotation.y = ry; g.scale.setScalar(s);
+    parent.add(g);
+    return g;
+  };
+  piece(scene, "isle");
+  for (const [x, z, s] of [[-7, -5, 0.9], [7.5, -6, 1.3], [-5.9, 2.6, 0.5], [6.2, 2.2, 0.6], [-10, -12, 1.8], [11, -14, 1.5]]) // islets adrift
+    piece(scene, `drift_rock_${s > 1 ? 1 : 0}`, x, -1 + rng.next() * 2, z, rng.next() * 6, s);
 
   // Rift portal: an emissive ring with a soft glow and a dark core.
   const portal = new THREE.Group();
@@ -46,15 +41,13 @@ export function createHub() {
   const glow = glowSprite(CYAN, 3.6);
   glow.position.z = -0.7; // behind the disc, so the sprite's plane never cuts through it
   portal.add(ring, core, glow);
+  piece(portal, "portal_frame");
   scene.add(portal);
 
   // Keeper shrine: a stone plinth with a hovering gold shard.
   const keeper = new THREE.Group();
   keeper.position.set(KEEPER_AT[0], 0, KEEPER_AT[1]);
-  const stone = toonMaterial({ color: "#b9ab98" });
-  keeper.add(outlined(new THREE.BoxGeometry(1.1, 0.3, 1.1).translate(0, 0.15, 0), stone));
-  keeper.add(outlined(new THREE.CylinderGeometry(0.3, 0.38, 1.1, 6).translate(0, 0.85, 0), stone));
-  keeper.add(outlined(new THREE.BoxGeometry(0.9, 0.16, 0.9).translate(0, 1.48, 0), stone));
+  piece(keeper, "keeper_shrine");
   const shard = outlined(new THREE.OctahedronGeometry(0.24, 0), toonMaterial({ color: GOLD, emissive: GOLD }));
   shard.position.y = 2.0;
   const halo = glowSprite(GOLD, 1.8);

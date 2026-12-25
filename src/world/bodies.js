@@ -1,8 +1,9 @@
 import * as THREE from "three";
+import { toonMaterial } from "../render/toon.js";
 
 // The bodies modelled in Blender (tools/blender), packed into assets/ (the layout: tools/blender/build.py) and read once,
 // before anything is built. v: written by build.py, so a browser never pairs this code with an older file.
-const FILES = ["enemies.bin?v=ef16b0fc", "heroes.bin?v=91bf1ab8"];
+const FILES = ["props.bin?v=02c8ab91", "enemies.bin?v=ef16b0fc", "heroes.bin?v=91bf1ab8"];
 async function read(file) {
   const url = new URL(`../../assets/${file}`, import.meta.url);
   for (let tries = 0; ; tries++) {
@@ -21,7 +22,7 @@ async function read(file) {
     }
   }
 }
-const [ENEMIES, HEROES] = await Promise.all(FILES.map(read));
+const [PROPS, ENEMIES, HEROES] = await Promise.all(FILES.map(read));
 
 const pad = (n) => n + (-n & 3), tmp = new THREE.Color();
 const attr = (g, name, a, n) => g.setAttribute(name, new THREE.BufferAttribute(a, n));
@@ -44,22 +45,48 @@ export function enemyMesh(kind) {
   return g.setIndex(new THREE.BufferAttribute(take(Uint16Array, h.i).slice(), 1));
 }
 
+// Vertex colours from a part's [palette index, occlusion, wear, _] bytes: darker in the hollows, lighter on the edges.
+function colour(g, a, v, rgb) {
+  const col = new Float32Array(v * 3);
+  for (let k = 0; k < v; k++) {
+    const c = rgb[a[k * 4]], open = a[k * 4 + 1] / 255, wear = (a[k * 4 + 2] / 255) * 0.16 * open, f = (x) => x * open + (1 - x * open) * wear;
+    tmp.setRGB(f(c.r), f(c.g), f(c.b), THREE.SRGBColorSpace).toArray(col, k * 3);
+  }
+  attr(g, "color", col, 3);
+}
+const palette = (pal, paint) => pal.map((c) => tmp.set(paint(c)).getRGB({}, THREE.SRGBColorSpace));
+
 // A hero as pieces to hang on its joints: [{ joint, mat (0 plain, with vertex colours; 1 mask, 2 gear, 3 blade), geometry,
 // ghost (the big pieces, for the afterimage, if asked for; null for none) }]. paint: "#rrggbb" -> its colour in the picked palette.
 export function heroParts(kind, paint, ghosts) {
-  const { pal, parts } = HEROES.kinds[kind], rgb = pal.map((c) => tmp.set(paint(c)).getRGB({}, THREE.SRGBColorSpace));
+  const { pal, parts } = HEROES.kinds[kind], rgb = palette(pal, paint);
   return parts.map((h) => {
     const { g, take } = open(HEROES, h), a = take(Uint8Array, h.v * 4), idx = take(Uint16Array, h.i);
-    if (!h.m) {
-      const col = new Float32Array(h.v * 3);
-      for (let k = 0; k < h.v; k++) {
-        const c = rgb[a[k * 4]], open = a[k * 4 + 1] / 255, wear = (a[k * 4 + 2] / 255) * 0.16 * open, f = (x) => x * open + (1 - x * open) * wear; // darker in the hollows, lighter on the edges
-        tmp.setRGB(f(c.r), f(c.g), f(c.b), THREE.SRGBColorSpace).toArray(col, k * 3);
-      }
-      attr(g, "color", col, 3);
-    }
+    if (!h.m) colour(g, a, h.v, rgb);
     g.setIndex(new THREE.BufferAttribute(idx.slice(), 1));
     const big = !ghosts ? [] : idx.filter((_, k) => a[idx[k - (k % 3)] * 4 + 3]);
     return { joint: h.j, mat: h.m, geometry: g, ghost: big.length ? g.clone().deleteAttribute("color").setIndex(new THREE.BufferAttribute(big, 1)) : null };
   });
+}
+
+// What the worlds' pieces are drawn with: one material for all of them, and one for what glows.
+export const PAINTED = Object.assign(toonMaterial({ color: "#ffffff" }).clone(), { vertexColors: true });
+export const LIT = new THREE.MeshBasicMaterial({ vertexColors: true });
+LIT.color.setScalar(1.35); // over 1: it blooms
+
+// One of the worlds' pieces: [its plain geometry, its glowing one], vertex-coloured, either null. Kept and shared: clone
+// before changing one. swap: { "#rrggbb": its colour in this room }.
+const made = new Map();
+export function prop(name, swap = {}) {
+  const key = name + JSON.stringify(swap);
+  if (!made.has(key)) {
+    const { pal, parts } = PROPS.kinds[name], rgb = palette(pal, (c) => swap[c] ?? c), out = [null, null];
+    for (const h of parts) {
+      const { g, take } = open(PROPS, h);
+      colour(g, take(Uint8Array, h.v * 4), h.v, rgb);
+      out[h.m] = g.setIndex(new THREE.BufferAttribute(take(Uint16Array, h.i).slice(), 1));
+    }
+    made.set(key, out);
+  }
+  return made.get(key);
 }

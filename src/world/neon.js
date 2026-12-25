@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { place, mergeGeometries } from "./merge.js";
-import { Box, Cyl } from "./room.js";
+import { kit, place, mergeGeometries } from "./merge.js";
+import { Box, vary } from "./room.js";
 import { glowSprite } from "./models.js";
 
 const PINK = "#ff2f8e", CYAN = "#2fe0ff", YELLOW = "#ffd83a", VIOLET = "#a04bff";
@@ -142,19 +142,10 @@ export const NEON = {
     "Up on the roof pad something waits that used to have a name.",
   ],
 
-  // Concrete road barriers with a painted stripe and a steel rail; a short segment (a corner's) is a pylon.
-  wall({ P }, x0, x1, z0, z1) {
-    const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, alongX = w >= d, len = alongX ? w : d;
-    const wall = hex(P.wall), stone = hex(P.stone), dark = hex("#1b1a2a"), stripe = hex("#c9a227");
-    if (len < 3) return { gs: [place(Box(w * 0.8, 2.6, d * 0.8), cx, 1.3, cz), place(Box(w * 0.9, 0.2, d * 0.9), cx, 2.7, cz), place(Box(w, 0.4, d), cx, 0.2, cz)], cs: [wall, dark, stone] };
-    const gs = [], cs = [], put = (c, l, h, t, o, y) => { gs.push(alongX ? place(Box(l, h, t), o, y, cz) : place(Box(t, h, l), cx, y, o)); cs.push(c); };
-    for (let n = Math.max(1, Math.round(len / 2.2)), i = 0; i < n; i++) {
-      const o = (alongX ? x0 : z0) + ((i + 0.5) * len) / n, l = len / n - 0.1;
-      put(stone, l, 0.3, 0.6, o, 0.15); put(wall, l, 0.6, 0.34, o, 0.55); put(i % 2 ? stripe : dark, l * 0.92, 0.12, 0.37, o, 0.6);
-      put(dark, 0.07, 0.5, 0.07, o, 1.05);
-    }
-    put(dark, len, 0.06, 0.06, (alongX ? cx : cz), 1.28);
-    return { gs, cs };
+  // Concrete road barriers with hazard stripes and a rail, some with a junction box or posters; a pylon at corners.
+  wall({ wallRun }, x0, x1, z0, z1) {
+    const corner = Math.max(x1 - x0, z1 - z0) < 3;
+    return wallRun(x0, x1, z0, z1, 2.2, (i, o) => (corner ? "neon_corner" : `neon_wall_${[0, 1, 0, 2, 0][vary(o, x0 + z0, 5)]}`));
   },
   // Wet asphalt: slabs a shade apart, lane markings leading to each doorway, and the signs' light lying in the puddles.
   floor({ P, W, D, rng, mat, floor, room, group }) {
@@ -170,18 +161,17 @@ export const NEON = {
     plant(group, wet, materials().haze);
     group.add(rain(rng));
   },
-  // A gate over each doorway: two pylons and a header (its lights are in surround).
-  mounts({ P, room, W, D, T, mount }) {
+  // A lit gate over each doorway.
+  mounts({ room, W, D, T, put }) {
     for (const dir of Object.keys(room.doors)) {
       const [ox, oz] = AT[dir], x = ox * (W + T / 2), z = oz * (D + T / 2);
-      for (const s of [-1, 1]) mount(ox ? x : s * 1.55, ox ? s * 1.55 : z, P.wall, place(Box(0.5, 3.3, 0.5), ox ? x : s * 1.55, 1.65, ox ? s * 1.55 : z));
-      mount(ox ? x : 1.55, ox ? 1.55 : z, "#1b1a2a", place(ox ? Box(0.45, 0.5, 3.6) : Box(3.6, 0.5, 0.45), x, 3.4, z));
+      put("neon_gate", x, 0, z, ox ? Math.PI / 2 : 0, { to: "wall", by: ox ? [x, 1.55] : [1.55, z] });
     }
   },
   // The room's 2 point lights (a holo sign and a street lamp), vending machines (tall), cars and crates (low, jump onto
   // them), and the room type's props.
-  props({ P, rng, room, mat, group, props, lights, solids, solid, gapTo, block }) {
-    const M = materials(), neon = pieces(), holo = pieces(), wet = pieces(), dark = mat("#1f1e2e"), steel = mat("#7c8098");
+  props({ P, rng, room, group, lights, solids, solid, gapTo, put }) {
+    const M = materials(), neon = pieces(), holo = pieces(), wet = pieces();
     const free = (x, z, r) => Math.hypot(x, z) > 2.6 && !solids.some((b) => gapTo(b, x, z) < r);
     const lamp = (x, y, z, color, power, reach, size) => {
       const glow = glowSprite(color, size), light = new THREE.PointLight(color, power, reach, 2);
@@ -191,47 +181,38 @@ export const NEON = {
     const spots = rng.pick([[[-6.4, -4.2], [6.4, 4.2]], [[6.4, -4.2], [-6.4, 4.2]], [[-6.6, 0], [6.6, 0]]]);
     spots.forEach(([x, z], i) => {
       if (i === 0) { // a hologram turning over its projector
-        props.add(dark, place(Cyl(0.5, 0.6, 0.4, 10), x, 0.2, z));
-        neon.add(PINK, place(new THREE.TorusGeometry(0.42, 0.03, 5, 20), x, 0.42, z, Math.PI / 2));
+        put("holo_base", x, 0, z);
         for (let k = 0; k < 5; k++) holo.add(k % 2 ? "#59103a" : "#7a1650", place(new THREE.TorusGeometry(0.5 - Math.abs(k - 2) * 0.13, 0.035, 5, 18), x, 1.1 + k * 0.28, z, Math.PI / 2 + 0.25));
         holo.add("#3a0a26", place(new THREE.CylinderGeometry(0.62, 0.36, 1.7, 14, 1, true), x, 1.3, z));
         lamp(x, 1.6, z, PINK, 9, 11, 3.4);
-      } else { // a street lamp: a pole, an arm, a cold tube
-        props.add(dark, place(Box(0.5, 0.5, 0.5), x, 0.25, z));
-        props.add(steel, place(Cyl(0.06, 0.09, 3, 8), x, 1.7, z));
-        props.add(dark, place(Box(1.1, 0.1, 0.2), x - Math.sign(x) * 0.45, 3.2, z));
-        neon.add(CYAN, place(Box(0.9, 0.05, 0.12), x - Math.sign(x) * 0.45, 3.13, z));
-        lamp(x - Math.sign(x) * 0.5, 2.9, z, CYAN, 8, 11, 2.6);
+      } else { // a street lamp, its arm over the street
+        put("street_lamp", x, 0, z, x > 0 ? Math.PI : 0);
+        lamp(x - Math.sign(x) * 0.7, 2.9, z, CYAN, 8, 11, 2.6);
       }
       pool(wet, x, z, 2.6, i ? CYAN : PINK, 0.3);
       solid(x, z, 0.5, 0.5, false, 0.5);
     });
-    // Vending machines and terminals against the barriers.
+    // Vending machines against the barriers.
     for (let n = room.type === "boss" ? 0 : rng.int(1, 2), t = 0; n > 0 && t < 60; t++) {
       const x = (rng.next() * 2 - 1) * 7.4, s = rng.next() < 0.5 ? -1 : 1, z = s * 5.1, c = rng.pick(NEONS);
       if (Math.abs(x) < 2.4 || !free(x, z, 0.9)) continue;
-      props.add(mat("#343a5c"), place(Box(1, 1.9, 0.7), x, 0.95, z));
-      neon.add(c, place(Box(0.78, 0.9, 0.03), x, 1.25, z - s * 0.36)); neon.add("#120c20", place(Box(0.62, 0.72, 0.03), x, 1.25, z - s * 0.37));
-      for (let k = 0; k < 6; k++) neon.add(NEONS[(k + n) % 4], place(Box(0.12, 0.16, 0.03), x - 0.18 + (k % 3) * 0.18, 1.1 + Math.floor(k / 3) * 0.3, z - s * 0.385));
+      put("vending", x, 0, z, s > 0 ? Math.PI : 0, { swap: { [PINK]: c } });
       pool(wet, x, z - s * 0.9, 1.3, c, 0.3);
       solid(x, z, 0.5, 0.35);
       n--;
     }
-    // Low cover: a parked car or a stack of crates.
+    // Low cover: a parked car or a crate.
     for (let n = rng.int(2, 3), t = 0; n > 0 && t < 40; t++) {
       const x = (rng.next() * 2 - 1) * 6, z = (rng.next() * 2 - 1) * 3.4;
       if (!free(x, z, 1.6)) continue;
       if (rng.next() < 0.5) {
-        const alongX = rng.next() < 0.5, body = mat(rng.pick(["#8a2350", "#2a5c86", "#77702c"])), put = (m, l, h, w, o, y) => m.add(place(alongX ? Box(l, h, w) : Box(w, h, l), alongX ? x + o : x, y, alongX ? z : z + o));
-        const P1 = { add: (g) => props.add(body, g) }, P2 = { add: (g) => props.add(dark, g) }, P3 = (c) => ({ add: (g) => neon.add(c, g) });
-        put(P1, 2.5, 0.38, 1.15, 0, 0.42); put(P2, 1.3, 0.24, 1, -0.1, 0.72); put(P2, 2.3, 0.16, 1.05, 0, 0.18); // low and flat, hovering on two lit skids
-        put(P3("#ffe9c0"), 0.04, 0.07, 0.95, 1.26, 0.46); put(P3("#ff2040"), 0.04, 0.07, 0.95, -1.26, 0.46); put(P3(VIOLET), 2, 0.04, 1.1, 0, 0.09);
+        const alongX = rng.next() < 0.5, swap = { "#8a2350": rng.pick(["#8a2350", "#2a5c86", "#77702c"]) };
+        put(`car_${vary(x, z, 2)}`, x, 0, z, alongX ? 0 : -Math.PI / 2, { swap });
         pool(wet, x, z, 1.7, VIOLET, 0.35, 0.7, alongX ? 0 : Math.PI / 2);
         solid(x, z, alongX ? 1.25 : 0.58, alongX ? 0.58 : 1.25, false, 0.84);
       } else {
-        block(mat("#4b4a66"), x, z, 1.1, 0.8, 1);
-        neon.add(rng.pick([CYAN, YELLOW]), place(Box(1.13, 0.05, 1.03), x, 0.62, z));
-        props.add(dark, place(Box(0.7, 0.06, 0.6), x, 0.8, z));
+        put("tech_crate", x, 0, z, 0, { swap: { [CYAN]: rng.pick([CYAN, YELLOW]) } });
+        solid(x, z, 0.55, 0.5, false, 0.8);
       }
       n--;
     }
@@ -240,54 +221,41 @@ export const NEON = {
       for (const [w, d, x] of [[0.22, 2.6, -0.9], [0.22, 2.6, 0.9], [1.8, 0.22, 0]]) neon.add("#5a4c14", place(new THREE.PlaneGeometry(w, d), x, 0.022, 0, -Math.PI / 2));
       for (const [x, z] of [[-6.5, -3.8], [6.5, -3.8], [-6.5, 3.8], [6.5, 3.8]]) {
         if (!free(x, z, 0.7)) continue;
-        props.add(dark, place(Cyl(0.35, 0.45, 1.5, 8), x, 0.75, z));
-        neon.add("#ff3048", place(Cyl(0.2, 0.2, 0.18, 8), x, 1.6, z));
+        put("beacon", x, 0, z);
         solid(x, z, 0.4, 0.4);
       }
     } else if (room.type === "treasure") { // a data vault in a ring of light
-      block(mat("#3b4068"), 0, 0, 1.1, 0.7, 0.8);
-      neon.add(YELLOW, place(Box(1.14, 0.06, 0.84), 0, 0.5, 0));
+      put("vault", 0, 0, 0);
+      solid(0, 0, 0.55, 0.4, false, 0.7);
       neon.add(YELLOW, place(new THREE.RingGeometry(1.9, 1.98, 40), 0, 0.024, 0, -Math.PI / 2));
       for (let k = 0; k < 4; k++) {
         const a = k * 1.571 + 0.785, x = Math.cos(a) * 2.2, z = Math.sin(a) * 2.2;
-        props.add(dark, place(Box(0.3, 1.4, 0.3), x, 0.7, z, 0, -a, 0));
-        neon.add(CYAN, place(Box(0.32, 0.08, 0.32), x, 1.2, z, 0, -a, 0));
+        put("data_post", x, 0, z, -a);
         solid(x, z, 0.22, 0.22);
       }
       const glow = glowSprite(P.gold, 1.8);
       glow.position.set(0, 1.2, 0);
       group.add(glow);
     } else if (room.type === "shrine") { // a street shrine: a small roof, a screen for a face, offerings of light
-      block(mat("#4b4a66"), 0, -4.2, 1.8, 0.6, 1);
-      props.add(dark, place(Box(1.1, 1.1, 0.7), 0, 1.15, -4.2));
-      props.add(mat("#8a2350"), place(Cyl(0.2, 1.1, 0.4, 4), 0, 1.9, -4.2, 0, Math.PI / 4));
-      neon.add(CYAN, place(new THREE.TorusGeometry(0.26, 0.035, 5, 20), 0, 1.2, -3.83));
-      neon.add(PINK, place(Box(0.28, 0.05, 0.03), 0, 1.2, -3.83));
-      for (const x of [-0.65, 0.65]) neon.add(YELLOW, place(Cyl(0.06, 0.08, 0.2, 7), x, 0.72, -3.85));
+      put("street_shrine", 0, 0, -4.2);
+      solid(0, -4.2, 0.9, 0.5, false, 0.6);
       pool(wet, 0, -3.2, 1.6, CYAN, 0.35);
-    } else if (room.type === "start") { // a painted landing ring
-      neon.add(CYAN, place(new THREE.RingGeometry(1.45, 1.52, 40), 0, 0.024, 0, -Math.PI / 2));
-      for (let k = 0; k < 8; k++) neon.add(PINK, place(Box(0.05, 0.02, 0.3), Math.sin(k * 0.785) * 1.8, 0.02, Math.cos(k * 0.785) * 1.8, 0, k * 0.785));
-    }
+    } else if (room.type === "start") put("neon_ring", 0, 0, 0); // a painted landing ring
     plant(group, neon, M.lit); plant(group, holo, M.holo); plant(group, wet, M.haze);
   },
   ceiling() {},
   // The city round the corner: streets out of every doorway, pavements with stalls and lamps, towers with lit windows
   // rising into the haze, shop signs hung off them, cables overhead and big holograms far off.
-  surround({ P, W, D, T, rng, mat, floor, group, ceiling, room, props }) {
-    const M = materials(), dirs = Object.keys(room.doors), neon = pieces(), far = pieces(), towers = pieces(), holo = pieces(), wet = pieces(), boards = [];
+  surround({ P, W, D, T, rng, mat, floor, group, ceiling, room, put }) {
+    const M = materials(), dirs = Object.keys(room.doors), neon = pieces(), far = pieces(), towers = pieces(), holo = pieces(), wet = pieces(), city = kit(), boards = [];
     floor.add(mat("#1d1c2e"), place(new THREE.PlaneGeometry(140, 140), 0, -0.02, 0, -Math.PI / 2));
-    const road = mat("#2b2a40"), kerb = mat("#3d3c56"), dark = mat("#1f1e2e"), paint = mat("#8f8aa8");
+    const road = mat("#2b2a40"), kerb = mat("#3d3c56"), paint = mat("#8f8aa8");
     for (const dir of dirs) {
       const [ox, oz] = AT[dir], edge = (ox ? W : D) + T, x = ox * (edge + 14), z = oz * (edge + 14);
       floor.add(road, place(new THREE.PlaneGeometry(ox ? 28 : 4, ox ? 4 : 28), x, 0.004, z, -Math.PI / 2));
       for (let q = 1; q < 27; q += 1.8) floor.add(paint, place(new THREE.PlaneGeometry(ox ? 0.9 : 0.13, ox ? 0.13 : 0.9), ox * (edge + q), 0.012, oz * (edge + q), -Math.PI / 2));
-      for (const s of [-1, 1]) { // the gate's lit edges, and a strip of light along each side of the street
-        const gx = ox ? ox * (W + T / 2) : s * 1.28, gz = ox ? s * 1.28 : oz * (D + T / 2);
-        neon.add(CYAN, place(Box(0.05, 3.1, 0.05), gx - ox * 0.27, 1.6, gz - oz * 0.27));
+      for (const s of [-1, 1]) // a strip of light along each side of the street
         neon.add(PINK, place(ox ? Box(27, 0.04, 0.06) : Box(0.06, 0.04, 27), ox ? x : s * 2.05, 0.03, ox ? s * 2.05 : z));
-      }
-      neon.add(YELLOW, place(ox ? Box(0.05, 0.08, 3) : Box(3, 0.08, 0.05), ox * (W + T / 2 - 0.25), 3.4, oz * (D + T / 2 - 0.25)));
     }
     const onRoad = (x, z, r) => dirs.some((dir) => { const [ox, oz] = AT[dir]; return (ox ? Math.abs(z) : Math.abs(x)) < r && (ox ? x * ox : z * oz) > 0; });
     // A lit kerb line round the whole corner, just past the barriers.
@@ -304,11 +272,11 @@ export const NEON = {
       const px = x + (fx * w) / 2, pz = z + (fz * d) / 2, wide = fx ? d : w;
       for (const s of [-1, 1]) if (rng.next() < (near ? 0.7 : 0.35)) (near ? neon : far).add(rng.pick(NEONS), place(Box(0.09, h * 0.92, 0.09), fx ? px + fx * 0.04 : px + (s * w) / 2, h / 2, fx ? pz + (s * d) / 2 : pz + fz * 0.04)); // lit corners
       if (near) {
-        const c2 = rng.pick(NEONS), y0 = 2.1 + rng.next() * 0.3, ry = fx ? fx * Math.PI / 2 : fz > 0 ? 0 : Math.PI;
-        neon.add(c2, place(fx ? Box(0.9, 0.07, wide * 0.8) : Box(wide * 0.8, 0.07, 0.9), px + fx * 0.45, y0, pz + fz * 0.45)); // a shop's awning and lit front
-        neon.add("#4a2f52", place(fx ? Box(0.06, 1.7, wide * 0.7) : Box(wide * 0.7, 1.7, 0.06), px + fx * 0.02, 1, pz + fz * 0.02));
+        const k = rng.int(0, 1), c2 = k ? CYAN : PINK, y0 = 2.4, ry = fx ? fx * Math.PI / 2 : fz > 0 ? 0 : Math.PI;
+        put(`shop_${k}`, px, 0, pz, ry, { sx: (wide * 0.94) / 3, to: city });
+        if (h < 10) put("rooftop", x, h * (towers.gs.at(-1).attributes.position.getY(0) > h + 0.01 ? 1.245 : 1), z, ry, { s: 0.75, to: city });
         pool(wet, px + fx * 1.4, pz + fz * 1.4, 2.2, c2, 0.4);
-        boards.push([px + fx * 0.12, y0 + 0.85, pz + fz * 0.12, Math.min(3.4, wide * 0.8), ry, 0, rng.int(0, 7)]);
+        boards.push([px + fx * 0.2, y0 + 0.65, pz + fz * 0.2, Math.min(3.4, wide * 0.8), ry, 0, rng.int(0, 7)]);
         if (h > 7) boards.push([px + fx * 0.6 + (fx ? 0 : wide * 0.38), 5.4, pz + fz * 0.6 + (fx ? wide * 0.38 : 0), 3, fx ? 0 : Math.PI / 2, Math.PI / 2, rng.int(0, 7)]); // hung upright, out over the street
       }
     };
@@ -324,10 +292,8 @@ export const NEON = {
     for (let i = 0; i < 26; i++) {
       const along = rng.next() < 0.6, s = rng.next() < 0.5 ? -1 : 1, x = along ? (rng.next() * 2 - 1) * (W + 2) : s * (W + 2.7 + rng.next() * 1.4), z = along ? s * (D + 2.3 + rng.next() * 1.4) : (rng.next() * 2 - 1) * (D + 1);
       if (onRoad(x, z, 2.6)) continue;
-      const k = i % 3, ry = rng.next() * 0.3;
-      if (k === 0) { props.add(dark, place(Box(1, 0.9, 0.7), x, 0.45, z, 0, ry)); neon.add(rng.pick(NEONS), place(Box(1.04, 0.05, 0.74), x, 0.78, z, 0, ry)); }
-      else if (k === 1) props.add(kerb, place(Cyl(0.28, 0.24, 0.8, 9), x, 0.4, z));
-      else { props.add(dark, place(Cyl(0.08, 0.1, 0.8, 7), x, 0.4, z)); neon.add(YELLOW, place(Cyl(0.085, 0.085, 0.1, 7), x, 0.72, z)); }
+      const k = i % 3, out = along ? (s < 0 ? 0 : Math.PI) : -s * Math.PI / 2; // facing the room
+      put(["food_stall", "trash", "bollard"][k], x, 0, z, k ? x : out, { s: k ? 1 : 0.9 });
     }
     // Far holograms: tall see-through screens of drifting bars.
     for (const [x, z, ry] of [[-15, -21, 0.45], [17, -19, -0.5], [-24, 9, 1.35], [23, 13, -1.8], [3, 24, 3.1]]) {
@@ -337,6 +303,6 @@ export const NEON = {
     }
     plant(group, neon, M.lit); plant(group, wet, M.haze);
     // From straight above only the street shows: whatever is tall goes with the ceiling.
-    plant(ceiling, towers, M.tower); plant(ceiling, far, M.lit); plant(ceiling, holo, M.holo); signs(ceiling, boards);
+    city.build(ceiling); plant(ceiling, towers, M.tower); plant(ceiling, far, M.lit); plant(ceiling, holo, M.holo); signs(ceiling, boards);
   },
 };
