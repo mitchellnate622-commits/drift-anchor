@@ -59,7 +59,7 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   if (id == 1) r = vec3(-1.05 * e - sw * 0.15 * rest, 0.15 * e, 0.0);
   else if (id == 2) r = vec3(sw * 0.25 * rest, -0.6 * e, -1.25 * e);
   else if (id == 3 || id == 4) {
-    off = vec3(0.15, 0.15 + 0.08 * snap, 0.12) * e;
+    off = mix(vec3(0.06, -0.28, -0.23), vec3(0.15, 0.15 + 0.08 * snap, 0.12), e); // held low in the fist, raised for the shot
     float v = 1.0 - 2.0 * abs(p.y - uPivots[4].y); // 1 at the string's middle, 0 at the tips
     if (id == 4) off.z -= (act == 5 ? 0.3 * e : -0.06 * sin(t * 40.0) * snap) * v;
   }

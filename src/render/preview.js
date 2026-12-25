@@ -31,9 +31,11 @@ function show(kind) {
       grp.add(im);
     }
     g.computeBoundingBox();
-    const b = g.boundingBox, size = b.getSize(new THREE.Vector3()).multiplyScalar(t.scale);
+    const b = g.boundingBox, p = g.attributes.position;
+    let r = 0; // how far it reaches from the axis it turns about
+    for (let i = 0; i < p.count; i++) r = Math.max(r, Math.hypot(p.getX(i), p.getZ(i)));
     grp.scale.setScalar(t.scale);
-    grp.userData = { cy: b.getCenter(new THREE.Vector3()).y * t.scale, size: Math.max(size.x, size.y, size.z) };
+    grp.userData = { cy: b.getCenter(new THREE.Vector3()).y * t.scale, size: (Math.max(b.max.y - b.min.y, r * 2) + 0.08) * t.scale }; // and the ink line
     groups.set(kind, grp);
   }
   const grp = groups.get(kind), { cy, size } = grp.userData;

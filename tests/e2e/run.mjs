@@ -24,6 +24,7 @@ async function fight(page, h, view) {
   await h.waitReady();
   await page.evaluate((view) => {
     const g = window.__game;
+    g.godMode(true); // this is about hitting them
     g.spawn("knight", 3); g.spawn("gargoyle", 2); g.spawn("archer", 2);
     // The given view, turned toward the enemies' centroid so "stick up" points at them.
     const es = g.enemies(), me = g.hero();
@@ -473,7 +474,7 @@ const scenarios = {
       document.querySelector("#overlay .dialog[data-kind=intro]") && document.querySelector("#overlay").click();
       return { entered: R.enterDoor(d), hp: G.enemies().map((e) => [e.maxHp, Math.round(ENEMIES[e.kind].hp * 1.25)]) };
     });
-    assert(fight.entered && fight.hp.length > 0 && fight.hp.every(([got, want]) => got === want), `world 2 enemies have 1.25x health: ${JSON.stringify(fight)}`);
+    assert(fight.entered && fight.hp.length > 0 && fight.hp.every(([got, want]) => got === want || Math.abs(got - want * 1.7) <= 1), `world 2 enemies have 1.25x health (an elite 1.7x that): ${JSON.stringify(fight)}`);
     const tokens0 = await g(() => window.__game.save().tokens);
     for (const next of [2, 3]) { // the second and third bosses, a rift each, then the fourth world's
       await toBoss();

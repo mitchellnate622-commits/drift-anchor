@@ -10,6 +10,7 @@ import bpy
 import bmesh
 from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
+from mathutils.geometry import tessellate_polygon
 
 PI = math.pi
 
@@ -280,6 +281,10 @@ class Model:
                         seen[key] = len(P)
                         P.append(m.v[i]); N.append(nr); C.append(c); Q.append(part + (16 if glow else 0))
                     ids.append(seen[key])
-                for i in range(1, len(ids) - 1):
-                    T.append((ids[0], ids[i], ids[i + 1]))
+                if len(ids) < 5:
+                    T += [(ids[0], ids[i], ids[i + 1]) for i in range(1, len(ids) - 1)]
+                    continue
+                for t in tessellate_polygon([[m.v[i] for i in q]]):  # a notched outline is no fan
+                    a, b, c = (m.v[q[i]] for i in t)
+                    T.append(tuple(ids[i] for i in (t if (b - a).cross(c - a).dot(fn[fi]) > 0 else t[::-1])))
         return P, N, C, Q, T

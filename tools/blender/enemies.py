@@ -249,7 +249,7 @@ def archer():
     return k
 
 
-def wing(x, base, span, drop, n=4, thick=0.012, lift=0.35, chord=0.42):
+def wing(x, base, span, drop, n=4, thick=0.012, lift=0.35, chord=0.42, k=3):
     """A bat's wing on the side x: finger bones from the wrist, skin hung between them. -> (bones, skin)"""
     b = Vector(base)
     wrist = b + Vector((span * 0.36 * x, span * lift, -0.03))
@@ -265,7 +265,7 @@ def wing(x, base, span, drop, n=4, thick=0.012, lift=0.35, chord=0.42):
             o = wrist if q is not tips[-1] else wrist + (b - wrist) * u
             sag = math.sin(PI * u) * v
             return o + (e - o) * (v * (1 - 0.2 * math.sin(PI * u))) + Vector((0, -0.06 * span * sag, 0))
-        skin = skin + sheet(f, 3, 3, thick)
+        skin = skin + sheet(f, k, k, thick)
     return bones, skin
 
 
@@ -299,14 +299,14 @@ def gargoyle():
 def bat():
     k = Model()
     fur, belly, skin, eye = "#6d5a7c", "#a894b4", "#b08fbc", "#ff5a5a"
-    k.add(fur, melt([(ball(0.13, 10, 8, 1, 0.95, 1.25).at(0, 0.2, -0.02), fur), (ball(0.1, 10, 8).at(0, 0.245, 0.12), fur), (ball(0.09, 8, 6).at(0, 0.165, 0.04), belly), (tube([(0, 0.235, 0.18), (0, 0.225, 0.225)], [0.05, 0.035], 7), belly)], 0.016, 420, 2))
+    k.add(fur, melt([(ball(0.13, 10, 8, 1, 0.95, 1.25).at(0, 0.2, -0.02), fur), (ball(0.1, 10, 8).at(0, 0.245, 0.12), fur), (ball(0.09, 8, 6).at(0, 0.165, 0.04), belly), (tube([(0, 0.235, 0.18), (0, 0.225, 0.225)], [0.05, 0.035], 7), belly)], 0.016, 260, 2))
     for x in (-1, 1):
         ear = sheet(lambda u, v, x=x: (x * (0.065 + 0.05 * v) + (u - 0.5) * 0.09 * (1 - v ** 1.6), 0.31 + 0.15 * v, 0.09 - 0.03 * math.sin(PI * u)), 3, 3, 0.012)
         k.add(fur, ear)
         k.add(eye, ball(0.021, 7, 5).at(0.045 * x, 0.262, 0.205), 0, True)
         k.add("#f2ead8", horn([(0.018 * x, 0.205, 0.225), (0.018 * x, 0.17, 0.23)], 0.009, 4))
         k.add("#3a2c44", horn([(0.05 * x, 0.1, -0.05), (0.055 * x, 0.05, -0.02), (0.05 * x, 0.03, 0.02)], 0.014, 4))
-        b, s = wing(x, (0.07 * x, 0.22, 0.02), 0.52, 0.16, 4, 0.008, 0.22, 0.24)
+        b, s = wing(x, (0.07 * x, 0.22, 0.02), 0.52, 0.16, 4, 0.008, 0.22, 0.24, 2)
         k.add(fur, b, 1 if x < 0 else 2)
         k.add(skin, s, 1 if x < 0 else 2)
     return k
@@ -399,7 +399,7 @@ def goblin_head(k, y, z, s, skin, dark, ivory, ears=1.0):  # shared by the raide
     src = [(ball(0.165 * s, 12, 9, 1.12, 0.92, 1).at(0, y, z), skin), (ball(0.11 * s, 10, 7, 1.25, 0.6, 1.1).at(0, y - 0.095 * s, z + 0.07 * s), skin), (tube([(0, y - 0.01 * s, z + 0.14 * s), (0, y - 0.05 * s, z + 0.27 * s), (0, y - 0.095 * s, z + 0.31 * s)], [0.036 * s, 0.04 * s, 0.024 * s], 8), skin)]
     for x in (-1, 1):
         src += [(tube([(0.015 * s * x, y + 0.03 * s, z + 0.155 * s), (0.12 * s * x, y + 0.075 * s, z + 0.11 * s)], 0.028 * s, 6), skin), (ball(0.045 * s, 7, 5).at(0.09 * s * x, y - 0.045 * s, z + 0.12 * s), skin)]
-    m = melt(src, 0.017 * s, 620, 2)
+    m = melt(src, 0.017 * s, 400, 2)
     k.add(skin, m)
     for x in (-1, 1):
         a = Vector((0.14 * s * x, y + 0.02 * s, z))
@@ -416,7 +416,7 @@ def goblin():
     k = Model()
     skin, cloth, dark, steel, ivory, hide = "#6e9a3c", "#6b4527", "#1e1a1c", "#b9bcc4", "#efe6cf", "#8a6a42"
     goblin_head(k, 1.0, 0.04, 1.2, skin, dark, ivory)
-    k.add(skin, melt([(ball(0.185, 11, 8, 1, 1, 0.85).at(0, 0.6, 0.02), "#8db552"), (ball(0.2, 11, 8, 1.1, 0.75, 0.8).at(0, 0.76, -0.01), skin), (tube([(0, 0.78, 0), (0, 0.92, 0.03)], [0.09, 0.08], 8), skin)], 0.024, 420, 3))
+    k.add(skin, melt([(ball(0.185, 11, 8, 1, 1, 0.85).at(0, 0.6, 0.02), "#8db552"), (ball(0.2, 11, 8, 1.1, 0.75, 0.8).at(0, 0.76, -0.01), skin), (tube([(0, 0.78, 0), (0, 0.92, 0.03)], [0.09, 0.08], 8), skin)], 0.024, 260, 3))
     k.add(cloth, sheet(lambda u, v: (lambda a, r: (math.sin(a) * r, 0.54 - 0.24 * v + 0.05 * abs(math.sin(u * 13)) * (v > 0.9), math.cos(a) * r * 0.85))(2 * PI * u, 0.19 + 0.06 * v), 12, 3, 0.015))
     k.add(hide, lathe([(0.19, 0.5), (0.21, 0.53), (0.19, 0.565)], 12, kz=0.85))
     k.add(hide, tube([(-0.17, 0.86, 0.05), (0.0, 0.7, 0.18), (0.16, 0.55, 0.1)], [(0.03, 0.012)] * 3, 4) + box(0.09, 0.09, 0.06, 0.02).at(-0.17, 0.47, 0.13))
@@ -555,22 +555,22 @@ def golem():
 def beetle():
     k = Model()
     shell, light, belly, dark, thorn, glow = "#2f5a4a", "#3f7a5e", "#1c2a22", "#151a16", "#a8b86a", "#d8ff5a"
-    k.add(belly, ball(0.24, 12, 7, 1, 0.5, 1.4).at(0, 0.17, -0.04))
+    k.add(belly, ball(0.24, 8, 4, 1, 0.5, 1.4).at(0, 0.17, -0.04))
     for x in (-1, 1):  # two wing cases with a seam, ridged
-        k.add(shell, sheet(lambda u, v, x=x: (x * (0.012 + 0.275 * math.sin(u * PI / 2) * math.sin(PI * (0.1 + 0.88 * v)) ** 0.6), 0.17 + 0.21 * math.cos(u * PI / 2) * math.sin(PI * (0.14 + 0.8 * v)) ** 0.7 + 0.008 * math.cos(u * 18), 0.17 - 0.58 * v), 8, 8, 0.022))
+        k.add(shell, sheet(lambda u, v, x=x: (x * (0.012 + 0.275 * math.sin(u * PI / 2) * math.sin(PI * (0.1 + 0.88 * v)) ** 0.6), 0.17 + 0.21 * math.cos(u * PI / 2) * math.sin(PI * (0.14 + 0.8 * v)) ** 0.7 , 0.17 - 0.58 * v), 4, 6, 0.022))
         for i, (px, pz) in enumerate(((0.12, 0.05), (0.15, -0.14), (0.1, -0.3))):
             y = 0.17 + 0.2 * math.cos(math.asin(min(1, px / 0.27)))
-            k.add(thorn, horn([(px * x, y - 0.02, pz), (px * 1.15 * x, y + 0.07, pz - 0.03), (px * 1.3 * x, y + 0.13, pz - 0.1)], 0.034, 5))
-        k.add(glow, ball(0.032, 8, 5, 1, 0.5, 1.5).at(0.17 * x, 0.312, -0.03, rz=-0.6 * x) + ball(0.022, 7, 5, 1, 0.5, 1.4).at(0.17 * x, 0.29, -0.22, rz=-0.6 * x), 0, True)
-        k.add(glow, ball(0.024, 7, 5).at(0.085 * x, 0.235, 0.47), 0, True)
-        k.add(dark, horn(bez((0.07 * x, 0.16, 0.47), (0.17 * x, 0.14, 0.6), (0.03 * x, 0.12, 0.68), 5), 0.032, 6))
-        k.add(dark, horn(bez((0.05 * x, 0.25, 0.48), (0.12 * x, 0.38, 0.55), (0.2 * x, 0.36, 0.7), 5), 0.012, 4))
+            k.add(thorn, horn([(px * x, y - 0.02, pz), (px * 1.15 * x, y + 0.07, pz - 0.03), (px * 1.3 * x, y + 0.13, pz - 0.1)], 0.034, 4))
+        k.add(glow, ball(0.032, 6, 3, 1, 0.5, 1.5).at(0.17 * x, 0.312, -0.03, rz=-0.6 * x) + ball(0.022, 5, 3, 1, 0.5, 1.4).at(0.17 * x, 0.29, -0.22, rz=-0.6 * x), 0, True)
+        k.add(glow, ball(0.024, 6, 4).at(0.085 * x, 0.235, 0.47), 0, True)
+        k.add(dark, horn(bez((0.07 * x, 0.16, 0.47), (0.17 * x, 0.14, 0.6), (0.03 * x, 0.12, 0.68), 3), 0.032, 4))
+        k.add(dark, horn(bez((0.05 * x, 0.25, 0.48), (0.12 * x, 0.38, 0.55), (0.2 * x, 0.36, 0.7), 3), 0.012, 3))
         for j, z in enumerate((-0.22, 0.0, 0.2)):
             f = (j - 1) * 0.1
-            k.add(dark, tube([(0.16 * x, 0.15, z), (0.33 * x, 0.24, z + f * 0.6), (0.41 * x, 0.1, z + f * 1.3), (0.46 * x, 0.0, z + f * 1.7)], [0.028, 0.03, 0.02, 0.006], 5), 1 if x < 0 else 2)
-    k.add(light, sheet(lambda u, v: (math.sin((u - 0.5) * 3) * (0.215 - 0.05 * v), 0.17 + math.cos((u - 0.5) * 3) * (0.17 - 0.04 * v), 0.15 + 0.2 * v), 10, 3, 0.025))
-    k.add(shell, ball(0.125, 10, 7, 1.1, 0.75, 1).at(0, 0.19, 0.4))
-    k.add(thorn, horn(bez((0, 0.26, 0.42), (0, 0.38, 0.56), (0, 0.52, 0.55), 5), 0.045, 6))  # a horn on its nose
+            k.add(dark, tube([(0.16 * x, 0.15, z), (0.33 * x, 0.24, z + f * 0.6), (0.41 * x, 0.1, z + f * 1.3), (0.46 * x, 0.0, z + f * 1.7)], [0.028, 0.03, 0.02, 0.006], 4), 1 if x < 0 else 2)
+    k.add(light, sheet(lambda u, v: (math.sin((u - 0.5) * 3) * (0.215 - 0.05 * v), 0.17 + math.cos((u - 0.5) * 3) * (0.17 - 0.04 * v), 0.15 + 0.2 * v), 7, 2, 0.025))
+    k.add(shell, ball(0.125, 8, 5, 1.1, 0.75, 1).at(0, 0.19, 0.4))
+    k.add(thorn, horn(bez((0, 0.26, 0.42), (0, 0.38, 0.56), (0, 0.52, 0.55), 4), 0.045, 5))  # a horn on its nose
     return k
 
 
@@ -669,7 +669,7 @@ def gunner():
 def drone():
     k = Model()
     shell, grey, dark, bl, pink, cyan = "#c9ced8", "#8d95a6", "#22232e", "#5a6070", "#ff2f8e", "#38ecff"
-    k.add(shell, melt([(ball(0.22, 14, 9, 1.05, 0.62, 1.2).at(0, 0.32, -0.02), shell), (box(0.2, 0.1, 0.34, 0.03).at(0, 0.36, -0.12), shell)], 0.028, 420, 3))
+    k.add(shell, melt([(ball(0.22, 14, 9, 1.05, 0.62, 1.2).at(0, 0.32, -0.02), shell), (box(0.2, 0.1, 0.34, 0.03).at(0, 0.36, -0.12), shell)], 0.028, 280, 3))
     k.add(dark, box(0.24, 0.08, 0.42, 0.03, bot=(0.7, 0.8)).at(0, 0.2, -0.03))
     k.add(grey, lathe([(0.1, 0), (0.135, 0.02), (0.14, 0.07), (0.115, 0.1), (0.095, 0.085)], 14).at(0, 0.3, 0.17, rx=PI / 2))
     k.add(dark, lathe([(0.1, 0), (0.1, 0.02), (0, 0.022)], 14).at(0, 0.3, 0.235, rx=PI / 2))
@@ -681,8 +681,8 @@ def drone():
     k.add(dark, box(0.012, 0.13, 0.1, 0.004, top=(1, 0.5)).at(0, 0.48, -0.2) + tube([(0.07, 0.44, -0.15), (0.08, 0.62, -0.2)], [0.008, 0.004], 4))
     for x in (-1, 1):
         k.add(dark, tube([(0.18 * x, 0.36, 0), (0.34 * x, 0.4, 0)], [(0.05, 0.03), (0.036, 0.022)], 7))
-        k.add(shell, lathe([(0.2, 0.33), (0.225, 0.335), (0.235, 0.37), (0.225, 0.405), (0.2, 0.41), (0.19, 0.37), (0.2, 0.33)], 18).at(0.52 * x))
-        k.add(cyan, ring(0.236, 0.008, 18, 4).at(0.52 * x, 0.37), 0, True)
+        k.add(shell, lathe([(0.2, 0.33), (0.225, 0.335), (0.235, 0.37), (0.225, 0.405), (0.2, 0.41), (0.19, 0.37), (0.2, 0.33)], 12).at(0.52 * x))
+        k.add(cyan, ring(0.236, 0.008, 12, 3).at(0.52 * x, 0.37), 0, True)
         k.add(dark, box(0.38, 0.018, 0.03).at(0.52 * x, 0.335) + lathe([(0.04, 0.32), (0.05, 0.35), (0.03, 0.4), (0, 0.41)], 9).at(0.52 * x))
         for a in (0, PI / 2):
             k.add(bl, box(0.35, 0.008, 0.045, 0.0).warp(lambda p: Vector((p.x, p.y + p.z * (0.35 if p.x > 0 else -0.35), p.z))).at(0.52 * x, 0.385, 0, ry=a), 1 if x < 0 else 2)

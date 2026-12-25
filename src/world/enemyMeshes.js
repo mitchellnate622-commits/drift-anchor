@@ -2,21 +2,24 @@ import * as THREE from "three";
 
 // The enemies' bodies, modelled in Blender (tools/blender) and packed into assets/enemies.bin (its layout: build.py).
 // Read once, before anything is built: enemyMesh(kind) is a geometry like world/merge.js makes, with aPart per vertex.
+const URL_ = new URL("../../assets/enemies.bin?v=f53620e6", import.meta.url); // v: written by build.py, so a browser never pairs this code with an older file
 async function read() {
-  const url = new URL("../../assets/enemies.bin", import.meta.url);
   for (let tries = 0; ; tries++) {
     try {
-      const r = await fetch(url);
+      const r = await fetch(URL_, { cache: tries ? "reload" : "default", signal: AbortSignal.timeout(20000) });
       if (!r.ok) throw new Error(`enemies.bin: ${r.status}`);
-      return await r.arrayBuffer();
+      const buf = await r.arrayBuffer(), start = 4 + new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, start - 4)));
+      if (buf.byteLength !== start + head.size) throw new Error("enemies.bin: cut short");
+      return { buf, start, HEAD: head.kinds };
     } catch (e) {
-      if (tries === 3) throw e;
-      await new Promise((ok) => setTimeout(ok, 600 * (tries + 1))); // a dropped connection
+      if (tries < 3) { await new Promise((ok) => setTimeout(ok, 600 * (tries + 1))); continue; } // a dropped connection
+      const p = document.getElementById("loading");
+      if (p) p.textContent = "Could not load the game. Check your connection and reload.";
+      throw e;
     }
   }
 }
-const buf = await read(), start = 4 + new DataView(buf).getUint32(0, true);
-const HEAD = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, start - 4)));
+const { buf, start, HEAD } = await read();
 const pad = (n) => n + (-n & 3);
 
 export function enemyMesh(kind) {
