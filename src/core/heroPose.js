@@ -60,8 +60,9 @@ function runLayer(q, t, ph, speed, turn) {
   q.lShin.x = Math.max(0, -Math.cos(ph)) * amp * 1.1; q.rShin.x = Math.max(0, Math.cos(ph)) * amp * 1.1;
   q.lArm.x = -sw * 0.7; q.lFore.x = -0.3 - 0.3 * speed;
   q.rArm.x = sw * 0.12 - 0.5; q.rArm.z = 0.35; q.rFore.x = -0.7; // two-handed middle guard: hands at the belly, blade up and forward
-  q.spine.y = Math.sin(ph) * 0.12 * speed;
-  q.spine.x = 0.02 * Math.sin(t * 1.6);
+  q.hips.y = -0.1 * Math.sin(ph) * speed; q.hips.z = 0.05 * Math.cos(ph) * speed; // the hips roll over the planted leg, the chest turns against them
+  q.spine.y = Math.sin(ph) * 0.22 * speed; q.spine.z = -q.hips.z;
+  q.spine.x = 0.035 * Math.sin(t * 1.6);
   q.head.x = -q.lean * 0.5;
   q.coat.x = 0.15 + 0.5 * speed + 0.1 * Math.sin(ph * 0.5);
   q.scarf.x = 0.2 + 0.9 * speed; q.scarf.z = 0.2 * Math.sin(t * 5);
@@ -363,6 +364,10 @@ export function heroPose(s, out) {
   const ready = s.ready ?? 0;
   runLayer(out, t, phase, speed, turn);
   guard(kit, out, sw, ready);
+  const rest = 1 - speed; // standing: the weight goes from leg to leg, the eyes wander
+  out.hips.z += 0.03 * rest * Math.sin(t * 0.8); out.spine.z -= 0.035 * rest * Math.sin(t * 0.8);
+  out.head.y += 0.22 * rest * (1 - ready) * Math.sin(t * 0.47) * Math.sin(t * 0.31); out.head.x += 0.04 * rest * Math.sin(t * 1.6 + 0.6);
+  out.lean += 0.3 * (s.push ?? 0); // into a start, back against a stop
 
   let slashW = 0; // how much an air slash owns the legs
   if (action !== "none") {
@@ -402,7 +407,7 @@ export function heroPose(s, out) {
       q.lThigh.x = k; q.rThigh.x = -0.8 * k; q.lShin.x = k;
       q.lArm.x = 0.8 * k; q.rArm.x = 0.8 * k; q.scarf.x += 0.8 * k; q.coat.x += 0.6 * k;
     } else if (action === "skill") {
-      q.hips.y = TAU * clamp(p, 0, 1);
+      q.hips.y += TAU * clamp(p, 0, 1);
       q.rArm.z = -1.5; q.lArm.z = 1.5; q.rArm.x = -0.2; q.lArm.x = -0.2;
       q.coat.z = 0.6; q.scarf.z = 0.8; q.lThigh.x = 0.2; q.rThigh.x = -0.2;
     }
@@ -479,4 +484,19 @@ export function crossfade(from, out, k) {
     b.x += w * (a.x - b.x); b.y += w * dy; b.z += w * (a.z - b.z);
   }
   return out;
+}
+
+// Cloth and tails come after the body: the coat and scarf hang on damped springs, so they lag, swing past and settle.
+// w: a createSway(), kept from frame to frame; turn: rad/s.
+export const createSway = () => ({ coat: { x: 0, z: 0, vx: 0, vz: 0 }, scarf: { x: 0, z: 0, vx: 0, vz: 0 }, on: false });
+export function sway(q, w, dt, turn) {
+  const h = Math.min(dt, 1 / 30);
+  for (const name of ["coat", "scarf"]) {
+    const c = q[name], s = w[name], k = name === "coat" ? 130 : 80, d = name === "coat" ? 10 : 7, z = c.z - clamp(turn * 0.05, -0.45, 0.45);
+    if (!w.on) { s.x = c.x; s.z = z; }
+    s.vx += ((c.x - s.x) * k - s.vx * d) * h; s.vz += ((z - s.z) * k - s.vz * d) * h;
+    c.x = s.x += s.vx * h; c.z = s.z += s.vz * h;
+  }
+  w.on = true;
+  return q;
 }

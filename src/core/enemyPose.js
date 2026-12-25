@@ -1,7 +1,8 @@
 import { ENEMIES, BOSS, BOSSES } from "./combat.js";
 
 export const ACTIONS = { none: 0, windup: 1, strike: 2, recover: 3, swoop: 4, draw: 5, slam: 6, sweep: 7, stagger: 8, die: 9, flop: 10, curl: 11 };
-const A = ACTIONS, DIE = 0.35, STAGGER = 0.6, SHOT_REC = 0.25, STRIKE = 0.15, KREC = 0.7;
+export const DIE = 0.5; // s from the last hit to the burst of Motes
+const A = ACTIONS, STAGGER = 0.6, SHOT_REC = 0.25, STRIKE = 0.15, KREC = 0.7;
 // Fliers flap at a set pace while they move (hovering too); walkers' legs follow the ground they actually cover.
 const FLAP = { gargoyle: ENEMIES.gargoyle.speed * 0.6, bat: ENEMIES.bat.speed * 0.6, drone: 6 };
 const STRIDE = 2.5, STEP_MAX = 0.5; // walk radians per world unit travelled; a jump past STEP_MAX (spawn, blink) is no step

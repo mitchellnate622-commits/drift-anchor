@@ -3,8 +3,10 @@ import { toonMaterial, outlineFor } from "../render/toon.js";
 import { STYLES } from "../render/styles.js";
 import { kit, place, mergeGeometries } from "./merge.js";
 import { prop, PAINTED, LIT } from "./bodies.js";
+import { createCards, addFire } from "../render/cards.js";
 
 // Room space: centered on the origin, x in [-9, 9], z in [-6, 6], north = -z. Walls stand outside that box.
+const FLAME = new THREE.Color("#ff4a0c");
 const W = 9, D = 6, T = 0.6, BODY = 6.0, MERLON = 0.4, GAP = 1.2, DOOR_H = 2.6;
 export const CEILING_Y = BODY; // main.js hides the ceiling when the camera rises above it (top-down view)
 export const ROOM_W = W, ROOM_D = D; // the room's half-size: the camera stays inside it
@@ -55,6 +57,13 @@ export function buildRoom(room, world, rng) {
     if (plain) pile.add(PAINTED, at(plain));
     if (lit) (pile === roof || pile === to ? pile : bare).add(LIT, at(lit));
   };
+  // A living fire s m high. Its light and glow, if it has them, flicker with it.
+  let cards = null;
+  const burning = [];
+  const flame = (x, y, z, s, light, glow) => {
+    addFire(cards ??= createCards(48), x, y, z, s, FLAME);
+    if (light) burning.push({ light, glow, power: light.intensity, size: glow.scale.x, at: x * 3 + z });
+  };
   // Turns a piece on the wall round (cx, cz) to face the room.
   const facing = (cx, cz, alongX) => (alongX ? (cz > 0 ? Math.PI : 0) : cx > 0 ? -Math.PI / 2 : Math.PI / 2);
   // A wall from pieces `wide` m wide, stretched to fit: name(i, middle along the wall, alongX) picks each. For world.wall.
@@ -80,7 +89,7 @@ export function buildRoom(room, world, rng) {
   // Whatever joins the ceiling group is hidden while the camera is above it (main.js), so the top-down view stays open.
   const ceiling = new THREE.Group();
   group.add(ceiling);
-  const ctx = { P, rng, room, W, D, T, BODY, mat, group, ceiling, floor, roof, lights, solids, solid, gapTo, put, wallRun, trim };
+  const ctx = { P, rng, room, W, D, T, BODY, mat, group, ceiling, floor, roof, lights, solids, solid, gapTo, put, wallRun, trim, flame };
   for (const [dir, [alongX, c]] of Object.entries(SIDES)) {
     const L = alongX ? W + T : D; // north and south walls run long to close the corners
     const door = room.doors[dir] !== undefined;
@@ -254,10 +263,20 @@ export function buildRoom(room, world, rng) {
   props.build(group, { outline: { color: ink, thickness: 0.03 }, cast: true });
   bare.build(group);
   floor.build(group, { receive: true });
+  if (cards) { cards.end(); group.add(cards.mesh); }
 
   const spawnPoints = [];
   for (let x = -7; x <= 7; x++) for (let z = -4; z <= 4; z++)
     if (Math.hypot(x, z) >= 4 && !solids.some((b) => gapTo(b, x, z) < (b.wall ? 2 : 1.2))) spawnPoints.push({ x, z });
+
+  // t: seconds. Small, slow steps: a hard flicker would strobe the whole room.
+  const flicker = (t) => {
+    for (const { light, glow, power, size, at } of burning) {
+      const k = 1 + 0.07 * Math.sin(t * 7.3 + at) + 0.05 * Math.sin(t * 12.1 + at * 2);
+      light.intensity = power * k;
+      glow.scale.setScalar(size * (0.5 + 0.5 * k));
+    }
+  };
 
   // Frees only what this room created. Shared toon/outline materials, the shared sprite geometry
   // and the glow texture stay cached for the next room.
@@ -273,5 +292,5 @@ export function buildRoom(room, world, rng) {
     rockMesh?.material.dispose();
     for (const l of lights) group.remove(l);
   };
-  return { group, ceiling, passages, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids, lights, dispose };
+  return { group, ceiling, passages, size: { w: 18, d: 12 }, doors, walls, spawnPoints: rng.shuffle(spawnPoints), solids, lights, flicker, dispose };
 }

@@ -90,6 +90,7 @@ export const RUIN = {
   },
   ambient: { sky: "#e6d0f2", ground: "#7a4a58", intensity: 1.7 }, // light scattered by the mist
   sun: { color: "#ffd8c8", dir: [0.4, 1, 0.25], intensity: 2.4 }, // a low rose sun through it
+  dust: "#c2767a", // what a footfall kicks up
   fog: [9, 40],
   danger: [1, 0.85, 0.3], // warning rings in gold: the usual red would be lost on red leaves
   enemies: ["goblin", "mage", "golem", "beetle"],

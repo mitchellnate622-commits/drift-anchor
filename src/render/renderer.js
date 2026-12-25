@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { STYLES } from "./styles.js";
 import { heroUniforms } from "./toon.js";
+import { cardTime } from "./cards.js";
 
 const FULL_VERT = "varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }";
 const STYLE_FRAG = `
@@ -100,9 +101,10 @@ export function createRenderer(canvas, quality = "medium") {
       heroUniforms.resolution.value.copy(buf);
     },
     renderShadows() { three.shadowMap.needsUpdate = true; },
-    // `time` is unused for now: the grain is deliberately static.
+    // time (s) drives the flames; the grain is deliberately static.
     render(world, hero, camera, style = "medieval", time = 0) {
       const s = STYLES[style];
+      cardTime.value = time % 1000;
       uniforms.grade.value.fromArray(s.grade);
       uniforms.grain.value = s.grain;
       uniforms.vignette.value = s.vignette;

@@ -23,6 +23,7 @@ export const MEDIEVAL = {
   sun: { color: "#ffcf8a", dir: [0.45, 1, 0.35], intensity: 2.6 },
   enemies: ["knight", "gargoyle", "archer"],
   boss: "hollow_regent",
+  dust: "#c79a72", // what a footfall kicks up
   fog: [24, 60],
   // Room hooks (world/room.js builds the shared shell and calls these in order; ctx carries its helpers).
   gate: "keep_gate", arch: "keep_arch",
@@ -46,7 +47,7 @@ export const MEDIEVAL = {
     if (rng.next() < 0.5) for (const x of [-3, 3]) banner(x, D - 0.05, Math.PI);
   },
   // Two braziers (the room's 2 point lights) and the room type's props.
-  props({ P, rng, room, group, lights, solids, solid, gapTo, put, trim }) {
+  props({ P, rng, room, group, lights, solids, solid, gapTo, put, trim, flame }) {
     // Always two braziers, so every room has the same light count and shares compiled programs.
     const spots = rng.pick([[[-2.8, -4.4], [2.8, -4.4]], [[-2.8, 4.4], [2.8, 4.4]], [[-5.5, -3.4], [5.5, 3.4]], [[-5.5, 3.4], [5.5, -3.4]]]);
     for (const [x, z] of spots) {
@@ -57,6 +58,7 @@ export const MEDIEVAL = {
       light.position.set(x, 1.9, z);
       group.add(glow, light);
       lights.push(light);
+      flame(x, 1.14, z, 0.72, light, glow);
       solid(x, z, 0.45, 0.45);
     }
 
@@ -87,6 +89,7 @@ export const MEDIEVAL = {
       group.add(glow);
     } else if (room.type === "shrine") {
       put("keep_altar", 0, 0, -4.2);
+      for (const [cx, h] of [[-1.05, 0.26], [-0.86, 0.16], [1.03, 0.2], [0.84, 0.3]]) flame(cx, 1 + h, -4.08, 0.13); // its candles
       solid(0, -4.2, 1.2, 0.5, false, 1);
     } else if (room.type === "start") put("keep_ring", 0, 0, 0);
     trim(["keep_rubble"], 7);

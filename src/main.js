@@ -25,7 +25,7 @@ import { createEnemies } from "./game/enemies.js";
 import { ACTIONS } from "./core/enemyPose.js";
 import { createProjectiles } from "./game/projectiles.js";
 import { createDecoys } from "./game/decoys.js";
-import { createFx, setDanger, CAPS } from "./game/fx.js";
+import { createFx, setDanger, setDust, CAPS } from "./game/fx.js";
 import { createRun } from "./game/run.js";
 import { createHub } from "./game/hub.js";
 import { createAudio } from "./audio.js";
@@ -90,6 +90,7 @@ function applyWorld(d) {
   [world.fog.near, world.fog.far] = d.fog;
   rig.apply(d);
   setDanger(d.danger); // warning rings that show on this floor
+  setDust(d.dust);
 }
 world.add(...rig.world);
 // Lock-on marker: a red ring under the locked target.
@@ -167,7 +168,7 @@ hero.onBulwark = () => { fx.hitSpark(hero.x, hero.z, 30); audio.play("hit"); fee
 // Move effects that follow the hero's actions: blade trail, dash afterimages and dust, the Spin burst.
 // None in first person, where the eye is inside the body (the hand has no blade tip to trail).
 const tipW = new THREE.Vector3(), hiltW = new THREE.Vector3();
-let lastAction = "none", dashGhosts = 0, dashF = 0; // dashGhosts: afterimages still to come this dash (mid, end)
+let lastAction = "none", lastFoot = 0, wasLanded = false, dashGhosts = 0, dashF = 0; // dashGhosts: afterimages still to come this dash (mid, end)
 const trailColor = () => (hero.kind === "wanderer" && !hero.color ? undefined : hero.obj.userData.glow);
 hero.onSwing = (combo) => fx.trail.begin(combo, trailColor());
 hero.onDash = (x, z, f) => {
@@ -187,6 +188,11 @@ function moveFx() {
   if (hero.dead) dashGhosts = 0;
   if (dashGhosts === 2 && (a.dashP < 0 || a.dashP >= 0.5)) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 1; }
   else if (dashGhosts === 1 && a.dashP < 0) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 0; }
+  // Dust at each footfall of a run, and at a landing.
+  const foot = Math.floor(a.phase / Math.PI), landed = a.landT < 0.05;
+  if (landed && !wasLanded && !hero.dead) fx.dust(hero.x, hero.z);
+  else if (foot !== lastFoot && a.speed > 0.6 && a.air < 0.2 && hero.y < 0.05) fx.step(hero.x, hero.z);
+  lastFoot = foot; wasLanded = landed;
 }
 
 // ---- Co-op ----
@@ -1139,6 +1145,7 @@ function drawRun(rm, dt, t) {
   rm.passages.visible = Math.abs(cp.x) < 9 && Math.abs(cp.z) < 6; // a camera behind a doorway would look into one
   placeMarker(hero.target);
   heroShadow.sync();
+  rm.flicker(t / 1000);
   r.render(world, heroScene, camera, def.style, t / 1000);
 }
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { JOINTS, createPose, heroPose, copyPose, crossfade } from "../src/core/heroPose.js";
+import { JOINTS, createPose, heroPose, copyPose, crossfade, createSway, sway } from "../src/core/heroPose.js";
 
 import { RIFT_BLADE } from "../src/core/combat.js";
 const DT = 1 / 60, FADE = 0.12, SWING = RIFT_BLADE.swing, DASH = 0.18, SPIN = 0.35;
@@ -58,4 +58,14 @@ test("crossfade: k = 1 keeps the old pose, k = 0 the new; hips.y takes the short
   assert.ok(Math.abs(o.hips.y + 0.1) < 1e-9 && o.rArm.x === 1 && o.lean === 0.5);
   const z = crossfade(a, copyPose(b, createPose()), 0);
   assert.equal(z.rArm.x, 0); assert.equal(z.hips.y, 0);
+});
+
+test("sway: the coat lags behind a jolt, swings past, settles, and stays put however slow the frames are", () => {
+  for (const dt of [1 / 60, 1 / 30, 0.25]) {
+    const w = createSway(), at = (x) => { const q = createPose(); q.coat.x = x; return sway(q, w, dt, 0).coat.x; };
+    assert.equal(at(0), 0);
+    const seen = Array.from({ length: 120 }, () => at(1));
+    assert.ok(seen[0] < 0.5 && Math.max(...seen) > 1.05 && Math.max(...seen) < 1.7, `${dt}: ${seen[0]}, ${Math.max(...seen)}`);
+    assert.ok(Math.abs(seen.at(-1) - 1) < 0.01);
+  }
 });

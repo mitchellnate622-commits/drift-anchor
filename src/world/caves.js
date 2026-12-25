@@ -23,6 +23,7 @@ export const CAVES = {
   },
   ambient: { sky: "#5a6aa8", ground: "#100d18", intensity: 1.2 }, // cool cave air, nearly black from below
   sun: { color: "#9fb4ff", dir: [0.3, 1, 0.2], intensity: 1.8 }, // a pale shaft through the cracks: it still casts the shadows
+  dust: "#4a4668", // what a footfall kicks up
   fog: [10, 38],
   enemies: ["burrower", "shardling", "bat"],
   boss: "deep_maw",
@@ -61,7 +62,7 @@ export const CAVES = {
     }
   },
   // The room's 2 point lights (a crystal cluster and a torch), stalagmites, boulders, and the room type's props.
-  props({ P, rng, room, group, lights, solids, solid, gapTo, put, trim }) {
+  props({ P, rng, room, group, lights, solids, solid, gapTo, put, trim, flame }) {
     const free = (x, z, r) => Math.hypot(x, z) > 2.6 && !solids.some((b) => gapTo(b, x, z) < r);
     const spots = rng.pick([[[-6.4, -4.2], [6.4, 4.2]], [[6.4, -4.2], [-6.4, 4.2]], [[-6.6, 0], [6.6, 0]]]);
     spots.forEach(([x, z], i) => {
@@ -71,6 +72,7 @@ export const CAVES = {
       light.position.set(x, i ? 1.8 : 1.6, z);
       group.add(glow, light);
       lights.push(light);
+      if (i) flame(x, 1.37, z, 0.66, light, glow);
       solid(x, z, 0.5, 0.5);
     });
     // Stalagmites: too tall to jump (no h). Boulders: low, can be jumped onto.

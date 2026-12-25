@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { toonMaterial, outlineFor } from "../render/toon.js";
 import { glowSprite, createBlobs } from "../world/models.js";
+import { createCards, addFire, swirlMaterial } from "../render/cards.js";
 import { prop, PAINTED, LIT } from "../world/bodies.js";
 import { createRng } from "../core/rng.js";
 
@@ -37,7 +38,7 @@ export function createHub() {
   portal.position.set(PORTAL_AT[0], 1.45, PORTAL_AT[1]);
   portal.rotation.y = 0.55;
   const ring = outlined(new THREE.TorusGeometry(1.05, 0.11, 6, 28), toonMaterial({ color: CYAN, emissive: CYAN }));
-  const core = new THREE.Mesh(new THREE.CircleGeometry(0.98, 28), new THREE.MeshBasicMaterial({ color: "#0b1830" }));
+  const core = new THREE.Mesh(new THREE.CircleGeometry(1.0, 28), swirlMaterial(CYAN));
   const glow = glowSprite(CYAN, 3.6);
   glow.position.z = -0.7; // behind the disc, so the sprite's plane never cuts through it
   portal.add(ring, core, glow);
@@ -54,6 +55,10 @@ export function createHub() {
   halo.position.y = 2.0;
   keeper.add(shard, halo);
   scene.add(keeper);
+  const candles = createCards(3);
+  for (const [x, z, h] of [[0.52, 0.5, 0.16], [-0.5, 0.52, 0.22], [-0.54, -0.4, 0.13]]) addFire(candles, KEEPER_AT[0] + x, 0.18 + h, KEEPER_AT[1] + z, 0.13, new THREE.Color("#ff4a0c"));
+  candles.end();
+  scene.add(candles.mesh);
 
   // Stars: one points draw on a big sphere, a few tinted.
   const n = 500, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new THREE.Color();

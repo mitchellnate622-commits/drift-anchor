@@ -4,7 +4,8 @@ import { COLORS } from "../core/colors.js";
 import { heroMaterial, heroOutline, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
 import { enemyMesh, heroParts } from "./bodies.js";
-import { JOINTS, createPose, heroPose, copyPose, crossfade } from "../core/heroPose.js";
+import { JOINTS, createPose, heroPose, copyPose, crossfade, createSway, sway } from "../core/heroPose.js";
+import { swirlMaterial } from "../render/cards.js";
 import { gripWeight, twoBone } from "../core/reach.js";
 
 // Every model faces +z (Object3D.lookAt points +z at the target) and stands on y = 0.
@@ -276,9 +277,10 @@ export function poseWings(hero, t) {
 export function makeRift() {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.12, 8, 32).rotateX(Math.PI / 2).translate(0, 0.08, 0), new THREE.MeshBasicMaterial({ color: "#7ff4ff" })));
+  const whirl = new THREE.Mesh(new THREE.CircleGeometry(1.05, 32).rotateX(-Math.PI / 2).translate(0, 0.07, 0), swirlMaterial("#7ff4ff"));
   const glow = glowSprite("#7ff4ff", 3.2);
   glow.position.y = 1.2;
-  g.add(glow);
+  g.add(whirl, glow);
   return g;
 }
 
@@ -325,7 +327,7 @@ export function makeRemoteHero(tint, kind = "wanderer", color = 0) {
   for (const g of gs) g.dispose();
   for (const m of drop) { m.removeFromParent(); m.traverse((q) => { if (!q.isSprite) q.geometry?.dispose(); }); }
   obj.add(mesh);
-  const pose = createPose(), from = createPose();
+  const pose = createPose(), from = createPose(), cloth = createSway();
   let last = "none", fade = 0;
   return {
     obj, mesh, shadow: skinned, isArrow: (v) => index[v * 4] === arrowAt,
@@ -333,7 +335,7 @@ export function makeRemoteHero(tint, kind = "wanderer", color = 0) {
       if (anim.action !== last) { copyPose(pose, from); fade = FADE; last = anim.action; } // as in game/hero.js: no snap between moves
       heroPose(anim, pose);
       if ((fade -= dt) > 0) crossfade(from, pose, fade / FADE);
-      applyHeroPose(obj, pose);
+      applyHeroPose(obj, sway(pose, cloth, dt, anim.turn));
       if (forms) geo.setDrawRange(...(forms[0][1].visible ? [count[0], count[1] + count[2]] : [0, count[0] + count[1]]));
       if (bow) bow.arrow.scale.setScalar(bow.arrow.visible ? 1 : 1e-4); // a bone can't be hidden, only shrunk
       poseWings(obj, anim.wingT);

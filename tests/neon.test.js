@@ -138,9 +138,9 @@ test("co-op: a fallen enemy lies in one of the two poses, about as often each, t
   assert.ok(Math.abs(seen[ACTIONS.flop] - 200) < 70 && seen[ACTIONS.flop] + seen[ACTIONS.curl] === 400, JSON.stringify(seen));
   const co = setup("goblin", 0, 4), alone = setup("goblin", 0, 4);
   co.en.lying = true;
-  for (const s of [co, alone]) { s.en.damage(s.e, 9999); s.run(0.5); }
+  for (const s of [co, alone]) { s.en.damage(s.e, 9999); s.run(0.6); }
   assert.equal(co.en.list().length, 1);
   assert.equal(alone.en.list().length, 0);
-  co.run(LIE - 0.4);
+  co.run(LIE - 0.5);
   assert.equal(co.en.list().length, 0);
 });

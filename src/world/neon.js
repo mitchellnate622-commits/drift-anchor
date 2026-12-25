@@ -131,6 +131,7 @@ export const NEON = {
   },
   ambient: { sky: "#9a8cff", ground: "#5a2a66", intensity: 2.5 }, // the city's own glow
   sun: { color: "#9fc4ff", dir: [-0.35, 1, 0.4], intensity: 2 }, // a cold floodlight from the rooftops
+  dust: "#5b5a86", // what a footfall kicks up
   fog: [14, 52],
   danger: [1, 0.62, 0.05], // amber: red and pink are the shop signs' here
   enemies: ["ganger", "gunner", "drone", "riot"],

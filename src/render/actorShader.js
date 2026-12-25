@@ -232,6 +232,17 @@ void actorDeform(inout vec3 p, inout vec3 n) {
 }
 `;
 
+// Dying, a body burns away in blocks, each edged in the rift's light. vDie: progress (0 alive); vAt: where on the body.
+const DISSOLVE = `
+varying float vDie; varying vec3 vAt;
+float dissolve() { // under 0: gone; up to 0.2: alight
+  float gone = (vDie - 0.2) * 1.5;
+  if (gone <= 0.0) return 1.0;
+  vec3 q = floor(vAt * 10.0);
+  return fract(sin(dot(q, vec3(12.99, 78.23, 37.72))) * 4375.85) + 0.12 - gone;
+}`;
+const DIE_VARYINGS = "vDie = int(aPose.y + 0.5) == 9 ? aPose.z : 0.0; vAt = position;";
+
 const pivots = (kind) => ENEMY_PIVOTS[kind].map((v) => new THREE.Vector3(...v)).concat(
   Array.from({ length: 8 - ENEMY_PIVOTS[kind].length }, () => new THREE.Vector3()));
 
@@ -243,17 +254,19 @@ export function createActorMaterial(kind) {
   m.onBeforeCompile = (s) => {
     s.uniforms.uPivots = uPivots;
     s.vertexShader = s.vertexShader
-      .replace("#include <common>", `#include <common>\n${chunk(kind)}\nvarying float vFlash, vGlow;`)
+      .replace("#include <common>", `#include <common>\n${chunk(kind)}\nvarying float vFlash, vGlow, vDie; varying vec3 vAt;`)
       .replace("#include <beginnormal_vertex>", `#include <beginnormal_vertex>
         vec3 actorPos = position;
         actorDeform(actorPos, objectNormal);
         vFlash = mod(aPose.w, 2.0);
-        vGlow = actorGlow();`)
+        vGlow = actorGlow();
+        ${DIE_VARYINGS}`)
       .replace("#include <begin_vertex>", "vec3 transformed = actorPos;");
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying float vFlash, vGlow;")
+      .replace("#include <common>", `#include <common>\nvarying float vFlash, vGlow;${DISSOLVE}`)
+      .replace("#include <map_fragment>", "#include <map_fragment>\nfloat left = dissolve();\nif (left < 0.0) discard;")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow;")
-      .replace("#include <opaque_fragment>", "outgoingLight = mix(outgoingLight, vec3(1.0), vFlash);\n#include <opaque_fragment>");
+      .replace("#include <opaque_fragment>", "outgoingLight = left < 0.2 ? vec3(1.1, 0.75, 2.2) : mix(outgoingLight, vec3(1.0), vFlash);\n#include <opaque_fragment>");
   };
   m.customProgramCacheKey = () => "actor-" + kind;
   return m;
@@ -271,10 +284,12 @@ export function createActorOutline(kind) {
     vertexShader: `
       #include <fog_pars_vertex>
       ${chunk(kind)}
+      varying float vDie; varying vec3 vAt;
       uniform float thickness;
       void main() {
         vec3 p = position, n = normal;
         actorDeform(p, n);
+        ${DIE_VARYINGS}
         vec4 mvPosition = vec4(p + n * thickness, 1.0);
         #ifdef USE_INSTANCING
           mvPosition = instanceMatrix * mvPosition;
@@ -286,7 +301,9 @@ export function createActorOutline(kind) {
     fragmentShader: `
       #include <fog_pars_fragment>
       uniform vec3 color;
+      ${DISSOLVE}
       void main() {
+        if (dissolve() < 0.0) discard;
         gl_FragColor = vec4(color, 1.0);
         #include <fog_fragment>
       }`,

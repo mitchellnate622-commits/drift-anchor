@@ -50,7 +50,7 @@ test("boss slam, sweep, recover, stagger", () => {
 });
 
 test("die overrides everything", () => {
-  const o = pose({ state: "windup", t: 0.2, alive: false, dieT: 0.175 });
+  const o = pose({ state: "windup", t: 0.2, alive: false, dieT: 0.25 });
   assert.equal(o[1], A.die); near(o[2], 0.5);
 });
 

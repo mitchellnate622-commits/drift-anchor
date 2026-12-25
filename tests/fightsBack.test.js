@@ -168,7 +168,7 @@ test("a seeded run spares fight one, pays triple for the splitter and stays shut
   assert.equal(hero.harm, 1);
   assert.ok(run.enterDoor("w"));
   for (const e of en.list()) { assert.equal(e.elite, null); en.kill(e); }
-  run.update(0.4);
+  run.update(0.55);
   assert.ok(run.enterDoor("e") && run.enterDoor("e"));
   const splitter = en.list().find((e) => e.elite === "splitting");
   assert.match(said.join(), /Splitting: two more/, "said when the first one shows up");
@@ -177,7 +177,7 @@ test("a seeded run spares fight one, pays triple for the splitter and stays shut
   const before = run.motesEarned;
   en.kill(splitter);
   assert.equal(en.aliveCount(), 2);
-  run.update(0.4);
+  run.update(0.55);
   assert.equal(run.state, "fight"); assert.ok(run.room().doors.every((d) => !d.isOpen));
   const bursts = seen("moteBurst");
   assert.ok(bursts.some((a) => a[3] === 9));
@@ -186,7 +186,7 @@ test("a seeded run spares fight one, pays triple for the splitter and stays shut
     en.kill(e);
   }
   assert.equal(run.motesEarned - before, 9);
-  run.update(0.4); assert.equal(run.state, "clear");
+  run.update(0.55); assert.equal(run.state, "clear");
   assert.deepEqual(seen("moteBurst"), bursts);
 });
 

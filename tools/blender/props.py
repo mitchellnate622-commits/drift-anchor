@@ -71,15 +71,6 @@ def gem(r, h, n=6, t=0.28):  # a crystal
     return lathe([(r * 0.75, -0.04), (r, h * 0.16), (r * 0.86, h * (1 - t)), (0, h)], n)
 
 
-def flame(k, x, y, z, s=1.0):
-    for i in range(6):
-        a = i * 1.05
-        o = 0.13 * s if i else 0
-        h = (0.62 if not i else 0.3 + 0.09 * (i % 3)) * s
-        k.add("#ffb347" if i % 2 else "#ff8a2e", horn(bez((x + math.sin(a) * o, y, z + math.cos(a) * o), (x + math.sin(a) * o * 1.7, y + h * 0.5, z + math.cos(a) * o * 1.7), (x + math.sin(a + 0.6) * o * 0.6, y + h, z + math.cos(a + 0.6) * o * 0.6), 4), (0.15 if not i else 0.085) * s, 6), 0, True)
-    k.add("#fff0b8", horn([(x, y, z), (x, y + 0.18 * s, z), (x, y + 0.36 * s, z)], 0.085 * s, 6).at(0, 0, 0.0), 0, True)
-
-
 def tone(cols, scale=0.7, seed=0):  # patches of tones over a rock
     return lambda c, n: cols[min(len(cols) - 1, max(0, int((noise.noise(c * scale + Vector((seed * 3.7, seed, 0))) * 0.9 + 0.5 + 0.22 * n.y) * len(cols))))]
 
@@ -212,7 +203,6 @@ def keep_brazier():
         a = i * 2.4
         q = 0.07 + 0.026 * i
         k.add("#ff6a2a" if i % 3 else "#3a2622", rock(0.075, i, 0.3, 1).at(math.sin(a) * q, 1.13, math.cos(a) * q), 0, bool(i % 3))
-    flame(k, 0, 1.12, 0, 1.0)
     return k
 
 
@@ -299,7 +289,6 @@ def keep_altar():  # 2.4 x 1.05 x 1
     k.add("#d8364a", lathe([(0.185, 1.285), (0, 1.29)], 12), 0, True)
     for x, h in ((-1.05, 0.26), (-0.86, 0.16), (1.03, 0.2), (0.84, 0.3)):
         k.add("#efe6d2", tube([(x, 1.0, 0.12), (x, 1.0 + h, 0.12)], [0.05, 0.042], 8))
-        k.add("#ffc46a", horn([(x, 1.0 + h, 0.12), (x, 1.06 + h, 0.12), (x, 1.13 + h, 0.12)], 0.03, 5), 0, True)
     return k
 
 
@@ -472,7 +461,6 @@ def cave_torch():
     k.add("#5a4438", tube([(0.03, 0.2, 0), (-0.01, 0.8, 0.02), (0.02, 1.36, 0)], [0.055, 0.045, 0.055], 7))
     k.add("#2c2a34", lathe([(0.05, 1.22), (0.09, 1.27), (0.13, 1.42), (0.1, 1.42), (0.03, 1.32)], 8).at(0.02, 0, 0))
     k.add("#8a7a64", ring(0.06, 0.018, 9, 5).at(0.01, 1.1, 0.01, rx=0.2) + ring(0.06, 0.018, 9, 5).at(0.01, 1.05, 0.01, rx=-0.15))
-    flame(k, 0.02, 1.38, 0, 0.72)
     return k
 
 
@@ -1103,7 +1091,6 @@ def keeper_shrine():  # a plinth for the hovering shard, 1.56 m
         k.add("#f0c060", horn(bez((0, 1.52, 0.46), (0, 1.75, 0.62), (0, 1.95, 0.4), 4), 0.045, 5).at(ry=a * PI / 2 + PI / 4))
     for x, z, h in ((0.52, 0.5, 0.16), (-0.5, 0.52, 0.22), (-0.54, -0.4, 0.13)):
         k.add("#efe6d2", tube([(x, 0.16, z), (x, 0.18 + h, z)], [0.05, 0.042], 7))
-        k.add("#ffc46a", horn([(x, 0.18 + h, z), (x, 0.24 + h, z), (x, 0.31 + h, z)], 0.028, 5), 0, True)
     return k
 
 

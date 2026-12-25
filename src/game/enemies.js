@@ -3,7 +3,7 @@ import { enemyTemplate, createBlobs } from "../world/models.js";
 import { createActorMaterial, createActorOutline, createActorDepthMaterial } from "../render/actorShader.js";
 import { TURNS, ENEMIES, ELITE, BOSS, BOSSES, BOSS_GAP, isBoss, heavy, DODGE, inSwing, clears, clearsGround, aimSlope, inBody, SHOT_Y, behind, launches, aloft } from "../core/combat.js";
 import { collide } from "../core/collide.js";
-import { enemyPose, ACTIONS, DRAW, GOBLIN_STAB, GOLEM_REC, LIE } from "../core/enemyPose.js";
+import { enemyPose, ACTIONS, DRAW, GOBLIN_STAB, GOLEM_REC, LIE, DIE } from "../core/enemyPose.js";
 import { MOTE_DROPS } from "../core/meta.js";
 import { updateArena, drawArena } from "./arena.js";
 import { createWormBody } from "./worm.js";
@@ -12,7 +12,7 @@ const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shard
   goblin: 0.35, mage: 0.4, golem: 0.75, beetle: 0.3, goblin_king: 0.7, ganger: 0.42, gunner: 0.4, drone: 0.4, riot: 0.6, zero_day: 0.8 };
 const SLOT = { bat: 3, goblin: 2, beetle: 3, drone: 2 }; // enemies per spawn slot (others 1)
 const HUE = { goblin_king: "#ffd23f", zero_day: "#ff3d8a" }; // a boss's blades (others ember)
-const DIE = 0.35, FLASH = 0.1, SQUASH = 0.12;
+const FLASH = 0.1, SQUASH = 0.24, GROW = 0.28; // s: the white flash, the flinch at a hit, the growing in as it arrives
 const LASER_AT = BOSSES.zero_day.laser.tell / BOSSES.zero_day.moves.laser[0].t; // the share of its laser move that is warning
 const HEAVY = 18, SLIDE = 0.08, TELL = 0.4; // damage that makes an enemy falter; the decay time (s) of a hit's push
 const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)]; // main.js indexes snapshots by this same order
@@ -100,10 +100,12 @@ function createBars(scene, cap) {
 
 const m16 = new Float32Array(16), p4 = new Float32Array(4), out = [0, 0, 0, 0];
 m16[15] = 1;
-// Position, facing (about y) and the hit squash (1.15, 0.85, 1.15 easing back over SQUASH s) into m16.
+// Position, facing (about y), its breathing, the growing in as it arrives, and the flinch at a hit (squashed, then
+// springing past its height, rocked back on its heels) into m16.
 function compose(e) {
-  const k = e.squashT > 0 ? e.squashT / SQUASH : 0, sx = e.s0 * (1 + 0.15 * k), sy = e.s0 * (1 - 0.15 * k);
-  const c = Math.cos(e.facing), s = Math.sin(e.facing), tip = launches(e) && aloft(e) ? -Math.min(1.3, e.y * 0.9) : 0, ct = Math.cos(tip), st = Math.sin(tip); // knocked into the air: on its back
+  const q = e.squashT > 0 ? e.squashT / SQUASH : 0, k = q * q * Math.cos((1 - q) * 7), age = Math.min(1, (e.age ?? GROW) / GROW), grown = age < 1 ? 1 - (1 - age) ** 3 * (1 - 2.2 * age) : 1;
+  const breath = e.alive ? 0.012 * Math.sin((e.age ?? 0) * 2.7 + (e.orbit ?? 0)) : 0, sx = e.s0 * grown * (1 + 0.18 * k), sy = e.s0 * grown * (1 - 0.18 * k + breath);
+  const c = Math.cos(e.facing), s = Math.sin(e.facing), tip = launches(e) && aloft(e) ? -Math.min(1.3, e.y * 0.9) : -(isBoss(e.kind) || heavy(e.kind) ? 0.06 : 0.28) * k, ct = Math.cos(tip), st = Math.sin(tip); // knocked into the air: on its back
   m16[0] = c * sx; m16[2] = -s * sx; m16[4] = s * st * sy; m16[5] = ct * sy; m16[6] = c * st * sy; m16[8] = s * ct * sx; m16[9] = -st * sx; m16[10] = c * ct * sx;
   m16[12] = e.x; m16[13] = e.y; m16[14] = e.z;
 }
@@ -340,6 +342,13 @@ export function createEnemies(scene, quality = "low") {
         if (e.alive && e.arena) drawArena(e, fx);
         if (e.pose) for (let k = 0; k < 4; k++) out[k] = e.pose[k]; // puppet: the host's pose
         else enemyPose(e, simT, out);
+        if (e.pose) { // and its flinch, from the flash the host sent
+          const lit = out[3] % 2 >= 1;
+          if (lit && !e.lit) e.squashT = SQUASH; else e.squashT -= dt;
+          e.lit = lit;
+        }
+        if (e.age === undefined && e.y > -0.5 && e.alive) fx?.arrive?.(e.x, e.z, e.radius);
+        e.age = (e.age ?? 0) + dt;
         e.act = out[1]; e.actP = out[2]; // for the test hooks and telegraphs
         const hero = e.act === ACTIONS.draw && e.kind !== "zero_day" && target(e);
         if (hero) { // the archer's aim line, tracking the hero until the shot
