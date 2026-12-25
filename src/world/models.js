@@ -484,9 +484,9 @@ export function poseHero(hero, camera, firstPerson) {
 }
 
 
-const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5, golem: 1.25, goblin_king: 1.5, drone: 1.2, zero_day: 1.5 };
+const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5, golem: 1.25, goblin_king: 1.5, drone: 1.2, zero_day: 1.5, listener: 1.1, puffer: 1.12, first_host: 1.5 };
 const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75, deep_maw: 0.9,
-  goblin: 0.38, mage: 0.42, golem: 0.62, beetle: 0.32, goblin_king: 0.55, ganger: 0.42, gunner: 0.46, drone: 0.4, riot: 0.6, zero_day: 0.6 };
+  goblin: 0.38, mage: 0.42, golem: 0.62, beetle: 0.32, goblin_king: 0.55, ganger: 0.42, gunner: 0.46, drone: 0.4, riot: 0.6, zero_day: 0.6, husk: 0.42, listener: 0.48, puffer: 0.55, scavenger: 0.44, first_host: 0.75 };
 
 // Joint pivots per kind, in the model's own (unscaled) space, indexed by part id; [0] is the root the whole
 // body leans and sinks about. Knight [5] is the sword hand (the wrist turns the blade inside the arm's swing).
@@ -502,12 +502,17 @@ export const ENEMY_PIVOTS = {
   goblin: [[0, 0, 0], [-0.1, 0.4, 0], [0.1, 0.4, 0], [0.27, 0.8, 0.04], [-0.27, 0.8, 0.04]],
   mage: [[0, 0, 0], [0.24, 1.45, 0.08], [-0.24, 1.45, 0.08]],
   golem: [[0, 0, 0], [-0.22, 0.6, 0], [0.22, 0.6, 0], [0.6, 1.5, 0], [-0.6, 1.5, 0]],
-  beetle: [[0, 0, 0], [-0.12, 0.16, 0], [0.12, 0.16, 0]],
+  beetle: [[0, 0.2, 0], [-0.12, 0.16, 0], [0.12, 0.16, 0], [-0.05, 0.3, 0.03], [0.05, 0.3, 0.03]],
   ganger: [[0, 0, 0], [-0.12, 0.88, 0], [0.12, 0.88, 0], [0.27, 1.4, 0], [-0.27, 1.4, 0]],
   gunner: [[0, 0, 0], [-0.14, 0.84, 0], [0.14, 0.84, 0], [0.34, 1.42, 0], [-0.34, 1.42, 0]],
   drone: [[0, 0.3, 0], [-0.52, 0.38, 0], [0.52, 0.38, 0]],
   riot: [[0, 0, 0], [-0.2, 0.7, 0], [0.2, 0.7, 0], [0.5, 1.4, 0], [-0.5, 1.4, 0], [-0.5, 1.4, 0]],
   zero_day: [[0, 0, 0], [-0.15, 0.82, 0], [0.15, 0.82, 0], [0.38, 1.42, 0], [-0.38, 1.42, 0]],
+  husk: [[0, 0, 0], [-0.11, 0.88, 0], [0.11, 0.88, 0], [0.24, 1.4, 0.04], [-0.24, 1.4, 0.04]],
+  listener: [[0, 0, 0], [-0.12, 0.88, 0], [0.12, 0.88, 0], [0.27, 1.4, 0.04], [-0.27, 1.4, 0.04]],
+  puffer: [[0, 0, 0], [0.28, 1.05, 0.05], [-0.28, 1.05, 0.05]],
+  scavenger: [[0, 0, 0], [-0.115, 0.88, 0], [0.115, 0.88, 0], [0.29, 1.42, 0], [-0.29, 1.42, 0]],
+  first_host: [[0, 0, 0], [-0.23, 0.86, 0], [0.23, 0.86, 0], [0.5, 1.5, 0.02], [-0.5, 1.5, 0.02]],
   goblin_king: [[0, 0, 0], [-0.13, 0.55, 0], [0.13, 0.55, 0], [0.27, 1.0, 0.02], [-0.27, 1.0, 0.02]],
 };
 export const GLOW_PART = 16; // added to a glowing piece's part id (tools/blender/kit.py too)
@@ -530,7 +535,7 @@ const PI = Math.PI, ID = new THREE.Matrix4(), BEAST = ["spine", "head", "coat", 
 // two limbs bent back. BOW_UP: how far behind the grip the tips are; BOW_HALF: how far apart from the middle.
 const LIMB = 0.52, BOW_UP = Math.cos(PI / 2 - 0.3) * LIMB, BOW_HALF = Math.sin(PI / 2 - 0.3) * LIMB;
 const BODIES = {
-  wanderer: { glow: CYAN, scale: 1, at: { tip: [0, 0, BLADE_LEN], tipJoint: "blade", gripAt: [0, 0, GRIP_Z], rest: BLADE_REST, haloAt: ["spine", 0, 0.3, 0.24] } },
+  wanderer: { fp: [0.08, 0.2, -0.2], glow: CYAN, scale: 1, at: { tip: [0, 0, BLADE_LEN], tipJoint: "blade", gripAt: [0, 0, GRIP_Z], rest: BLADE_REST, haloAt: ["spine", 0, 0.3, 0.24] } },
   // Tall and lean: grey-green hooded cloak and half cape, a cloth mask, amber eyes, a quiver; the bow in the left hand.
   archer: { fp: [-0.1, -0.04, -0.34], cape: true, glow: "#ffb347", mask: "#ffd9a0", edge: "#ffe2b0", scale: 1.06,
     at: { tip: [0, -FORE + BOW_UP, BOW_HALF], tipJoint: "lFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.3, 0.21],

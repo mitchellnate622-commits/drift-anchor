@@ -6,7 +6,8 @@ import { ENEMY_PIVOTS, GLOW_PART } from "../world/models.js";
 const DEFINE = { knight: "ACTOR_KNIGHT", gargoyle: "ACTOR_GARGOYLE", archer: "ACTOR_ARCHER", hollow_regent: "ACTOR_REGENT",
   burrower: "ACTOR_BURROWER", shardling: "ACTOR_SHARDLING", bat: "ACTOR_GARGOYLE", deep_maw: "ACTOR_MAW",
   goblin: "ACTOR_GOBLIN", mage: "ACTOR_MAGE", golem: "ACTOR_GOLEM", beetle: "ACTOR_BEETLE", goblin_king: "ACTOR_KING",
-  ganger: "ACTOR_GOBLIN", gunner: "ACTOR_GUNNER", drone: "ACTOR_DRONE", riot: "ACTOR_RIOT", zero_day: "ACTOR_ZERO" }; // some share a rig: a bat flaps like a gargoyle, a street blade cuts like a goblin
+  ganger: "ACTOR_GOBLIN", gunner: "ACTOR_GUNNER", drone: "ACTOR_DRONE", riot: "ACTOR_RIOT", zero_day: "ACTOR_ZERO",
+  husk: "ACTOR_HUSK", listener: "ACTOR_HUSK", puffer: "ACTOR_MAGE", scavenger: "ACTOR_GUNNER", first_host: "ACTOR_KING" }; // some share a rig: a bat flaps like a gargoyle, a street blade cuts like a goblin
 
 // Bends an enemy's limbs in the vertex shader. aPart is the vertex's part id (+16 on glowing pieces), aPose the
 // instance's enemyPose out: (walk phase, action id from core/enemyPose ACTIONS, action progress 0..1, flash (+2 broken)).
@@ -97,6 +98,16 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   if (id == 1) r.x = sw * 0.7; else if (id == 2) r.x = -sw * 0.7;
   else if (id == 3) r.x = arm + 0.6 * d; else if (id == 4) r.x = free + 0.6 * d;
   if (id == 1 || id == 2) twist = 0.0;
+#elif defined(ACTOR_HUSK)
+  // 1, 2 legs; 3, 4 arms, held out before it as it comes; both drawn back, then thrown round you.
+  float limp = sw * 0.6 + 0.12, left = -0.75 - sw * 0.3, right = -0.6 + sw * 0.35, hug = 0.0;
+  b.x = 0.12; b.z = sw * 0.07;
+  if (act == 1) { float e = smoothstep(0.0, 1.0, t); left = right = mix(-0.7, 0.7, e); hug = -0.7 * e; b.x = 0.12 - 0.35 * e; }
+  else if (act == 2) { float e = 1.0 - pow(1.0 - t, 3.0); left = right = mix(0.7, -1.7, e); hug = mix(-0.7, 0.5, e); b.x = mix(-0.23, 0.55, e); }
+  else if (act == 3) { float e = 1.0 - smoothstep(0.0, 1.0, t); left = right = -0.7 - 1.0 * e; hug = 0.5 * e; b.x = 0.12 + 0.43 * e; }
+  else bo.y = abs(sw) * 0.05;
+  if (id == 1) r.x = limp; else if (id == 2) r.x = -limp;
+  else if (id == 3) r = vec3(left + 0.8 * d, 0.0, -hug); else if (id == 4) r = vec3(right + 0.8 * d, 0.0, hug);
 #elif defined(ACTOR_MAGE)
   // 1 staff arm: raised over the cast, lowered after; 2 the free hand reaches out with it. The robe sways.
   float e = 0.0;
@@ -118,13 +129,13 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   else if (id == 3) r.x = arms - sw * 0.3 * float(act == 0); else if (id == 4) r.x = arms + fist + sw * 0.3 * float(act == 0);
   tilt = 0.5; sink = 0.5;
 #elif defined(ACTOR_BEETLE)
-  // 1, 2 legs (three a side): a fast scuttle with the walk; it rears up over the tell and snaps down to nip.
-  float w = aPose.x * 2.0;
-  if (id == 1) r = vec3(0.0, cos(w) * 0.35, sin(w) * 0.3); else if (id == 2) r = vec3(0.0, cos(w) * 0.35, sin(w) * 0.3);
-  if (act == 1) b.x = -0.55 * smoothstep(0.0, 1.0, t);
-  else if (act == 2) b.x = mix(-0.55, 0.25, t);
-  else if (act == 0) bo.y = abs(sin(w)) * 0.02;
-  tilt = -1.2; sink = 0.15; // dies on its back
+  // 1, 2 legs (three a side) hang and sway; 3, 4 wings, a blur; it tips its horn down to dive and hangs back after.
+  float side = id == 2 || id == 4 ? 1.0 : -1.0, w = sin(aPose.x * 9.0 + side * 0.4);
+  if (id >= 3) r.z = side * (0.25 + 0.75 * w) * (1.0 - d); else if (id > 0) r = vec3(0.12 * sw, 0.0, side * 0.12 * sw);
+  if (act == 4) b.x = 0.5 * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.85, 1.0, t));
+  else if (act == 3) b.x = -0.5 * (1.0 - t);
+  bo.y = 0.02 * w; b.z = 0.12 * sw;
+  tilt = -1.6; sink = 0.1; // dies on its back
 #elif defined(ACTOR_GUNNER)
   // 1, 2 legs; 3 the gun arm, 4 the other hand: both come up to aim and shake through the burst.
   float e = act == 5 ? smoothstep(0.0, 0.4, t) : act == 2 ? 1.0 : 0.0, jolt = act == 2 ? sin(aPose.x + p.y) * 0.04 : 0.0;
@@ -203,7 +214,7 @@ void actorDeform(inout vec3 p, inout vec3 n) {
     r = vec3(0.0); off = vec3(0.0); twist = 0.0;
     b = flop ? vec3(1.45, 0.0, 0.3) : vec3(0.15, 0.0, 1.5);
     bo = vec3(0.0, max(0.0, 0.26 - uPivots[0].y) - max(0.0, uPivots[0].y - 0.3) + hop, 0.0);
-#if defined(ACTOR_KNIGHT) || defined(ACTOR_GOBLIN) || defined(ACTOR_GUNNER) || defined(ACTOR_GOLEM) || defined(ACTOR_RIOT) || defined(ACTOR_KING) || defined(ACTOR_ZERO) || defined(ACTOR_REGENT)
+#if defined(ACTOR_KNIGHT) || defined(ACTOR_HUSK) || defined(ACTOR_GOBLIN) || defined(ACTOR_GUNNER) || defined(ACTOR_GOLEM) || defined(ACTOR_RIOT) || defined(ACTOR_KING) || defined(ACTOR_ZERO) || defined(ACTOR_REGENT)
     if (id == 1) r = flop ? vec3(0.1, 0.0, -0.1) : vec3(-1.35, 0.0, 0.0);
     else if (id == 2) r = flop ? vec3(0.15, 0.0, 0.85) : vec3(-0.7, 0.0, 0.0);
     else if (id == 3) r = flop ? vec3(0.1, 0.0, side * 2.3) : vec3(-1.5, 0.0, 0.0);

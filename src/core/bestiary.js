@@ -5,7 +5,7 @@ const H = (dmg) => heartText(hitCost(dmg)); // a blow in the first world, in hea
 
 // Mob Info sheets: one entry per enemy kind. dmg and spd are plain words written from the combat numbers (the hero
 // runs 5 m/s); health and what a blow costs come straight from the numbers.
-const KEEP = "The Ashen Keep", DEEP = "The Hollow Deep", RUIN = "The Verdant Ruin", CITY = "The Neon Sprawl";
+const KEEP = "The Ashen Keep", DEEP = "The Hollow Deep", RUIN = "The Verdant Ruin", CITY = "The Neon Sprawl", FALLEN = "Apocalypse";
 export const MOBS = {
   knight: { name: "Knight", world: KEEP, dmg: `${H(12)} per sword swing, ${H(18)} for a heavy one`, spd: "Slower than you",
     lore: "Ash-forged sentries still marching their rounds, long after the keep fell into the Drift.",
@@ -40,9 +40,9 @@ export const MOBS = {
   golem: { name: "Stone Golem", world: RUIN, dmg: `${H(16)} when it slams, ${H(14)} per punch`, spd: "Much slower than you, and slow to turn",
     lore: "A temple wall that got up and walked. The rune on its chest still guards the front.",
     tips: ["Its front takes half damage: hit it from behind or the sides.", "A ring marks its slam: step out or jump.", "It punches after a slam. Stunned, its front is open too."] },
-  beetle: { name: "Thorn Beetle", world: RUIN, dmg: "5 per nip", spd: "A little slower than you, zigzagging",
-    lore: "Glossy beetles that nest in the ruin's roots and swarm anything warm.",
-    tips: ["They come in threes: a spin or sweep takes them all.", "It rears up before it nips."] },
+  beetle: { name: "Thorn Beetle", world: RUIN, dmg: `${H(6)} per dive`, spd: "About as fast as you, much faster when it dives",
+    lore: "They nest in the ruin's rafters, and the ruin has no rafters left. So now they nest in the air.",
+    tips: ["Each dives twice in a row, there and back: don't stop after the first.", "Ground swings miss it while it hovers: hit it as it dives, or air slash.", "They come in threes."] },
   goblin_king: { name: "Gnash, the Goblin King", world: RUIN, dmg: `${H(9)} per cut or bomb, ${H(18)} for a heavy blow`, spd: "Nearly as fast as you",
     lore: "He found a crown in the ruin and nobody was left to say it wasn't his. At half health he calls the goblins who believed him.",
     tips: ["His spin leaves him dizzy: run from it, then hit back.", "Gone in smoke? He comes out behind you. Dash or jump at once.", "Step aside when he rushes: into a wall, he dazes himself.", "A ring marks where each bomb lands. After half his health he throws three."] },
@@ -61,6 +61,21 @@ export const MOBS = {
   zero_day: { name: "Zero-Day, the Last Upgrade", world: CITY, dmg: `${H(20)} for its heavy cut, landing or laser, ${H(12)} for the rest`, spd: "Slower than you, until it flash steps",
     lore: "It traded one part of itself at a time for something better. Somewhere along the way there was no one left to say stop.",
     tips: ["Lit lines on the floor are its flash steps, three in a row: off the line, or jump.", "The laser starts at one side of you and sweeps across: jump as it reaches you. Then it overheats: strike.", "Missile rings follow where you are heading: keep turning.", "After half its health it calls drones, and the laser comes back the other way."] },
+  husk: { name: "Husk", world: FALLEN, dmg: `${H(10)} per grab`, spd: "Nearly as fast as you, faster when it springs",
+    lore: "Somebody's neighbour, once. The fungus kept the legs and threw away the rest.",
+    tips: ["They come in pairs: don't let one hold your eye while the other runs in.", "It pulls both arms back, then springs: step aside or jump.", "It stumbles after a grab. That's your turn."] },
+  listener: { name: "Listener", world: FALLEN, dmg: `${H(22)} per blow`, spd: "Barely moves, until it hears you: then faster than you",
+    lore: "The caps grew over its eyes years ago. It has had a long time to practise hearing.",
+    tips: ["It can't see. Stand still and it walks right past you.", "Running, jumping and attacking all make noise within 10 m.", "It strikes where it heard you, not where you are: make a sound, then move and stop."] },
+  puffer: { name: "Puffer", world: FALLEN, dmg: `${H(12)} per sac, ${H(10)} for standing in a cloud`, spd: "Much slower than you",
+    lore: "It never bites anyone. It only wants to share.",
+    tips: ["A ring marks where the sac lands. The cloud it leaves stays a while: fight somewhere else.", "It bursts into a cloud when it falls: hit, then step back."] },
+  scavenger: { name: "Scavenger", world: FALLEN, dmg: `${H(15)} per shot`, spd: "Slower than you, and it backs away",
+    lore: "Not infected. Just out of patience, and down to counting bullets.",
+    tips: ["The red line follows you while it aims: sidestep as it fires.", "Get close or stun it, and it can't finish aiming.", "One shot, then a long reload."] },
+  first_host: { name: "The First Host", world: FALLEN, dmg: `${H(24)} for its heaviest blow, landing or charge, ${H(14)} for the rest`, spd: "Much slower than you, until it charges",
+    lore: "The first bed in the first ward on the first night. It never left the city. The city grew around it.",
+    tips: ["Stand near a wall when it charges, then step aside: it dazes itself.", "Its third blow is slow and huge: walk behind it.", "Its sacs leave clouds: keep some clean floor to fight on.", "After half its health it calls husks, and spores push up through the street."] },
 };
 export const MOB_IDS = Object.keys(MOBS);
 export const mobHp = (kind) => (BOSSES[kind] ?? ENEMIES[kind]).hp;

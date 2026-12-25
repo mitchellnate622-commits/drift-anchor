@@ -94,8 +94,9 @@ test("the Verdant Ruin's poses", () => {
   o = pose({ kind: "golem", state: "windup", t: 0.45 });
   assert.equal(o[1], A.slam); near(o[2], 0.5);
   assert.equal(pose({ kind: "mage", cd: 0.3 })[1], A.draw);
-  assert.equal(pose({ kind: "beetle", state: "recover", t: 1.1 })[1], A.strike);
-  assert.equal(pose({ kind: "beetle", state: "recover", t: 0.5 })[1], A.none);
+  assert.equal(pose({ kind: "beetle", state: "swoop", t: 0.5 })[1], A.swoop);
+  for (const [s, a] of [["windup", A.windup], ["strike", A.strike], ["recover", A.recover]]) assert.equal(pose({ kind: "husk", state: s, t: 0.1 })[1], a);
+  assert.equal(pose({ kind: "scavenger", state: "aim", t: 0.5 })[1], A.draw);
   assert.equal(pose({ kind: "goblin_king", state: "step", t: 0.2, dur: 0.5, seq: [{ a: "windup" }], i: 0 })[1], A.windup);
   assert.equal(pose({ kind: "goblin_king", state: "recover", t: 0.4, dur: 0.8 })[1], A.recover);
   assert.equal(pose({ kind: "goblin_king", state: "move", falterT: 1 })[1], A.stagger);

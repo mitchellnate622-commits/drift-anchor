@@ -442,7 +442,7 @@ function sendSnapshots(dt) {
         r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), (e.flashT > 0 ? 1 : 0) + (e.broken ? 2 : 0),
         e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp)), e.elite, e.split, e.arena ?? null, r2(Math.min(1, e.age ?? 0)),
       ]),
-      bursts: en.bursts,
+      bursts: en.bursts, cl: en.clouds.map((c) => ({ x: r2(c.x), z: r2(c.z), r: c.r, t: r2(c.t), age: r2(c.age) })),
       pr: pr.pack([]), ev: ev.filter((x) => x[1] < 0 || x[1] === sim.id), dc: dc.list().map((d) => [r2(d.x), r2(d.z), r2(d.f), r2(d.t)]),
     });
     net.link.send(p.id, { ...bySim.get(sim), me: { m: p.motesEarned, o: p.offers, pb: p.perksBought, rr: p.rerollsThisVisit, pk: p.perks, pv: p.perksRev } });
@@ -566,6 +566,7 @@ function applySnapshot(s) {
   for (const [id, m] of remotes) if (m.seen !== tag0) dropRemote(id);
   const tag = ++M.tag;
   enemies.bursts = s.bursts ?? [];
+  enemies.clouds = s.cl ?? [];
   for (const [id, k, x, y, z, f, w, a, p, fl, alive, hpF, elite, split, arena, age] of s.e) {
     let e = M.map.get(id);
     if (e?.alive && !alive) noteKill(e.kind); // a guest counts the party's defeats as it sees them

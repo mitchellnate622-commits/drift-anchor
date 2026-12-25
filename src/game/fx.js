@@ -449,6 +449,14 @@ export function createFx(scene, caps, ghost = null) {
       const f = add(ARC, 0.22, from.x, from.z);
       if (f) { f.x1 = to.x; f.z1 = to.z; }
     },
+    // Spores hanging in the air, k: how thick (0..1). Drawn for one frame, like lanes.
+    cloud(x, z, r, k, age) {
+      ring(x, z, r, 0.45 * k);
+      for (let j = 0; j < 11; j++) {
+        const a = j * 2.4 + age * 0.35 * (j % 2 ? 1 : -1), d = r * (0.15 + 0.075 * j), w = 0.75 + 0.12 * (j % 3);
+        card(PUFF, x + Math.sin(a) * d, 0.35 + 0.3 * (j % 3) + 0.08 * Math.sin(age * 2 + j), z + Math.cos(a) * d, 0, 0, 0, r * 0.38 * (0.4 + 0.6 * k), 0.5 * w, 0.36 * w, 0.09 * w, 0.62 * k, j * 0.53);
+      }
+    },
     // Like lanes, these last one frame. Write them first so even a full spark pool can't hide a warning.
     elite(x, z, r, color) {
       tmp.set(color);

@@ -560,21 +560,179 @@ def beetle():
     k = Model()
     shell, light, belly, dark, thorn, glow = "#2f5a4a", "#3f7a5e", "#1c2a22", "#151a16", "#a8b86a", "#d8ff5a"
     k.add(belly, ball(0.24, 8, 4, 1, 0.5, 1.4).at(0, 0.17, -0.04))
-    for x in (-1, 1):  # two wing cases with a seam, ridged
-        k.add(shell, sheet(lambda u, v, x=x: (x * (0.012 + 0.275 * math.sin(u * PI / 2) * math.sin(PI * (0.1 + 0.88 * v)) ** 0.6), 0.17 + 0.21 * math.cos(u * PI / 2) * math.sin(PI * (0.14 + 0.8 * v)) ** 0.7 , 0.17 - 0.58 * v), 4, 6, 0.022))
-        for i, (px, pz) in enumerate(((0.12, 0.05), (0.15, -0.14), (0.1, -0.3))):
+    for x in (-1, 1):  # two ridged wing cases, held open in flight, and the wings from under them
+        up = lambda m, x=x: m.at(-0.02 * x, -0.33, -0.16).at(rz=0.75 * x, ry=-0.5 * x, rx=0.45).at(0.02 * x, 0.35, 0.14)
+        k.add(shell, up(sheet(lambda u, v, x=x: (x * (0.012 + 0.275 * math.sin(u * PI / 2) * math.sin(PI * (0.1 + 0.88 * v)) ** 0.6), 0.17 + 0.21 * math.cos(u * PI / 2) * math.sin(PI * (0.14 + 0.8 * v)) ** 0.7 , 0.17 - 0.58 * v), 3, 4, 0.022)))
+        for i, (px, pz) in enumerate(((0.13, 0.0), (0.13, -0.24))):
             y = 0.17 + 0.2 * math.cos(math.asin(min(1, px / 0.27)))
-            k.add(thorn, horn([(px * x, y - 0.02, pz), (px * 1.15 * x, y + 0.07, pz - 0.03), (px * 1.3 * x, y + 0.13, pz - 0.1)], 0.034, 4))
-        k.add(glow, ball(0.032, 6, 3, 1, 0.5, 1.5).at(0.17 * x, 0.312, -0.03, rz=-0.6 * x) + ball(0.022, 5, 3, 1, 0.5, 1.4).at(0.17 * x, 0.29, -0.22, rz=-0.6 * x), 0, True)
+            k.add(thorn, up(horn([(px * x, y - 0.02, pz), (px * 1.15 * x, y + 0.07, pz - 0.03), (px * 1.3 * x, y + 0.13, pz - 0.1)], 0.034, 4)))
+        k.add(glow, up(ball(0.032, 6, 3, 1, 0.5, 1.5).at(0.17 * x, 0.312, -0.03, rz=-0.6 * x) + ball(0.022, 5, 3, 1, 0.5, 1.4).at(0.17 * x, 0.29, -0.22, rz=-0.6 * x)), 0, True)
+        for l, z, w in ((0.68, 0.06, 0.1), (0.48, -0.1, 0.085)):
+            k.add("#d9e8b4", sheet(lambda u, v, x=x, l=l, z=z, w=w: (x * (0.05 + l * v), 0.3 + 0.05 * math.sin(PI * v), z - 0.22 * v + (u - 0.5) * 2 * w * math.sin(PI * (0.12 + 0.8 * v)) ** 0.6), 2, 3, 0.008), 3 if x < 0 else 4)
+        for i in range(4):  # a banded tail, out from under the wings
+            if x > 0:
+                k.add(belly if i % 2 else light, ball(0.17 - 0.03 * i, 7, 4, 1, 0.8, 0.7).at(0, 0.15 - 0.03 * i, -0.24 - 0.1 * i))
         k.add(glow, ball(0.024, 6, 4).at(0.085 * x, 0.235, 0.47), 0, True)
         k.add(dark, horn(bez((0.07 * x, 0.16, 0.47), (0.17 * x, 0.14, 0.6), (0.03 * x, 0.12, 0.68), 3), 0.032, 4))
         k.add(dark, horn(bez((0.05 * x, 0.25, 0.48), (0.12 * x, 0.38, 0.55), (0.2 * x, 0.36, 0.7), 3), 0.012, 3))
         for j, z in enumerate((-0.22, 0.0, 0.2)):
             f = (j - 1) * 0.1
-            k.add(dark, tube([(0.16 * x, 0.15, z), (0.33 * x, 0.24, z + f * 0.6), (0.41 * x, 0.1, z + f * 1.3), (0.46 * x, 0.0, z + f * 1.7)], [0.028, 0.03, 0.02, 0.006], 4), 1 if x < 0 else 2)
+            k.add(dark, tube([(0.16 * x, 0.15, z), (0.3 * x, 0.1, z + f * 0.6 - 0.05), (0.27 * x, 0.02, z + f * 1.3 - 0.12), (0.22 * x, -0.06, z + f * 1.7 - 0.2)], [0.028, 0.03, 0.02, 0.006], 3), 1 if x < 0 else 2)
     k.add(light, sheet(lambda u, v: (math.sin((u - 0.5) * 3) * (0.215 - 0.05 * v), 0.17 + math.cos((u - 0.5) * 3) * (0.17 - 0.04 * v), 0.15 + 0.2 * v), 7, 2, 0.025))
     k.add(shell, ball(0.125, 8, 5, 1.1, 0.75, 1).at(0, 0.19, 0.4))
-    k.add(thorn, horn(bez((0, 0.26, 0.42), (0, 0.38, 0.56), (0, 0.52, 0.55), 4), 0.045, 5))  # a horn on its nose
+    k.add(thorn, horn(bez((0, 0.26, 0.42), (0, 0.34, 0.6), (0, 0.3, 0.82), 4), 0.05, 5))  # the horn it dives with
+    return k
+
+
+# ---- Apocalypse: people the fungus kept, and one it didn't
+CAPS = ["#e8a85a", "#d8743c", "#f0cf98"]
+SPORE = "#ffb24a"
+
+
+def cap(r, h=0.35):  # one shelf of fungus, flat side down
+    return lathe([(0, 0), (r * 0.7, -r * 0.08), (r, r * 0.05), (r * 0.82, r * h * 0.7), (r * 0.4, r * h), (0, r * h * 1.05)], 8)
+
+
+def shelves(k, spots, part=0):  # (x, y, z, r, lean x, lean z)
+    for i, (x, y, z, r, rx, rz) in enumerate(spots):
+        k.add(CAPS[i % 3], cap(r).at(x, y, z - r * 0.35 * (rx < -0.7), rx=rx * 0.3, rz=rz * 0.6), part)
+
+
+def petals(k, y, z, n, R, up, part=0, seed=0):  # plates of fungus split open like a flower, facing up and out
+    for i in range(n):
+        a = 2 * PI * i / n + 0.3 * math.sin(i * 7.0 + seed)
+        s, c, l = math.sin(a), math.cos(a), R * (0.85 + 0.25 * math.sin(i * 3.1 + seed))
+        k.add(CAPS[(i + seed) % 3], sheet(lambda u, v, s=s, c=c, l=l: (s * l * v + c * (u - 0.5) * 0.17 * math.sin(PI * (0.15 + 0.75 * v)), y + up * math.sin(PI * 0.5 * v) + 0.025 * math.cos((u - 0.5) * PI), z + c * l * v - s * (u - 0.5) * 0.17 * math.sin(PI * (0.15 + 0.75 * v))), 2, 3, 0.03), part)
+
+
+def walker(k, skin, shirt, trousers, shoe, w=1.0, bent=0.12, n=8):  # someone in torn clothes; legs 1, 2, arms 3 (left, +x), 4
+    k.add(shirt, lathe([(0.17 * w, 0.86), (0.18 * w, 1.0), (0.215 * w, 1.24), (0.2 * w, 1.4), (0.09, 1.5)], n + 4, kz=0.7).warp(lambda p: Vector((p.x * (1 + 0.04 * math.sin(math.atan2(p.x, p.z) * 7)), p.y + (0.05 * math.sin(math.atan2(p.x, p.z) * 5) if p.y < 0.9 else 0), p.z + bent * max(0, p.y - 0.95)))))
+    k.add(trousers, lathe([(0.155 * w, 0.78), (0.175 * w, 0.86), (0.165 * w, 0.95)], n + 2, kz=0.75))
+    for x in (-1, 1):
+        leg, arm = (1 if x < 0 else 2), (3 if x > 0 else 4)
+        k.add(trousers, tube([(0.11 * w * x, 0.88, 0), (0.125 * w * x, 0.62, 0.03), (0.12 * w * x, 0.44, 0.0), (0.12 * w * x, 0.17 + 0.06 * (x > 0), -0.02)], [0.095 * w, 0.085 * w, 0.075 * w, 0.075 * w], n), leg)
+        k.add(skin, tube([(0.12 * w * x, 0.26, -0.02), (0.12 * w * x, 0.08, -0.01)], [0.045, 0.045], 6), leg)
+        k.add(shoe, box(0.11, 0.1, 0.25, 0.03, top=(0.8, 0.7)).at(0.12 * w * x, 0.05, 0.04), leg)
+        k.add(shirt, tube([(0.24 * w * x, 1.4, 0.04), (0.29 * w * x, 1.24, 0.05), (0.31 * w * x, 1.12, 0.06)], [0.08, 0.075, 0.08], n), arm)
+        k.add(skin, tube([(0.305 * w * x, 1.15, 0.06), (0.315 * w * x, 0.98, 0.08), (0.31 * w * x, 0.8, 0.13)], [0.05, 0.046, 0.034], 7), arm)
+        k.add(skin, ball(0.05, 7, 5, 0.9, 1.1, 0.7).at(0.31 * w * x, 0.76, 0.14), arm)
+        for i in range(3):
+            k.add(skin, horn([(0.31 * w * x + (i - 1) * 0.03, 0.74, 0.15), (0.31 * w * x + (i - 1) * 0.042, 0.67, 0.18), (0.31 * w * x + (i - 1) * 0.035, 0.61, 0.17)], 0.015, 3), arm)
+
+
+def husk():
+    k = Model()
+    skin, shirt, dark = "#a3a08a", "#6d8791", "#3a3230"
+    walker(k, skin, shirt, "#4d5568", "#3b332e", 1.0, 0.2, 7)
+    k.add(skin, tube([(0, 1.44, 0.08), (0, 1.58, 0.13)], [0.06, 0.055], 7) + ball(0.115, 10, 7, 0.92, 1.15, 1.0).at(0, 1.66, 0.16))
+    k.add(dark, sheet(lambda u, v: (math.sin((u - 0.5) * 3.6) * 0.124, 1.71 + 0.09 * math.cos(v * 1.4), 0.15 - math.cos((u - 0.5) * 3.6) * 0.12 * math.sin(0.35 + v * 1.1)), 6, 3, 0.02) + ball(0.034, 6, 4, 1.3, 0.8, 0.5).at(0, 1.59, 0.265))
+    for x in (-1, 1):
+        k.add(SPORE, ball(0.018, 6, 4).at(0.045 * x, 1.68, 0.262), 0, True)
+    shelves(k, [(0.09, 1.74, 0.17, 0.085, 0.2, -0.7), (0.12, 1.65, 0.13, 0.06, 0.1, -1.0), (0.13, 1.44, 0.12, 0.09, 0.2, -0.5), (-0.1, 1.3, -0.07, 0.08, -1.2, 0.2), (0.05, 1.2, -0.09, 0.1, -1.3, 0.0)])
+    k.add(SPORE, ball(0.022, 6, 4).at(0.17, 1.5, 0.15) + ball(0.018, 6, 4).at(-0.05, 1.42, -0.06), 0, True)
+    return k
+
+
+def listener():
+    k = Model()
+    skin, shirt = "#b3a184", "#7d4a3c"
+    walker(k, skin, shirt, "#4a4a42", "#2e2a28", 1.12, 0.16)
+    k.add(skin, tube([(0, 1.44, 0.06), (0, 1.6, 0.1)], [0.075, 0.07], 8) + ball(0.11, 10, 7, 1, 0.9, 1).at(0, 1.63, 0.13))
+    k.add("#4a2a22", ball(0.05, 8, 5, 1.2, 0.7, 0.5).at(0, 1.585, 0.225))  # a mouth is all that is left of the face
+    for i in range(5):
+        k.add("#efe6cf", horn([(0.022 * (i - 2), 1.6, 0.245), (0.022 * (i - 2), 1.57, 0.255)], 0.008, 3))
+    petals(k, 1.67, 0.1, 9, 0.36, 0.16, 0, 1)
+    petals(k, 1.72, 0.09, 7, 0.26, 0.24, 0, 4)
+    petals(k, 1.76, 0.08, 5, 0.15, 0.27, 0, 2)
+    k.add(SPORE, rock(0.06, 3, 0.3, 1).at(0, 1.83, 0.08) + ball(0.02, 6, 4).at(0.2, 1.84, 0.12) + ball(0.018, 6, 4).at(-0.17, 1.86, 0.02), 0, True)
+    shelves(k, [(0.27, 1.45, 0.05, 0.13, 0, -0.6), (0.3, 1.33, 0.02, 0.1, 0, -0.9)], 3)
+    shelves(k, [(-0.28, 1.44, 0.04, 0.11, 0, 0.6)], 4)
+    shelves(k, [(0.0, 1.32, -0.11, 0.14, -1.2, 0), (-0.1, 1.17, -0.1, 0.1, -1.3, 0.2), (0.12, 1.1, -0.1, 0.09, -1.3, -0.2)])
+    return k
+
+
+def puffer():
+    k = Model()
+    flesh, pale, dark = "#8f9a74", "#c9c79a", "#4b4a3a"
+    k.add(flesh, melt([(ball(0.36, 14, 10, 1, 0.95, 0.92).at(0, 0.62, 0.02), flesh), (ball(0.27, 12, 8).at(0, 0.98, 0.03), flesh), (ball(0.23, 12, 8, 1, 0.8, 0.7).at(0, 0.6, 0.2), pale), (ball(0.15, 9, 6).at(-0.17, 0.16, 0.05), flesh), (ball(0.15, 9, 6).at(0.17, 0.16, 0.05), flesh)], 0.045, 900, 3))
+    k.add("#5f6f58", lathe([(0.375, 0.42), (0.385, 0.5), (0.36, 0.62)], 14, kz=0.94).warp(lambda p: Vector((p.x, p.y + 0.04 * math.sin(math.atan2(p.x, p.z) * 5), p.z))))
+    k.add(CAPS[1], lathe([(0.16, 1.2), (0.44, 1.18), (0.5, 1.24), (0.44, 1.4), (0.27, 1.54), (0, 1.6)], 18).warp(lambda p: Vector((p.x, p.y + 0.03 * math.sin(math.atan2(p.x, p.z) * 4), p.z))))
+    k.add(CAPS[2], lathe([(0.14, 1.12), (0.2, 1.19), (0.43, 1.19)], 16))
+    for i in range(9):
+        a, q = i * 2.4, 0.1 + 0.035 * i
+        k.add(CAPS[2], ball(0.05 + 0.015 * (i % 3), 7, 4, 1, 0.5, 1).at(math.sin(a) * q, 1.585 - q * q * 1.0, math.cos(a) * q))
+    for x in (-1, 1):
+        a = 1 if x > 0 else 2
+        k.add(dark, ball(0.032, 7, 5).at(0.08 * x, 1.06, 0.262))
+        k.add(SPORE, ball(0.017, 6, 4).at(0.08 * x, 1.065, 0.288), 0, True)
+        k.add(flesh, tube([(0.28 * x, 1.05, 0.05), (0.42 * x, 0.88, 0.1), (0.44 * x, 0.7, 0.2)], [0.085, 0.075, 0.06], 8), a)
+        k.add(SPORE, rock(0.075, 2, 0.15, 1).at(0.45 * x, 0.68, 0.26) if x > 0 else ball(0.03, 6, 4).at(-0.44, 0.68, 0.24), a, True)
+        k.add(SPORE, ball(0.05, 7, 5, 1, 1, 0.6).at(0.2 * x, 0.72, 0.3) + ball(0.035, 6, 4, 1, 1, 0.6).at(0.12 * x, 0.45, 0.335), 0, True)
+    shelves(k, [(-0.22, 0.95, -0.15, 0.14, -0.8, 0.5), (0.12, 0.8, -0.27, 0.17, -1.2, 0), (-0.1, 0.6, -0.3, 0.13, -1.3, 0)])
+    return k
+
+
+def scavenger():
+    k = Model()
+    coat, deep, jeans, leather, dark, scarf, steel, wood, lens = "#8a7a52", "#6b5f40", "#54637a", "#6a4630", "#24221f", "#b8503a", "#7d8288", "#7a5234", "#ffd27a"
+    for x in (-1, 1):
+        leg, arm = (1 if x < 0 else 2), (3 if x > 0 else 4)
+        k.add(jeans, tube([(0.115 * x, 0.88, 0), (0.135 * x, 0.6, 0.03), (0.13 * x, 0.4, 0.01)], [0.11, 0.1, 0.082], 9), leg)
+        k.add(leather, tube([(0.13 * x, 0.42, 0.01), (0.13 * x, 0.12, 0.0)], [0.088, 0.075], 9) + box(0.13, 0.11, 0.28, 0.03, top=(0.8, 0.7)).at(0.13 * x, 0.055, 0.045), leg)
+        k.add(dark, box(0.13, 0.1, 0.05, 0.02).at(0.135 * x, 0.56, 0.1), leg)
+        k.add(coat, tube([(0.29 * x, 1.42, 0), (0.33 * x, 1.24, 0.0), (0.34 * x, 1.1, 0.0)], [0.09, 0.085, 0.075], 9), arm)
+        k.add(deep, tube([(0.34 * x, 1.12, 0.0), (0.34 * x, 0.86, 0.02)], [0.07, 0.056], 9), arm)
+        k.add(leather, ball(0.058, 8, 6, 0.9, 1.15, 0.9).at(0.335 * x, 0.8, 0.03), arm)
+        k.add(dark, ball(0.047, 9, 6, 1, 1, 0.45).at(0.055 * x, 1.7, 0.125))
+        k.add(lens, ball(0.033, 8, 5, 1, 1, 0.5).at(0.055 * x, 1.7, 0.14), 0, True)
+        k.add(dark, box(0.03, 0.42, 0.025, 0.008).at(0.12 * x, 1.24, 0.185, rx=-0.05))
+    k.add(coat, lathe([(0.29, 0.66), (0.24, 0.9), (0.225, 1.02), (0.265, 1.3), (0.25, 1.43), (0.12, 1.54)], 14, kz=0.72).warp(lambda p: Vector((p.x, p.y + (0.03 * math.sin(math.atan2(p.x, p.z) * 6) if p.y < 0.7 else 0), p.z))))
+    k.add(leather, lathe([(0.232, 0.95), (0.243, 0.98), (0.238, 1.03)], 14, kz=0.76) + box(0.09, 0.09, 0.05, 0.012).at(0.13, 0.95, 0.17) + box(0.09, 0.09, 0.05, 0.012).at(-0.12, 0.95, 0.17))
+    k.add(scarf, lathe([(0.16, 1.45), (0.185, 1.49), (0.17, 1.56), (0.12, 1.58)], 12, kz=0.95) + sheet(lambda u, v: (-0.1 + (u - 0.5) * 0.1, 1.5 - 0.34 * v, 0.17 + 0.03 * math.sin(v * 4)), 2, 4, 0.014))
+    k.add("#d8b494", ball(0.115, 10, 7, 0.92, 1.12, 1).at(0, 1.7, 0.02))
+    k.add(dark, box(0.1, 0.08, 0.08, 0.025).at(0, 1.625, 0.11) + lathe([(0.04, 0), (0.045, 0.05), (0, 0.055)], 9).at(0.06, 1.61, 0.13, rx=1.3, rz=-0.6))  # a breathing mask
+    h, rim = hood(1.72, 0.165, 0.19, 0.07, -0.19, 2.3, 0.03, 0.03)
+    k.add(deep, h)
+    k.add(coat, rim)
+    k.add(leather, box(0.36, 0.42, 0.18, 0.05).at(0, 1.2, -0.27) + box(0.24, 0.16, 0.08, 0.03).at(0, 1.1, -0.38))  # the pack, a bedroll over it
+    k.add(jeans, tube([(-0.24, 1.47, -0.27), (0.24, 1.47, -0.27)], 0.08, 9))
+    k.add(scarf, ring(0.082, 0.012, 9, 4).at(0.13, 1.47, -0.27, rz=PI / 2) + ring(0.082, 0.012, 9, 4).at(-0.13, 1.47, -0.27, rz=PI / 2))
+    # A hunting rifle down along the arm (3): it points as the arm comes up
+    k.add(wood, box(0.05, 0.3, 0.1, 0.015).at(0.34, 0.92, -0.05) + box(0.045, 0.34, 0.07, 0.015).at(0.34, 0.56, 0.03), 3)
+    k.add(steel, tube([(0.34, 0.8, 0.05), (0.34, 0.0, 0.05)], 0.018, 7) + box(0.045, 0.2, 0.05, 0.01).at(0.34, 0.74, 0.05), 3)
+    k.add(dark, tube([(0.34, 0.86, 0.105), (0.34, 0.6, 0.105)], [0.022, 0.026], 8) + tube([(0.34, 0.72, 0.05), (0.40, 0.72, 0.03)], 0.01, 5), 3)
+    k.add(lens, ball(0.02, 7, 4, 1, 0.5, 1).at(0.34, 0.595, 0.105), 3, True)
+    return k
+
+
+def first_host():  # what became of the first one: a hill of fungus in the rags of a hospital gown
+    k = Model()
+    flesh, pale, gown, dark, bark = "#9a8f74", "#bfb18c", "#7fa3a0", "#3a2a24", "#7a5f48"
+    k.add(flesh, melt([(ball(0.42, 14, 10, 1.05, 0.95, 0.85).at(0, 1.02, 0.0), flesh), (ball(0.46, 14, 10, 1.18, 0.72, 0.85).at(0, 1.42, 0.02), flesh), (ball(0.28, 12, 8, 1, 0.9, 0.7).at(0, 1.02, 0.2), pale), (ball(0.17, 10, 8).at(0, 1.62, 0.26), flesh)], 0.045, 1400, 3))
+    k.add(gown, lathe([(0.47, 0.56), (0.45, 0.8), (0.44, 1.02), (0.42, 1.16)], 18, kz=0.88).warp(lambda p: Vector((p.x, p.y + (0.07 * math.sin(math.atan2(p.x, p.z) * 7) + 0.04 * math.sin(math.atan2(p.x, p.z) * 3) if p.y < 0.6 or p.y > 1.1 else 0), p.z))))
+    k.add(dark, ball(0.075, 9, 6, 1.4, 0.75, 0.5).at(0, 1.55, 0.4))
+    for i in range(6):
+        k.add("#efe6cf", horn([(0.03 * (i - 2.5), 1.585, 0.425), (0.03 * (i - 2.5), 1.535, 0.44)], 0.012, 4))
+    petals(k, 1.66, 0.22, 9, 0.34, 0.13, 0, 0)
+    petals(k, 1.72, 0.19, 7, 0.24, 0.17, 0, 3)
+    k.add(SPORE, rock(0.085, 5, 0.3, 1).at(0, 1.86, 0.18), 0, True)
+    shelves(k, [(0.3, 1.72, -0.12, 0.26, -0.2, -0.45), (-0.32, 1.7, -0.1, 0.24, -0.2, 0.5), (0.0, 1.78, -0.24, 0.27, -0.5, 0), (0.18, 1.5, -0.38, 0.25, -1.1, -0.2), (-0.2, 1.42, -0.38, 0.23, -1.2, 0.2), (0.02, 1.18, -0.4, 0.24, -1.3, 0), (0.42, 1.2, 0.1, 0.12, 0.3, -1.1)])
+    for x, y, z, q in ((0.24, 1.3, 0.36, 0.07), (-0.2, 1.22, 0.37, 0.055), (-0.33, 1.4, 0.26, 0.06), (0.1, 1.12, 0.41, 0.045), (0.0, 1.9, -0.25, 0.06), (0.3, 1.86, -0.1, 0.05)):
+        k.add(SPORE, ball(q, 8, 5, 1, 1, 0.8).at(x, y, z), 0, True)
+    for x in (-1, 1):
+        leg, arm = (1 if x < 0 else 2), (3 if x > 0 else 4)
+        k.add(flesh, tube([(0.23 * x, 0.86, 0), (0.28 * x, 0.55, 0.05), (0.26 * x, 0.28, 0.0), (0.27 * x, 0.1, 0.02)], [0.21, 0.19, 0.15, 0.17], 10), leg)
+        k.add(bark, lathe([(0.2, 0.0), (0.21, 0.05), (0.16, 0.14), (0, 0.17)], 9, kz=1.3).at(0.27 * x, 0, 0.06), leg)
+        shelves(k, [(0.42 * x, 0.52, 0.02, 0.12, 0, -1.0 * x)], leg)
+    k.add(flesh, tube([(-0.5, 1.5, 0.02), (-0.68, 1.22, 0.05), (-0.7, 0.92, 0.12), (-0.68, 0.66, 0.2)], [0.18, 0.16, 0.13, 0.1], 10), 4)
+    k.add(flesh, ball(0.13, 9, 7, 1, 0.9, 1).at(-0.68, 0.58, 0.23), 4)
+    for i in range(4):
+        k.add(bark, horn([(-0.76 + 0.055 * i, 0.55, 0.3), (-0.77 + 0.06 * i, 0.44, 0.36), (-0.755 + 0.05 * i, 0.34, 0.33)], 0.034, 5), 4)
+    # The other arm is all fungus now: a club as big as a door
+    k.add(bark, tube([(0.5, 1.5, 0.02), (0.72, 1.22, 0.05), (0.76, 0.95, 0.12)], [0.2, 0.18, 0.17], 10), 3)
+    k.add(CAPS[1], rock(0.27, 8, 0.35, 2, 1, 1.35, 1).at(0.77, 0.66, 0.2), 3)
+    shelves(k, [(0.98, 0.78, 0.2, 0.17, 0, -1.2), (0.95, 0.55, 0.26, 0.16, 0.2, -1.4), (0.76, 0.62, 0.46, 0.17, 1.3, 0), (0.58, 0.72, 0.28, 0.13, 0.3, 1.2), (0.78, 0.86, 0.0, 0.16, -1.1, 0)], 3)
+    k.add(SPORE, ball(0.055, 7, 5).at(0.84, 0.42, 0.36) + ball(0.045, 7, 5).at(0.66, 0.5, 0.42) + ball(0.05, 7, 5).at(0.98, 0.66, 0.36), 3, True)
     return k
 
 
@@ -742,4 +900,5 @@ def riot():
 
 
 KINDS = {"knight": knight, "gargoyle": gargoyle, "archer": archer, "hollow_regent": hollow_regent, "burrower": burrower, "shardling": shardling, "bat": bat, "deep_maw": deep_maw, "maw_segment": maw_segment,
-         "goblin": goblin, "mage": mage, "golem": golem, "beetle": beetle, "goblin_king": goblin_king, "ganger": ganger, "gunner": gunner, "drone": drone, "riot": riot, "zero_day": zero_day}
+         "goblin": goblin, "mage": mage, "golem": golem, "beetle": beetle, "goblin_king": goblin_king, "ganger": ganger, "gunner": gunner, "drone": drone, "riot": riot, "zero_day": zero_day,
+         "husk": husk, "listener": listener, "puffer": puffer, "scavenger": scavenger, "first_host": first_host}

@@ -56,3 +56,4 @@ Also SFXMint's (CC0 1.0, AI-generated), streamed from `https://sfxmint.com/dl/mu
 | the Hollow Deep | [ancient-dungeon-dusk](https://sfxmint.com/free-music/fantasy-rpg) |
 | the Verdant Ruin | [enchanted-forest-travel](https://sfxmint.com/free-music/fantasy-rpg) |
 | the Neon Sprawl | [chrome-alley-alpha](https://sfxmint.com/free-music/scifi-cyberpunk) |
+| Apocalypse | [autumn-memory-intimate](https://sfxmint.com/free-music/sad-emotional) |

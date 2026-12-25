@@ -36,7 +36,7 @@ test("damage starts at base and grows by the same step into Endless", () => {
 });
 
 test("boss health stacks with room scaling, summons stay ordinary, cooldowns shrink and tells and dazes stay intact", () => {
-  for (const [kind, hp] of Object.entries({ hollow_regent: 840, deep_maw: 630, goblin_king: 868, zero_day: 980 })) {
+  for (const [kind, hp] of Object.entries({ hollow_regent: 840, deep_maw: 630, goblin_king: 868, zero_day: 980, first_host: 1092 })) {
     const { en } = setup();
     en.hpMul = 1.5;
     const e = en.spawn(kind, 0, 0);

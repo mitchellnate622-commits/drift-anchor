@@ -549,15 +549,16 @@ def leaf(p, a, s, tilt=0.5):  # one fallen or hanging leaf
     return M([(0, 0, -s), (s * 0.55, 0, 0), (0, 0.01, s), (-s * 0.55, 0, 0)], [(0, 3, 2, 1), (0, 1, 2, 3)]).at(rx=tilt).at(*p, ry=a)
 
 
-def creeper(k, spots, r, hang=None):  # red leaves over old stone, some hanging down its front
+def creeper(k, spots, r, hang=None, cols=None, stem="#5a3d36"):  # leaves over old stone, some hanging down its front: red ones, or cols
+    cols = cols or CREEP
     for x, y, z, w, d in spots:
-        k.add(r.choice(CREEP), rock(0.5, r.randint(0, 99), 0.5, 1, w, 0.16, d).at(x, y, z))
+        k.add(r.choice(cols), rock(0.5, r.randint(0, 99), 0.5, 1, w, 0.16, d).at(x, y, z))
         for _ in range(3):
-            k.add(r.choice(CREEP), leaf((x + r.uniform(-0.45, 0.45) * w, y + 0.05, z + r.uniform(-0.45, 0.45) * d), r.uniform(0, 6), r.uniform(0.07, 0.12), r.uniform(-0.5, 0.5)))
+            k.add(r.choice(cols), leaf((x + r.uniform(-0.45, 0.45) * w, y + 0.05, z + r.uniform(-0.45, 0.45) * d), r.uniform(0, 6), r.uniform(0.07, 0.12), r.uniform(-0.5, 0.5)))
     for x, y0, y1, z in hang or []:
-        k.add("#5a3d36", tube([(x, y0, z), (x + 0.03, (y0 + y1) / 2, z + 0.02), (x - 0.02, y1, z)], [0.016, 0.013, 0.006], 3))
+        k.add(stem, tube([(x, y0, z), (x + 0.03, (y0 + y1) / 2, z + 0.02), (x - 0.02, y1, z)], [0.016, 0.013, 0.006], 3))
         for i in range(max(2, int((y0 - y1) / 0.13))):
-            k.add(CREEP[i % 3], leaf((x + 0.05 * (-1) ** i, y0 - 0.13 * i, z + 0.03), i * 2.0, 0.085, 1.1))
+            k.add(cols[i % 3], leaf((x + 0.05 * (-1) ** i, y0 - 0.13 * i, z + 0.03), i * 2.0, 0.085, 1.1))
 
 
 def ruin_wall(kind):  # 1.2 m of what is left of the wall: low, half high, or a tall stump
@@ -1023,6 +1024,259 @@ def rooftop():  # what stands on a tower, about 3 m wide
     return k
 
 
+# ---- Apocalypse: a street given back to the plants
+IVY, CONC, RUST = ["#6f9a4a", "#527d3a", "#8db35c"], ["#a3a89c", "#8f958a", "#b3b8aa"], "#8d5b3e"
+OCHRE, SPORES = ["#e8a85a", "#d8743c", "#f0cf98"], "#ffb24a"
+
+
+def ivy(k, spots, r, hang=None):
+    creeper(k, spots, r, hang, IVY, "#5a5a38")
+
+
+def shroom(r, h=0.35):  # a shelf of fungus, flat side down
+    return lathe([(0, 0), (r * 0.7, -r * 0.08), (r, r * 0.05), (r * 0.82, r * h * 0.7), (r * 0.4, r * h), (0, r * h * 1.05)], 8)
+
+
+def grass(k, r, n, w, d, x0=0.0, z0=0.0, h=0.3):
+    for i in range(n):
+        x, z, a = x0 + r.uniform(-w, w), z0 + r.uniform(-d, d), r.uniform(0, 6.28)
+        k.add(IVY[i % 3], horn([(x, 0, z), (x + math.sin(a) * 0.04, h * 0.6, z + math.cos(a) * 0.04), (x + math.sin(a) * 0.14, h * r.uniform(0.7, 1.1), z + math.cos(a) * 0.14)], 0.024, 3))
+
+
+def apo_wall(kind):  # 2.2 m of the old cordon: barriers, a fence on them, or sandbags and boards
+    k, r = Model(25), rng(kind + 90)
+    if kind < 2:
+        k.add(CONC[kind], bar([(-0.3, 0), (-0.3, 0.12), (-0.16, 0.34), (-0.11, 0.86), (0.11, 0.86), (0.16, 0.34), (0.3, 0.12), (0.3, 0)], 2.12))
+        k.add("#d8b23a", box(0.9, 0.12, 0.012).at(-0.3, 0.62, 0.14, rx=-0.09))
+        ivy(k, [(0.55, 0.86, 0, 0.8, 0.34), (-0.8, 0.86, 0.02, 0.5, 0.3)], r, [(0.35, 0.85, 0.2, 0.17), (0.75, 0.85, 0.35, 0.17), (-0.85, 0.85, 0.4, 0.17)])
+    if kind == 1:
+        for x in (-1.0, 1.0):
+            k.add("#6d7468", tube([(x, 0.8, 0), (x, 2.3, 0)], 0.035, 6))
+        k.add("#6d7468", tube([(-1.1, 2.28, 0), (1.1, 2.28, 0)], 0.026, 5))
+        for i in range(-4, 11):
+            for s in (-1, 1):
+                a, b = max(-1.05, -1.05 + 0.21 * i), min(1.05, -1.05 + 0.21 * i + 1.4)
+                y0 = 0.88 + (a - (-1.05 + 0.21 * i))
+                if b > a:
+                    k.add("#858c80", tube([(a * s, y0, 0), (b * s, y0 + b - a, 0)], 0.007, 3, cap=False))
+        ivy(k, [(-0.5, 2.28, 0, 1.0, 0.2), (0.7, 1.7, 0.02, 0.5, 0.16)], r, [(-0.8, 2.25, 1.0, 0.05), (-0.45, 2.25, 1.3, 0.05), (-0.1, 2.25, 1.6, 0.05), (0.7, 1.7, 0.9, 0.05)])
+    if kind == 2:
+        for i in range(4):
+            n = 4 if i % 2 == 0 else 3
+            for j in range(n):
+                k.add(("#b5a57e", "#a3946e", "#c2b28b")[(i + j) % 3], box(0.54, 0.22, 0.42, 0.08).at((j - (n - 1) / 2) * 0.55 + r.uniform(-0.02, 0.02), 0.11 + 0.2 * i, r.uniform(-0.03, 0.03), ry=r.uniform(-0.06, 0.06)))
+        for j in range(3):
+            k.add(("#8a6a48", "#9a7a56")[j % 2], box(0.22, 1.5 - 0.2 * j, 0.04, 0.008).at(0.4 + 0.26 * j, 0.8 - 0.1 * j, -0.24, rz=0.05 * (j - 1)))
+        ivy(k, [(-0.6, 0.86, 0, 0.7, 0.4)], r, [(-0.8, 0.85, 0.3, 0.24)])
+    grass(k, r, 7, 1.0, 0.06, 0, 0.36, 0.26)
+    return k
+
+
+def apo_corner():  # a concrete post with a lookout's rail, ivy to the top
+    k, r = Model(25), rng(95)
+    k.add(CONC[1], stone(1.9, 0.5, 1.9, 2, 0.06, 0.03).at(0, 0.25, 0))
+    k.add(CONC[0], stone(1.6, 1.9, 1.6, 3, 0.06, 0.02).at(0, 1.4, 0))
+    k.add(CONC[2], box(1.8, 0.18, 1.8, 0.04).at(0, 2.4, 0))
+    for a in range(4):
+        q = lambda m: m.at(ry=a * PI / 2)
+        k.add("#d8b23a", q(box(1.3, 0.16, 0.02).at(0, 0.72, 0.81)))
+        k.add("#6d7468", q(tube([(-0.8, 2.5, 0.8), (-0.8, 3.3, 0.8)], 0.03, 5) + tube([(-0.8, 3.25, 0.8), (0.8, 3.25 - 0.3 * (a == 1), 0.8)], 0.024, 5)))
+        ivy(k, [], r, [])
+    ivy(k, [(0.4, 2.5, 0.4, 1.1, 1.0), (-0.5, 2.5, -0.4, 0.8, 0.9)], r, [(0.5, 2.45, 0.9, 0.92), (0.1, 2.45, 1.4, 0.92), (-0.4, 2.45, 1.2, 0.92), (0.92, 2.4, 1.0, 0.3)])
+    grass(k, r, 12, 0.95, 0.1, 0, 1.02)
+    return k
+
+
+def apo_arch():  # the checkpoint over a doorway: 3.9 m wide, 2.4 m between the posts
+    k, r = Model(25), rng(96)
+    for x in (-1, 1):
+        k.add(CONC[1], stone(0.72, 0.5, 0.72, x, 0.05, 0.03).at(1.62 * x, 0.25, 0))
+        k.add("#74806c", box(0.34, 2.9, 0.34, 0.03).at(1.62 * x, 1.9, 0))
+        for i in range(3):
+            k.add("#d8b23a", box(0.36, 0.16, 0.36, 0.01).at(1.62 * x, 0.75 + 0.34 * i, 0))
+        k.add("#6d7468", tube([(1.62 * x, 3.3, 0), (1.62 * x, 3.95, 0), (1.25 * x, 4.1, 0.22)], 0.035, 6))
+    k.add("#74806c", box(3.9, 0.3, 0.32, 0.04).at(0, 3.25, 0) + box(3.6, 0.08, 0.2).at(0, 3.62, 0))
+    for z in (-1, 1):
+        k.add("#e6dfc4", box(1.9, 0.5, 0.03, 0.01).at(0.1, 3.0, 0.2 * z, rz=-0.05))
+        k.add("#4f8a4a", (box(0.09, 0.3, 0.012) + box(0.3, 0.09, 0.012)).at(-0.6, 3.03, 0.222 * z, rz=-0.05))
+        for i in range(2):
+            k.add("#4a4a40", box(0.95, 0.055, 0.012).at(0.25, 3.1 - 0.15 * i, 0.222 * z, rz=-0.05))
+    ivy(k, [(-1.3, 3.45, 0, 1.3, 0.5), (0.2, 3.68, 0, 1.1, 0.4), (1.5, 3.45, 0, 0.8, 0.5)], r, [(-1.75, 3.3, 1.5, 0.2), (-1.4, 3.2, 2.2, 0.2), (0.6, 3.6, 2.75, 0.22), (1.8, 3.3, 1.9, 0.2), (1.45, 3.2, 2.3, -0.2), (-1.0, 3.1, 2.5, -0.2)])
+    return k
+
+
+def apo_gate():  # chain-link across the doorway: one colour, the room's
+    k = Model(40)
+    for x in (-1.15, 1.15):
+        k.add(BARK, tube([(x, 0, 0), (x, 2.6, 0)], 0.05, 6))
+    for y in (0.1, 1.3, 2.55):
+        k.add(BARK, tube([(-1.15, y, 0), (1.15, y, 0)], 0.036, 5))
+    for i in range(-10, 10):
+        for s in (-1, 1):
+            c = 0.24 * i
+            a, b = max(-1.12, 0.1 - c - 1.12), min(1.12, 2.55 - c - 1.12)
+            if b > a + 0.05:
+                k.add(BARK, tube([(a * s, a + 1.12 + c, 0), (b * s, b + 1.12 + c, 0)], 0.013, 3, cap=False))
+    return k
+
+
+def wreck(kind):  # a car nobody came back for, along x: 2.5 x 0.84 x 1.16; its "#8a5a4a" is painted over
+    k, r = Model(32), rng(kind + 97)
+    body, dark = "#8a5a4a", "#23241f"
+    top = [(-1.24, 0.46), (-1.2, 0.58), (-0.78, 0.6), (-0.6, 0.82), (0.12, 0.83), (0.46, 0.57), (1.1, 0.52), (1.25, 0.4)] if not kind else [(-1.24, 0.5), (-1.2, 0.8), (0.32, 0.83), (0.62, 0.58), (1.12, 0.54), (1.25, 0.42)]
+    hull = bar([(-x, y) for x, y in top + [(1.22, 0.2), (-1.22, 0.2)]], 1.08).at(ry=PI / 2)
+    k.add(body, hull.warp(lambda p: Vector((p.x, p.y + 0.012 * noise.noise(p * 3), p.z * (1 - 0.12 * max(0, abs(p.x) - 0.8) / 0.45 - 0.14 * max(0, p.y - 0.58) / 0.25)))))
+    for z in (-1, 1):
+        side = [(-0.56, 0.6), (-0.46, 0.77), (0.08, 0.78), (0.3, 0.6)] if not kind else [(-0.35, 0.58), (-0.35, 0.76), (0.26, 0.77), (0.46, 0.59)]
+        k.add(dark, bar([(-x, y) for x, y in side], 0.03).at(ry=PI / 2).at(0, 0, 0.485 * z))
+        for x in (-0.78, 0.76):
+            k.add(dark, lathe([(0.0, -0.08), (0.17, -0.08), (0.2, -0.04), (0.2, 0.04), (0.17, 0.08), (0, 0.08)], 11).at(rx=PI / 2).at(x, 0.17 + 0.0, 0.5 * z).warp(lambda p: Vector((p.x, max(0.0, p.y), p.z))))
+            k.add(RUST, lathe([(0.09, 0), (0.07, 0.02), (0, 0.02)], 8).at(rx=PI / 2 * z).at(x, 0.18, 0.58 * z))
+        k.add("#d8d2b0", ball(0.07, 7, 5, 0.4, 1, 1).at(1.22, 0.43, 0.36 * z))
+        k.add(RUST, rock(0.16, 3 + z, 0.4, 1, 1.4, 0.5, 0.12).at(0.55 - 0.9 * (z > 0), 0.4, 0.535 * z))
+    k.add(dark, box(0.03, 0.34, 0.8, 0.01).at(0.3 if not kind else 0.48, 0.705, 0, rz=0.93 if not kind else 0.86) + box(0.05, 0.1, 0.7).at(1.23, 0.3, 0))
+    k.add("#6d7468", box(0.06, 0.08, 1.06, 0.02).at(1.25, 0.24, 0) + box(0.06, 0.08, 1.06, 0.02).at(-1.24, 0.26, 0))
+    ivy(k, [(-0.25, 0.8, 0.1, 0.55, 0.5), (0.85, 0.53, -0.15, 0.6, 0.6)] if not kind else [(-0.7, 0.79, 0, 0.9, 0.8), (0.9, 0.55, 0.2, 0.4, 0.5)], r, [(-0.3, 0.78, 0.3, 0.5), (-0.62, 0.7, 0.2, 0.54), (0.7, 0.52, 0.15, 0.55)])
+    grass(k, r, 10, 1.1, 0.08, 0, 0.6, 0.24)
+    grass(k, r, 8, 1.1, 0.08, 0, -0.6, 0.24)
+    return k
+
+
+def supply_crate():  # 1.1 x 0.8 x 1
+    k, r = Model(25), rng(99)
+    k.add("#6e7d55", box(1.06, 0.7, 0.96, 0.03).at(0, 0.38, 0))
+    k.add("#5b6946", box(1.1, 0.1, 1.0, 0.02).at(0, 0.75, 0))
+    for x in (-0.36, 0.36):
+        k.add("#4a5538", box(0.09, 0.82, 1.02, 0.015).at(x, 0.4, 0))
+    for z in (-1, 1):
+        k.add("#e6dfc4", box(0.34, 0.34, 0.012).at(0, 0.4, 0.485 * z))
+        k.add("#4f8a4a", (box(0.08, 0.26, 0.012) + box(0.26, 0.08, 0.012)).at(0, 0.4, 0.492 * z))
+        k.add("#3c4030", tube([(0.55 * z, 0.5, -0.15), (0.6 * z, 0.5, 0), (0.55 * z, 0.5, 0.15)], 0.02, 5))
+    ivy(k, [(-0.3, 0.8, 0.25, 0.5, 0.4)], r, [(-0.4, 0.78, 0.3, 0.52)])
+    return k
+
+
+def oil_drum():  # 0.95 m high, a fire burns in it (the room lights that)
+    k = Model(40)
+    k.add(RUST, lathe([(0.29, 0), (0.3, 0.02), (0.3, 0.3), (0.32, 0.32), (0.3, 0.34), (0.3, 0.6), (0.32, 0.62), (0.3, 0.64), (0.3, 0.93), (0.27, 0.93), (0.26, 0.8), (0, 0.78)], 14))
+    k.add("#3a2622", rock(0.09, 1, 0.3, 1).at(0.08, 0.84, 0.05) + rock(0.08, 2, 0.3, 1).at(-0.1, 0.84, -0.04))
+    for i in range(3):
+        k.add("#6a4a32", tube([(0.12 * math.sin(i * 2.1), 0.78, 0.12 * math.cos(i * 2.1)), (0.24 * math.sin(i * 2.1 + 0.4), 1.08, 0.24 * math.cos(i * 2.1 + 0.4))], 0.026, 5))
+    for i in range(5):
+        a = i * 1.257
+        k.add("#ff8a2e", box(0.05, 0.07, 0.02).at(0, 0.16, 0.296).at(ry=a), 0, True)
+    return k
+
+
+def growth():  # fungus up through the street, alight from inside: 1.3 m
+    k, r = Model(40), rng(101)
+    k.add("#b59a72", tube([(0, -0.05, 0), (0.05, 0.4, 0.02), (-0.04, 0.85, 0)], [0.2, 0.13, 0.09], 9) + tube([(0.15, 0, 0.1), (0.32, 0.3, 0.16), (0.36, 0.5, 0.18)], [0.1, 0.07, 0.05], 7) + tube([(-0.15, 0, -0.05), (-0.33, 0.35, 0.02), (-0.36, 0.62, 0.02)], [0.1, 0.07, 0.05], 7))
+    k.add(OCHRE[1], shroom(0.44, 0.55).at(-0.04, 0.86, 0))
+    k.add(OCHRE[0], shroom(0.24, 0.55).at(0.37, 0.5, 0.18, rz=-0.2) + shroom(0.27, 0.55).at(-0.37, 0.62, 0.02, rz=0.15))
+    k.add(OCHRE[2], shroom(0.2).at(0.12, 0.3, 0.14, rx=0.4) + shroom(0.16).at(-0.1, 0.45, 0.12, rx=0.5) + shroom(0.18).at(0.0, 0.2, -0.17, rx=-0.5))
+    for i in range(16):
+        a = i * 0.7854
+        k.add(SPORES, box(0.012, 0.03, 0.2).at(0, 0.845, 0.3).at(ry=a).at(-0.04, 0, 0), 0, True) if i < 8 else k.add(SPORES, ball(r.uniform(0.02, 0.045), 6, 4).at(math.sin(a * 1.3) * r.uniform(0.25, 0.6), r.uniform(0.03, 0.1), math.cos(a * 1.3) * r.uniform(0.25, 0.6)), 0, True)
+    k.add(SPORES, ball(0.07, 7, 5, 1, 0.6, 1).at(0.1, 1.08, 0.08) + ball(0.05, 7, 5, 1, 0.6, 1).at(-0.2, 1.03, 0.1) + ball(0.045, 6, 4, 1, 0.6, 1).at(-0.1, 1.08, -0.18), 0, True)
+    return k
+
+
+def spore_tree():  # 2.8 m, at the edges of the First Host's street
+    k = Model(40)
+    k.add("#9a8262", tube([(0, -0.05, 0), (0.08, 0.9, 0.05), (-0.06, 1.8, -0.04), (0.02, 2.5, 0)], [0.32, 0.2, 0.17, 0.12], 10))
+    for i in range(5):
+        a = i * 1.257
+        k.add("#9a8262", horn([(math.sin(a) * 0.2, 0.2, math.cos(a) * 0.2), (math.sin(a) * 0.45, 0.08, math.cos(a) * 0.45), (math.sin(a) * 0.75, -0.04, math.cos(a) * 0.75)], 0.11, 5))
+    k.add(OCHRE[1], shroom(0.75, 0.5).at(0.02, 2.45, 0))
+    for i, (y, a, q) in enumerate(((0.7, 0.4, 0.26), (1.05, 2.6, 0.3), (1.4, 4.4, 0.27), (1.75, 1.2, 0.24), (2.0, 3.6, 0.2))):
+        k.add(OCHRE[i % 3], shroom(q).at(math.sin(a) * 0.2, y, math.cos(a) * 0.2))
+        k.add(SPORES, ball(0.045, 6, 4).at(math.sin(a) * 0.3, y - 0.04, math.cos(a) * 0.3), 0, True)
+    for i in range(8):
+        k.add(SPORES, box(0.02, 0.03, 0.36).at(0, 2.42, 0.42).at(ry=i * 0.7854), 0, True)
+    return k
+
+
+def cache():  # an open case of what matters: 1.1 x 0.7 x 0.8
+    k = Model(25)
+    k.add("#c9772e", box(1.02, 0.46, 0.72, 0.05).at(0, 0.25, 0) + box(1.02, 0.12, 0.7, 0.05).at(0, 0.78, -0.42, rx=-1.2))
+    k.add("#e6dfc4", box(0.9, 0.03, 0.6).at(0, 0.47, 0) + box(0.36, 0.36, 0.02).at(0, 0.26, 0.365))
+    k.add("#4f8a4a", (box(0.08, 0.26, 0.02) + box(0.26, 0.08, 0.02)).at(0, 0.26, 0.375))
+    for i in range(4):
+        k.add("#ffd27a", lathe([(0.06, 0), (0.06, 0.15), (0.03, 0.18), (0.03, 0.21), (0, 0.21)], 8).at(-0.33 + 0.22 * i, 0.48, 0.05 * (-1) ** i), 0, True)
+    k.add("#5a5f50", box(0.12, 0.06, 0.04, 0.01).at(-0.3, 0.46, 0.37) + box(0.12, 0.06, 0.04, 0.01).at(0.3, 0.46, 0.37))
+    return k
+
+
+def lantern():  # a camp lantern on a stack of books and a box, 1.1 m
+    k = Model(30)
+    k.add("#8a6a48", box(0.42, 0.55, 0.42, 0.02).at(0, 0.275, 0))
+    k.add("#7d4a3c", box(0.3, 0.06, 0.22).at(0.02, 0.58, 0, ry=0.3))
+    k.add("#54637a", box(0.28, 0.06, 0.2).at(-0.01, 0.64, 0.01, ry=-0.2))
+    k.add("#4a4f44", lathe([(0.11, 0.67), (0.11, 0.73), (0.08, 0.75)], 10) + lathe([(0.08, 0.95), (0.1, 0.97), (0.05, 1.04), (0, 1.05)], 10) + ring(0.09, 0.008, 12, 4).at(rx=PI / 2).at(0, 1.08, 0))
+    k.add("#ffd27a", lathe([(0.07, 0.75), (0.08, 0.85), (0.07, 0.95)], 10), 0, True)
+    return k
+
+
+def memorial():  # on a low table 1.8 x 0.6 x 1: photographs, flowers, candles, and a board of names
+    k, r = Model(28), rng(104)
+    k.add("#8a6a48", box(1.84, 0.08, 1.0, 0.02).at(0, 0.56, 0))
+    for x in (-0.82, 0.82):
+        for z in (-0.4, 0.4):
+            k.add("#6d5236", box(0.09, 0.54, 0.09).at(x, 0.27, z))
+    k.add("#8a6a48", box(2.0, 1.2, 0.07, 0.015).at(0, 1.3, -0.42))
+    k.add("#6d5236", box(0.09, 2.0, 0.09).at(-0.98, 1.0, -0.42) + box(0.09, 2.0, 0.09).at(0.98, 1.0, -0.42) + box(2.15, 0.09, 0.12).at(0, 1.95, -0.42))
+    for i in range(14):
+        x, y = -0.8 + 0.265 * (i % 7) + r.uniform(-0.04, 0.04), 1.05 + 0.44 * (i // 7) + r.uniform(-0.06, 0.06)
+        k.add(("#e6dfc4", "#d8cba2", "#c9d6d8")[i % 3], box(0.19, 0.24, 0.012).at(x, y, -0.378, rz=r.uniform(-0.15, 0.15)))
+        if i % 2:
+            k.add(("#7d8a86", "#a07a66")[i % 4 // 2], box(0.14, 0.13, 0.012).at(x, y + 0.025, -0.372, rz=0.03))
+    for i, (x, z) in enumerate(((-0.62, 0.15), (-0.2, 0.3), (0.25, 0.22), (0.66, 0.12))):
+        k.add("#efe6d2", tube([(x, 0.6, z), (x, 0.7 + 0.05 * (i % 2), z)], [0.05, 0.044], 7))
+    for i in range(9):
+        x, z = -0.45 + 0.1 * i, 0.02 - 0.12 * (i % 2)
+        k.add(IVY[i % 3], tube([(x, 0.6, z), (x + 0.02, 0.78, z)], 0.008, 3))
+        k.add(("#f0c44a", "#e07a5a", "#f0ead8")[i % 3], rock(0.05, i, 0.2, 1, 1, 0.6, 1).at(x + 0.02, 0.8, z))
+    ivy(k, [(-0.7, 2.0, -0.42, 0.7, 0.24)], r, [(-0.95, 1.95, 1.2, -0.33)])
+    return k
+
+
+def tuft():
+    k = Model(50)
+    grass(k, rng(105), 9, 0.14, 0.14, 0, 0, 0.42)
+    return k
+
+
+def slab_heap():  # what fell off the buildings: 0.35 m
+    k, r = Model(20), rng(106)
+    for i in range(4):
+        k.add(CONC[i % 3], stone(r.uniform(0.3, 0.6), 0.14, r.uniform(0.25, 0.45), i, 0.02, 0.08).at(r.uniform(-0.3, 0.3), 0.08 + 0.06 * i, r.uniform(-0.2, 0.2), rx=r.uniform(-0.4, 0.4), ry=r.uniform(0, 3), rz=r.uniform(-0.3, 0.3)))
+    k.add(RUST, tube([(0.1, 0.15, 0), (0.3, 0.42, 0.06), (0.36, 0.6, 0.02)], 0.012, 4) + tube([(0.0, 0.15, 0.05), (-0.2, 0.45, 0.1)], 0.012, 4))
+    grass(k, r, 5, 0.35, 0.3)
+    return k
+
+
+def facade(kind):  # 3 m of a dead shop and the floor over it, its back at z = 0, 5.4 m high
+    k, r = Model(25), rng(kind + 107)
+    wall, trim = (("#dcb08c", "#eadcb8"), ("#b7c8c2", "#dfe3d3"))[kind]
+    k.add(wall, box(3.0, 5.4, 0.2).at(0, 2.7, 0.0))
+    k.add(trim, box(3.06, 0.2, 0.36, 0.03).at(0, 2.75, 0.1) + box(3.06, 0.26, 0.4, 0.04).at(0, 5.35, 0.1))
+    k.add("#2b2e29", box(1.75, 1.45, 0.04).at(-0.45, 1.2, 0.1) + box(0.75, 2.0, 0.04).at(0.98, 1.0, 0.1))
+    k.add(trim, box(1.9, 0.1, 0.16).at(-0.45, 0.44, 0.12) + box(0.07, 1.5, 0.1).at(-0.45, 1.2, 0.12))
+    k.add("#9fb3ae", M([(-1.3, 0.5, 0.13), (-0.9, 0.5, 0.13), (-1.05, 0.95, 0.13), (-1.3, 1.5, 0.13)], [(0, 1, 2, 3)]) + M([(0.4, 1.9, 0.13), (0.4, 1.2, 0.13), (0.05, 1.9, 0.13)], [(0, 2, 1)]))
+    k.add("#8a6a48", box(1.0, 0.16, 0.05).at(0.98, 1.3, 0.14, rz=0.2) + box(1.0, 0.16, 0.05).at(0.98, 0.8, 0.14, rz=-0.12))
+    for i in range(3):
+        x = -0.95 + 0.95 * i
+        k.add(trim, box(0.74, 1.3, 0.1, 0.02).at(x, 3.95, 0.09))
+        k.add("#2b2e29", box(0.56, 1.1, 0.05).at(x, 3.95, 0.13))
+        if (i + kind) % 3:
+            k.add("#9fb3ae", box(0.26, 1.1, 0.03).at(x + 0.14, 3.95, 0.145))
+    k.add(("#a5483a", "#4f7a78")[kind], sheet(lambda u, v: (-1.4 + 1.9 * u, 2.5 - (0.35 + 0.35 * u) * v - 0.06 * math.sin(PI * v) * (1 + math.sin(u * 9)), 0.14 + 0.75 * v), 7, 3, 0.02))
+    k.add("#e6dfc4", box(1.2, 0.36, 0.05, 0.01).at(0.65, 2.52, 0.24, rz=(-0.12, 0.05)[kind]))
+    ivy(k, [(-1.1, 5.45, 0.1, 1.2, 0.5), (0.9, 5.45, 0.1, 1.0, 0.5), (1.2, 2.88, 0.2, 0.8, 0.4)], r, [(-1.4, 5.3, 3.0, 0.32), (-1.1, 5.3, 3.6, 0.32), (-0.45, 5.3, 4.3, 0.32), (0.5, 5.3, 4.0, 0.32), (1.3, 5.3, 3.3, 0.32), (1.4, 2.8, 1.6, 0.3), (1.05, 2.8, 2.0, 0.3)])
+    grass(k, r, 9, 1.4, 0.12, 0, 0.3, 0.4)
+    return k
+
+
 # ---- The Drift, where runs begin
 def isle():  # the island: its top at y = 0, 4.7 m in radius
     k, r = Model(16), rng(1)
@@ -1121,6 +1375,8 @@ PROPS = {
     **{f"neon_wall_{i}": (lambda i=i: neon_wall(i)) for i in range(3)}, "neon_corner": neon_corner, "neon_gate": neon_gate, "car_0": lambda: hover_car(0), "car_1": lambda: hover_car(1), "tech_crate": tech_crate, "vending": vending,
     "street_lamp": street_lamp, "holo_base": holo_base, "food_stall": food_stall, "trash": trash, "bollard": bollard, "vault": vault, "data_post": data_post, "beacon": beacon, "street_shrine": street_shrine,
     "shop_0": lambda: shop_front(0), "shop_1": lambda: shop_front(1), "rooftop": rooftop, "neon_ring": lambda: rune_ring("#2fe0ff", "#ff2f8e", 3),
+    **{f"apo_wall_{i}": (lambda i=i: apo_wall(i)) for i in range(3)}, "apo_corner": apo_corner, "apo_arch": apo_arch, "apo_gate": apo_gate, "wreck_0": lambda: wreck(0), "wreck_1": lambda: wreck(1), "supply_crate": supply_crate,
+    "oil_drum": oil_drum, "growth": growth, "spore_tree": spore_tree, "cache": cache, "lantern": lantern, "memorial": memorial, "tuft": tuft, "slab_heap": slab_heap, "facade_0": lambda: facade(0), "facade_1": lambda: facade(1), "apo_ring": lambda: rune_ring("#ffd24a", "#fff0c0", 5),
     "isle": isle, "portal_frame": portal_frame, "keeper_shrine": keeper_shrine, "drift_rock_0": lambda: drift_rock(0), "drift_rock_1": lambda: drift_rock(1),
 }
 FLAT = ("floor", "slab", "ring", "flag", "pebbles", "pool", "crown", "isle", "portal", "drift", "rooftop")  # lie on the ground: nothing under them to shade them

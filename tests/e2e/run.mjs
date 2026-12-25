@@ -470,7 +470,7 @@ const scenarios = {
     });
     assert(fight.entered && fight.hp.length > 0 && fight.hp.every(([got, want]) => got === want || Math.abs(got - want * 1.7) <= 1), `world 2 enemies have 1.25x health (an elite 1.7x that): ${JSON.stringify(fight)}`);
     const tokens0 = await g(() => window.__game.save().tokens);
-    for (const next of [2, 3]) { // the second and third bosses, a rift each, then the fourth world's
+    for (const next of [2, 3, 4]) { // the second to fourth bosses, a rift each, then the fifth world's
       await toBoss();
       await g(() => { window.__game.placeHero(0, -3, 0); window.__game.killAll(); });
       await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
@@ -480,14 +480,14 @@ const scenarios = {
       await g(() => window.__game.placeHero(0, 0.4, 0));
       await page.waitForFunction((n) => window.__game.run.worldIndex() === n, next, { timeout: 5000 });
     }
-    assert((await g(() => window.__game.world())) === "neon", "the city is the last world");
-    assert((await g(() => window.__game.music())) === "neon", "each world has its own music");
+    assert((await g(() => window.__game.world())) === "apocalypse", "Apocalypse is the last world");
+    assert((await g(() => window.__game.music())) === "apocalypse", "each world has its own music");
     await toBoss();
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.state() === "victory", null, { timeout: 5000 });
     await page.waitForSelector("#overlay .dialog[data-kind=end]");
     const cleared = await g(() => window.__game.run.cleared()), tokens1 = await g(() => window.__game.save().tokens);
-    assert(tokens1 - tokens0 === cleared + 20 + 3, `tokens ${tokens1 - tokens0} = rooms ${cleared} + 4 bosses + win`);
+    assert(tokens1 - tokens0 === cleared + 25 + 3, `tokens ${tokens1 - tokens0} = rooms ${cleared} + 5 bosses + win`);
     await page.click("#overlay .card");
     await page.waitForFunction(() => window.__game.state() === "hub");
     assert((await g(() => window.__game.music())) === "hub", "and so does the lobby");
@@ -527,7 +527,7 @@ const scenarios = {
   // Seeded rooms of every world: the Keep's keep their layout (as many solids as ever), and none is too heavy for a phone.
   async worlds(page, h) {
     await h.waitReady();
-    const prints = await page.evaluate(() => Object.fromEntries(["medieval", "caves", "ruin", "neon"].map((w) => [w, window.__game.roomPrints(w)])));
+    const prints = await page.evaluate(() => Object.fromEntries(["medieval", "caves", "ruin", "neon", "apocalypse"].map((w) => [w, window.__game.roomPrints(w)])));
     console.log("room prints", JSON.stringify(prints));
     assert(JSON.stringify(Object.values(prints.medieval).map(([n]) => n)) === "[12,20,17,17,20]", `Medieval layouts unchanged: ${JSON.stringify(prints.medieval)}`);
     for (const [w, rooms] of Object.entries(prints)) for (const [type, [, , tris]] of Object.entries(rooms)) assert(tris > 0 && tris <= 120000, `${w} ${type}: ${tris} triangles`);
@@ -1311,7 +1311,7 @@ const scenarios = {
   },
   views: async (page, h) => {
     await h.waitReady();
-    const KBOSS = ["hollow_regent", "deep_maw", "goblin_king", "zero_day"];
+    const KBOSS = ["hollow_regent", "deep_maw", "goblin_king", "zero_day", "first_host"];
     const tris = await page.evaluate(() => window.__game.modelTris());
     console.log("model tris", JSON.stringify(tris));
     for (const [k, n] of Object.entries(tris)) assert(n <= (k === "hero" ? 11000 : KBOSS.includes(k) ? 7500 : 4500), `${k} has ${n} triangles`);

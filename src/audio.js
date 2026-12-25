@@ -14,7 +14,7 @@ const FILES = {
 // A track plays from its start, then goes round between two points that sound alike, blended over SEAM s.
 export const MUSIC = {
   hub: ["mountain-shrine-celesta-aurora", 12.37, 39.17], medieval: ["dark-dungeon-strings-ostinato", 11.91, 31.89], caves: ["ancient-dungeon-dusk", 18.66, 40],
-  ruin: ["enchanted-forest-travel", 19.68, 39.68], neon: ["chrome-alley-alpha", 19.29, 42.15],
+  ruin: ["enchanted-forest-travel", 19.68, 39.68], neon: ["chrome-alley-alpha", 19.29, 42.15], apocalypse: ["autumn-memory-intimate", 9.1, 34.355],
 };
 const MUSIC_GAIN = 0.3, SEAM = 0.4, FADE = 0.4; // under the sound effects; FADE: time constant (s) of a change of track
 // Synthesized sounds: one oscillator or a band-passed noise burst per sound, with a pitch sweep and a fast decay.

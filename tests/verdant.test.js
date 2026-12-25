@@ -77,10 +77,16 @@ test("a ruin mage's orb turns toward you, and it blinks away when you close in",
   assert.ok(Math.hypot(e.x - hero.x, e.z - hero.z) > 4, "blinked away");
 });
 
-test("beetles nip close up", () => {
-  const { hero, run } = setup("beetle", 0, 0.7);
-  run(0.4);
-  assert.deepEqual(hero.taken, [ENEMIES.beetle.dmg]);
+test("a beetle flies: it hovers out of a sword's reach, then dives twice in a row", () => {
+  const { e, hero, run } = setup("beetle", 0, 4);
+  run(1);
+  assert.ok(e.flying && e.y > 1, `hovering at ${e.y}`);
+  const dives = [];
+  let was = e.state, t = 0;
+  for (let i = 0; i < 900 && dives.length < 4; i++) { run(1 / 60); t += 1 / 60; if (e.state === "swoop" && was !== "swoop") dives.push(t); was = e.state; }
+  const gaps = dives.slice(1).map((d, i) => d - dives[i]).sort((a, b) => a - b);
+  assert.ok(gaps[0] < 1.8 && gaps.at(-1) > 2.4, `two close together, then a pause: ${gaps}`);
+  assert.ok(hero.taken.length && hero.taken.every((d) => d === ENEMIES.beetle.dmg));
 });
 
 test("archers and shardlings out of range wait with no drawn bow", () => {

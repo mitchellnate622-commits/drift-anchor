@@ -4,7 +4,7 @@ import { BOSSES, DODGE, clearsGround } from "../core/combat.js";
 function marks(kind, A, heroes, parity) {
   const living = heroes.filter((h) => !h.dead);
   const offset = (r) => (Math.random() * 2 - 1) * r;
-  if (kind === "deep_maw") {
+  if (A.extra) { // rings: one under each hero, the rest anywhere
     const spots = living.map(({ x, z }) => ({ x, z }));
     for (let i = 0; i < A.extra; i++) spots.push({ x: offset(A.x), z: offset(A.z) });
     return spots;
@@ -68,7 +68,7 @@ export function drawArena(e, fx) {
   if (!a.marks) return;
   const p = 1 - (a.fire - a.age) / A.warn;
   for (const { x, z, across } of a.marks) {
-    if (A.radius) fx?.warning(x, z, A.radius, p, true);
+    if (A.radius) fx?.warning(x, z, A.radius, p, e.kind === "deep_maw"); // rocks fall; spores come up
     else fx?.lane(x - (across ? A.len / 2 : 0), z - (across ? 0 : A.len / 2), across ? Math.PI / 2 : 0, A.len, A.w, p);
   }
 }

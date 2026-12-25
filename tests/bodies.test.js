@@ -66,7 +66,7 @@ test("every hero has a body on the rig's joints, soles on the floor, and every p
 });
 
 test("the worlds' pieces: each one a room asks for exists, and none is left over", () => {
-  const src = ["world/room", "world/medieval", "world/caves", "world/ruin", "world/neon", "game/hub"].map((f) => text(`src/${f}.js`)).join("\n"), names = Object.keys(W.kinds);
+  const src = ["world/room", "world/medieval", "world/caves", "world/ruin", "world/neon", "world/apocalypse", "game/hub"].map((f) => text(`src/${f}.js`)).join("\n"), names = Object.keys(W.kinds);
   const asked = new Set([...src.matchAll(/["`]([a-z]+(?:_[a-z0-9]+)*(?:_\$\{.*?\}(?:_[a-z]+)?)?)["`]/g)].map((m) => m[1].replace(/\$\{.*\}/, "*")));
   const used = (n) => [...asked].some((a) => new RegExp(`^${a.replace("*", "[0-9]")}(_[lr])?$`).test(n));
   assert.deepEqual(names.filter((n) => !used(n)), []);
@@ -87,7 +87,7 @@ test("the worlds' pieces keep to their place: floors under the warnings, cover a
     if (/_(floor|slab|flag|ring|pebbles|rim)(_|$)/.test(name) && name !== "flower_ring") assert.ok(box(name)[1][1] <= 0.03, `${name} stands ${box(name)[1][1]} m high: warnings are drawn from 0.035 up`);
   }
   // [what a hero bumps into: half width, height, half depth] of what one can jump onto
-  for (const [n, hw, h, hd] of [["crate", 0.45, 0.9, 0.45], ["barrel", 0.45, 0.9, 0.45], ["keep_block", 0.6, 1.1, 0.6], ["keep_lowwall", 0.25, 1, 1.5], ["stump", 0.5, 0.85, 0.5], ["ruin_column", 1.1, 0.7, 0.35], ["tech_crate", 0.55, 0.8, 0.5], ["car_0", 1.25, 0.84, 0.58]]) {
+  for (const [n, hw, h, hd] of [["crate", 0.45, 0.9, 0.45], ["barrel", 0.45, 0.9, 0.45], ["keep_block", 0.6, 1.1, 0.6], ["keep_lowwall", 0.25, 1, 1.5], ["stump", 0.5, 0.85, 0.5], ["ruin_column", 1.1, 0.7, 0.35], ["tech_crate", 0.55, 0.8, 0.5], ["car_0", 1.25, 0.84, 0.58], ["wreck_0", 1.25, 0.84, 0.58], ["wreck_1", 1.25, 0.84, 0.58], ["supply_crate", 0.55, 0.8, 0.5]]) {
     const [x, y, z] = box(n);
     assert.ok(Math.abs(y[1] - h) < 0.14, `${n} is ${y[1]} m high, stood on at ${h}`);
     assert.ok(x[1] - x[0] > hw * 1.6 && z[1] - z[0] > hd * 1.6, `${n}: ${x} ${z}`);

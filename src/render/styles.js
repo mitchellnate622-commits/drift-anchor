@@ -12,8 +12,8 @@ export const STYLES = {
   hub: style([1, 1, 1], 0, 0, 255, "#120e16", "#0a0912", "#e8e0ff", "#2a2034"),
   // The Neon Sprawl: a violet night, its signs glowing hard.
   scifi: style([1.02, 0.98, 1.08], 0.02, 0.36, 32, "#0a0814", "#1c1033", "#9fc4ff", "#4a3a7a", [0.012, 0.004, 0.035], 0.9, 0.5, 0.25),
-  // Placeholders for later worlds (unused in the slice).
-  postapoc: style([1.05, 0.98, 0.85], 0.08, 0.45, 6, "#1e1a14", "#9a8a6a", "#ffd9a0", "#5a5040"),
+  // Apocalypse: a green city in late sun and pollen.
+  postapoc: style([1.06, 1.01, 0.96], 0.02, 0.32, 32, "#20241a", "#c9d2b4", "#ffe6b4", "#7a8060", [0.012, 0.02, 0.0], 0.5, 0.62, 0.42),
   // The Verdant Ruin: an autumn birch wood in lavender mist, a warm rose grade.
   overgrown: style([1.05, 0.96, 1.04], 0.02, 0.34, 32, "#2a1422", "#b9a0c6", "#ffd9d0", "#7a5a80", [0.03, 0.0, 0.05], 0.4, 0.6, 0.4),
   core: style([1.0, 0.95, 1.1], 0.03, 0.5, 5, "#000000", "#120e16", "#e0d0ff", "#302040"),

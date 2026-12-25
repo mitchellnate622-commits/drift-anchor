@@ -9,9 +9,10 @@ import { updateArena, drawArena } from "./arena.js";
 import { createWormBody } from "./worm.js";
 
 const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shardling: 0.4, bat: 0.28, hollow_regent: 1.0, deep_maw: 1.2,
-  goblin: 0.35, mage: 0.4, golem: 0.75, beetle: 0.3, goblin_king: 0.7, ganger: 0.42, gunner: 0.4, drone: 0.4, riot: 0.6, zero_day: 0.8 };
-const SLOT = { bat: 3, goblin: 2, beetle: 3, drone: 2 }; // enemies per spawn slot (others 1)
-const HUE = { goblin_king: "#ffd23f", zero_day: "#ff3d8a" }; // a boss's blades (others ember)
+  goblin: 0.35, mage: 0.4, golem: 0.75, beetle: 0.3, goblin_king: 0.7, ganger: 0.42, gunner: 0.4, drone: 0.4, riot: 0.6, zero_day: 0.8, husk: 0.38, listener: 0.45, puffer: 0.5, scavenger: 0.4, first_host: 1.0 };
+const FLIERS = new Set(["gargoyle", "bat", "beetle", "drone"]);
+const SLOT = { bat: 3, goblin: 2, beetle: 3, drone: 2, husk: 2 }; // enemies per spawn slot (others 1)
+const HUE = { goblin_king: "#ffd23f", zero_day: "#ff3d8a", first_host: "#ffb24a" }; // a boss's blades (others ember)
 const FLASH = 0.06, SQUASH = 0.24, GROW = 0.28; // s: the white flash, the flinch at a hit, the growing in as it arrives
 const LASER_AT = BOSSES.zero_day.laser.tell / BOSSES.zero_day.moves.laser[0].t; // the share of its laser move that is warning
 const HEAVY = 18, SLIDE = 0.08, TELL = 0.4; // damage that makes an enemy falter; the decay time (s) of a hit's push
@@ -159,6 +160,7 @@ export function createEnemies(scene, quality = "low") {
       blobs.mesh.visible = !on;
     },
     onKill: null, onArena: null,
+    clouds: [], // spores hanging about: { x, z, r, t: s left, age }
     onBossDead: null,
     onSound: null,
     hpMul: 1, by: null, puppet: false,
@@ -184,7 +186,7 @@ export function createEnemies(scene, quality = "low") {
       const e = {
         kind, x, z, y: 0, facing: Math.PI, hp, maxHp: hp, alive: true, by: null, pose: null,
         elite, split, size, dmgMul: elite ? ELITE.damage : 1, motes: elite ? ELITE.motes : split ? 0 : 1,
-        radius: RADIUS[kind], flying: kind === "gargoyle" || kind === "bat" || kind === "drone", blobR: tpl.blobR * size, s0: tpl.scale * size,
+        radius: RADIUS[kind], flying: FLIERS.has(kind), blobR: tpl.blobR * size, s0: tpl.scale * size,
         immune: kind === "burrower" || kind === "deep_maw", // underground: no damage, not targeted, not in the way (until it surfaces)
         state: "move", t: 0, cd: 0.5 + Math.random() * 1.2, hitT: 0, flashT: -1, squashT: 0, dieT: 0, act: 0, actP: 0, // cd below an archer's 1.75 s "just shot" pose
         burnT: 0, burnAcc: 0, stripAcc: 0, burnFx: null, hitDone: false, aimX: 0, aimZ: 0,
@@ -262,6 +264,7 @@ export function createEnemies(scene, quality = "low") {
       if (e.elite === "volatile") self.bursts.push({ x: e.x, z: e.z, t: null });
       // Spawn before onKill, so even a nested kill sees both halves in the room.
       if (e.elite === "splitting") for (const side of [-1, 1]) self.spawn(e.kind, e.x + side * e.radius, e.z, null, true);
+      if (ENEMIES[e.kind]?.sac) self.clouds.push({ x: e.x, z: e.z, r: 1.3, t: 2.6, age: 0 }); // a puffer pops
       e.dieT = DIE;
       if (self.lying && e.kind !== "deep_maw") { e.lie = Math.random() < 0.5 ? ACTIONS.flop : ACTIONS.curl; e.dieT = LIE; } // its body is another mesh: the worm keeps its own end
       self.onSound?.("kill");
@@ -317,6 +320,7 @@ export function createEnemies(scene, quality = "low") {
       if (!self.puppet) {
         separate();
         if (self.bursts.length) burst(dt);
+        if (self.clouds.length) drift(dt);
       }
       for (let i = list.length - 1; i >= 0 && !self.puppet; i--) {
         const e = list[i];
@@ -334,6 +338,7 @@ export function createEnemies(scene, quality = "low") {
       for (const k of KINDS) crowds[k].begin();
       bars.begin();
       for (const b of self.bursts) fx?.warning(b.x, b.z, ELITE.volatile.radius, b.t / ELITE.volatile.warn);
+      for (const c of self.clouds) fx?.cloud?.(c.x, c.z, c.r, Math.min(1, c.age * 2.5, c.t * 2), c.age);
       let maw = null;
       for (let i = 0; i < list.length; i++) {
         const e = list[i];
@@ -354,7 +359,7 @@ export function createEnemies(scene, quality = "low") {
         e.seen = true;
         e.age = (e.age ?? 0) + dt;
         e.act = out[1]; e.actP = out[2]; // for the test hooks and telegraphs
-        const hero = e.act === ACTIONS.draw && e.kind !== "zero_day" && target(e);
+        const hero = e.act === ACTIONS.draw && e.kind !== "zero_day" && e.kind !== "puffer" && !isBoss(e.kind) && target(e);
         if (hero) { // the archer's aim line, tracking the hero until the shot
           [e.aimX, e.aimZ] = e.kind === "archer" ? lead(hero, Math.hypot(hero.x - e.x, hero.z - e.z) / ENEMIES.archer.arrowSpeed) : [hero.x, hero.z];
           const dx = e.aimX - e.x, dz = e.aimZ - e.z, l = Math.hypot(dx, dz) || 1;
@@ -380,7 +385,7 @@ export function createEnemies(scene, quality = "low") {
       blobs.end();
     },
     clear() {
-      list.length = self.bursts.length = 0;
+      list.length = self.bursts.length = self.clouds.length = 0;
       for (const k of KINDS) { crowds[k].begin(); crowds[k].end(); }
       bars.begin(); bars.end();
       worm.reset();
@@ -468,18 +473,27 @@ export function createEnemies(scene, quality = "low") {
     e.z += (dz / l) * speed * dt;
   };
 
-  // One of the Goblin King's bombs: thrown to land on (tx, tz) after B.flight s, it bursts over every hero in its ring who
-  // isn't in the air.
-  function throwBomb(e, tx, tz, projectiles) {
-    const B = BOSSES.goblin_king.bombs, y0 = 1.8, dist = Math.max(0.5, Math.hypot(tx - e.x, tz - e.z)), T = B.flight, g = 12;
+  // Lobs a bomb or a sac (B: dmg, radius, flight, cloud) to land on (tx, tz) after B.flight s: it bursts over every hero in
+  // its ring who isn't in the air, and may leave a cloud there for B.cloud s.
+  function lob(e, B, tx, tz, projectiles) {
+    const y0 = 1.8, dist = Math.max(0.5, Math.hypot(tx - e.x, tz - e.z)), T = B.flight, g = 12;
     fx?.ring(tx, tz, B.radius, T);
     projectiles.fire({ x: e.x, z: e.z, y: y0, dx: tx - e.x, dz: tz - e.z, speed: dist / T, dmg: B.dmg, from: "enemy", kind: "bomb", g,
       slope: (0.5 * g * T * T - y0) / dist,
       land: (p) => {
-        fx?.boom(p.x, p.z, B.radius);
+        if (B.cloud) { self.clouds.push({ x: p.x, z: p.z, r: B.radius, t: B.cloud, age: 0 }); fx?.hitSpark(p.x, p.z, 20); fx?.dust(p.x, p.z); } else fx?.boom(p.x, p.z, B.radius);
         self.onSound?.("rumble");
         for (let i = 0; i < heroes.length; i++) { const h = heroes[i]; if (!h.dead && Math.hypot(h.x - p.x, h.z - p.z) <= B.radius && !clearsGround(h, DODGE.slam)) h.hit(B.dmg); }
       } });
+  }
+  // Clouds thin out; whoever stands in one that has spread (half a second) breathes it in.
+  function drift(dt) {
+    for (let i = self.clouds.length - 1; i >= 0; i--) {
+      const c = self.clouds[i];
+      c.t -= dt; c.age += dt;
+      if (c.t <= 0) { self.clouds.splice(i, 1); continue; }
+      if (c.age > 0.5) for (const h of heroes) if (!h.dead && Math.hypot(h.x - c.x, h.z - c.z) < c.r && !clears(h, 1.2)) h.hit(ENEMIES.puffer.dmg);
+    }
   }
 
   // Where a running hero will be in t s, if it keeps on (share of it: a change of step still throws the aim off).
@@ -628,8 +642,8 @@ export function createEnemies(scene, quality = "low") {
     if (e.t > 0) return;
     if (S.blade) cut(e, S.blade, DODGE.sweep, HUE[e.kind] ?? "#ff8a3d");
     if (S.bombs) for (let k = 0; k < S.bombs + (e.summoned ? 2 : 0); k++) { // the first where you're heading, the rest around it
-      const [x, z] = lead(hero, BOSSES.goblin_king.bombs.flight, 0.6);
-      throwBomb(e, clampX(x + (k ? (Math.random() - 0.5) * 5 : 0)), clampZ(z + (k ? (Math.random() - 0.5) * 4 : 0)), projectiles);
+      const B = BOSSES[e.kind].bombs, [x, z] = lead(hero, B.flight, 0.6);
+      lob(e, B, clampX(x + (k ? (Math.random() - 0.5) * 5 : 0)), clampZ(z + (k ? (Math.random() - 0.5) * 4 : 0)), projectiles);
     }
     if (S.rain) e.rain = { left: S.rain.n, t: 0, R: S.rain };
     if (S.ground) {
@@ -934,26 +948,13 @@ export function createEnemies(scene, quality = "low") {
         }
       } else if (e.t <= 0) e.state = "move";
     },
-    // Zigzags in low and fast, rears up and nips.
+    // Buzzes about on the wing and dives, horn first; a moment later it dives again, back the other way.
     beetle(e, dt, hero) {
-      const B = ENEMIES.beetle, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz) || 1;
-      e.t -= dt; e.orbit += dt * 7;
-      if (e.state === "move") {
-        const w = Math.sin(e.orbit) * 0.9; // the zigzag, sideways to its path
-        if (d < 2.4 && !myTurn(e)) return circle(e, hero, 2, B.speed * 0.6, dt);
-        step(e, dx / d - (dz / d) * w, dz / d + (dx / d) * w, B.speed, dt);
-        turn(e, hero.x, hero.z);
-        if (d < B.range) { e.state = "windup"; e.t = B.windup; }
-      } else if (e.state === "windup") {
-        turn(e, hero.x, hero.z);
-        if (e.t <= 0) {
-          if (d < B.range + 0.4 && !clearsGround(hero, DODGE.slam)) hero.hit(B.dmg, e); // height above the block it stands on
-          e.state = "recover"; e.t = B.cd;
-        }
-      } else {
-        step(e, -dx, -dz, B.speed * 0.4, dt); // backs off a little
-        if (e.t <= 0) e.state = "move";
-      }
+      e.orbit += dt * Math.sin(e.orbit * 2.9) * 1.6;
+      const was = e.state;
+      AI.gargoyle(e, dt, hero, null, ENEMIES.beetle, 1.4, 0.35, 3);
+      if (was === "swoop" && e.state === "recover") e.t = (e.again = !e.again) ? 0.25 : 0.8;
+      else if (was === "recover" && e.state === "move" && e.again) e.cd = 0.15;
     },
     // The Goblin King (BOSSES.goblin_king): in and out on quick feet. Cuts close up, bombs from afar, a longer move now and
     // then by where you stand; a spin leaves him dizzy, a rush into a wall dazed.
@@ -993,10 +994,10 @@ export function createEnemies(scene, quality = "low") {
     },
     // Keeps its distance, takes aim (a red line), then sweeps a burst across you, from one side and then the other.
     gunner(e, dt, hero, projectiles) {
-      const G = ENEMIES.gunner, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz) || 1;
+      const G = ENEMIES[e.kind], dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz) || 1;
       e.t -= dt; e.cd -= dt;
       if (e.state === "burst") {
-        const k = G.n - e.left, a = e.from + ((k / (G.n - 1) - 0.5) * e.side * G.spread * Math.PI) / 180;
+        const k = G.n - e.left, a = e.from + ((k / Math.max(1, G.n - 1) - 0.5) * e.side * G.spread * Math.PI) / 180;
         e.facing = a;
         if (e.t > 0) return;
         e.t = G.every;
@@ -1052,6 +1053,83 @@ export function createEnemies(scene, quality = "low") {
         lunge(e, dt, G);
         if (e.t <= 0 && e.state === "lunge") { e.state = "recover"; e.t = G.rest; fx?.dust(e.x, e.z); }
       } else if (e.t <= 0) { e.state = "move"; e.cd = 0.8; }
+    },
+    // Apocalypse (see combat.js). Sprints in, draws back, springs with both arms.
+    husk(e, dt, hero) {
+      const G = ENEMIES.husk, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
+      e.t -= dt;
+      if (e.state === "move") {
+        turn(e, hero.x, hero.z);
+        if (d < 3.4 && !myTurn(e)) return circle(e, hero, 2.8, G.speed * 0.6, dt);
+        if (d < G.range) { e.state = "windup"; e.t = G.windup; } else step(e, dx, dz, G.speed, dt);
+      } else if (e.state === "windup") {
+        turn(e, hero.x, hero.z);
+        if (e.t <= 0) { e.state = "strike"; e.t = GOBLIN_STAB; e.hitDone = false; }
+      } else if (e.state === "strike") {
+        step(e, Math.sin(e.facing), Math.cos(e.facing), G.spring, dt);
+        if (!e.hitDone && d < 1 && !clears(hero, DODGE.blade)) { e.hitDone = true; hero.hit(G.dmg * e.dmgMul, e); if (e.state !== "strike") return; }
+        if (e.t <= 0) { e.state = "recover"; e.t = G.rest; }
+      } else if (e.t <= 0) e.state = "move";
+    },
+    // Blind: only a noise tells it where to go, and it strikes at the place, not at you.
+    listener(e, dt) {
+      const G = ENEMIES.listener;
+      e.t -= dt; e.heard = (e.heard ?? 0) - dt;
+      if (e.state === "move") {
+        let near = G.hear;
+        for (const h of [...heroes, ...ghosts]) {
+          const v = seen.get(h), d = Math.hypot(h.x - e.x, h.z - e.z);
+          const loud = v && Math.hypot(v.vx, v.vz) > 2 || (h.anim?.action ?? "none") !== "none" || (h.y ?? 0) > (h.floorY ?? 0) + 0.1 || ghosts.includes(h);
+          if (h.dead || !loud || d > near) continue;
+          if (e.heard < -1) { fx?.glint(e.x, 2.1, e.z); self.onSound?.("block"); } // it jerks up its head
+          near = d; e.ax = h.x; e.az = h.z; e.heard = G.keep;
+        }
+        if (e.heard > 0) {
+          turn(e, e.ax, e.az);
+          if (Math.hypot(e.ax - e.x, e.az - e.z) < G.range) { e.state = "windup"; e.t = G.windup; } else step(e, e.ax - e.x, e.az - e.z, G.speed, dt);
+        } else { // back and forth, head cocked
+          e.orbit += dt * 0.5 * Math.sin(e.orbit * 5);
+          if (Math.abs(e.x) > 7 || Math.abs(e.z) > 4) e.orbit = Math.atan2(-e.x, -e.z);
+          e.facing = e.orbit;
+          step(e, Math.sin(e.orbit), Math.cos(e.orbit), G.stroll, dt);
+        }
+      } else if (e.state === "windup") {
+        tell(e, dt, 1.4, 0.5, 0.3);
+        if (e.t <= 0) { e.state = "strike"; e.t = GOBLIN_STAB; cut(e, { dmg: G.dmg, range: G.range + 0.5, arc: 130 }, DODGE.blade, "#ffb24a"); }
+      } else if (e.t <= 0) {
+        if (e.state === "strike") { e.state = "recover"; e.t = G.rest; } else e.state = "move";
+      }
+    },
+    // Waddles about at a distance and lobs spore sacs at where you're heading.
+    puffer(e, dt, hero, projectiles) {
+      const G = ENEMIES.puffer, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
+      e.cd -= dt;
+      turn(e, hero.x, hero.z);
+      if (d < G.keepDist - 1.5) step(e, -dx, -dz, G.speed, dt);
+      else if (d > G.keepDist + 1.5) step(e, dx, dz, G.speed, dt);
+      if (d > 11) e.cd = Math.max(e.cd, DRAW + 0.1); // out of range it waits, arms down
+      if (e.cd > 0) return;
+      e.cd = G.fireCd;
+      const [x, z] = lead(hero, G.sac.flight, 0.5);
+      lob(e, G.sac, clampX(x), clampZ(z), projectiles);
+    },
+    // Aims as the gunner does, but one shot, and it won't let you near.
+    scavenger(e, dt, hero, projectiles) {
+      if (e.state === "move" && hop(e, hero, dt, 4)) return turn(e, hero.x, hero.z);
+      AI.gunner(e, dt, hero, projectiles);
+    },
+    // The First Host (BOSSES.first_host).
+    first_host(e, dt, hero, projectiles) {
+      const K = BOSSES.first_host, dx = hero.x - e.x, dz = hero.z - e.z, d = Math.hypot(dx, dz);
+      e.t -= dt; e.slamCd -= dt; e.sweepCd -= dt; // slamCd: its sacs' cooldown, sweepCd: its blows'
+      if (e.state === "move") {
+        turnSlow(e, hero.x, hero.z, 3, dt);
+        if (d > 2.4) step(e, dx, dz, K.speed, dt);
+        if (ready(e, dt)) return begin(e, hero, d > 4.5 ? (e.n % 2 ? "charge" : "leap") : ["combo", "stomp", "bloom"][e.moves = ((e.moves ?? -1) + 1) % 3]);
+        if (d < 3 && e.sweepCd <= 0) { e.sweepCd = K.cutCd; begin(e, hero, "cuts"); }
+        else if (d > 4 && e.slamCd <= 0) { e.slamCd = K.bombCd; begin(e, hero, "bomb"); }
+      } else if (e.state === "step") act(e, dt, hero, projectiles);
+      else if (e.t <= 0) e.state = "move";
     },
     // Zero-Day (BOSSES.zero_day): walks you down and cuts; from afar flash steps, missiles or its laser, up close a combo,
     // a shock landing or the laser. The laser leaves it overheated.

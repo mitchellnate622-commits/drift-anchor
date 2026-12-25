@@ -124,11 +124,11 @@ export const ENEMIES = {
   // The Verdant Ruin. Goblins come 2 to a slot: dart in, stab after `windup` s, run off for `flee` s. A ruin mage keeps
   // its distance and looses a slow orb that turns toward its target (`home` rad/s); a hero within `blinkAt` m makes it
   // blink `blink` m away. A stone golem's front (its shell) takes `shell` of each hit; it slams a ring of `radius`
-  // round itself after a `windup` s ring (jump it). Beetles come 3 to a slot, zigzag in and nip after a `windup` s rear.
+  // round itself after a `windup` s ring (jump it). Beetles come 3 to a slot, on the wing, and dive twice in a row.
   goblin: { hp: 18, dmg: 8, speed: 4.4, range: 1.3, windup: 0.35, flee: 1.4 },
   mage: { hp: 24, dmg: 10, orbSpeed: 5, home: 1.2, fireCd: 3, keepDist: 7, blinkAt: 2.5, blink: 6, blinkCd: 4, rune: { dmg: 12, radius: 1.7, warn: 1.1 } }, // rune: every other cast, a ring under you
   golem: { hp: 70, dmg: 16, speed: 1.8, radius: 2.2, windup: 0.9, cd: 2.5, shell: 0.5, punch: { dmg: 14, range: 2.6, arc: 80, windup: 0.7 } }, // punch: if you stand before it after a slam
-  beetle: { hp: 10, dmg: 5, speed: 4.6, range: 0.9, windup: 0.25, cd: 1.2 },
+  beetle: { hp: 10, dmg: 6, speed: 5.4, swoopCd: 2.4 },
   // The Neon Sprawl. lane: a line lit on the floor before the blow, `len` m by `w` m, its aim fixed for the last `lock` s:
   // leave it. A street blade dashes along it, now and then twice. A gunner aims for `aim` s, then sweeps `n` shots
   // across `spread` degrees. Drones come 2 to a slot, fire a beam from up high, then hang low and hot for `hot` s. A riot
@@ -137,6 +137,14 @@ export const ENEMIES = {
   gunner: { hp: 26, dmg: 6, speed: 2.2, shotSpeed: 13, fireCd: 2.6, keepDist: 6.5, aim: 0.8, n: 6, every: 0.09, spread: 34 },
   drone: { hp: 14, dmg: 9, speed: 3.6, hover: 1.7, low: 0.3, fireCd: 2.4, windup: 0.95, lock: 0.35, lane: { len: 13, w: 0.7 }, hot: 1.6 },
   riot: { hp: 60, dmg: 15, speed: 2.1, shield: 40, dazed: 2.2, reach: 3, windup: 0.75, lock: 0.2, lane: { len: 3.6, w: 1.4 }, dash: 0.3, rest: 1.3 },
+  // Apocalypse. Husks come 2 to a slot, sprint in and grab (a short spring at `spring` m/s). A listener is blind: it goes
+  // for whoever runs, jumps or attacks within `hear` m, remembers the place for `keep` s, and otherwise shambles about. A
+  // puffer lobs a sac that bursts and leaves a cloud (`cloud` s; it hurts to stand in), and leaves one where it falls. A
+  // scavenger takes aim for `aim` s, then one fast shot.
+  husk: { hp: 26, dmg: 10, speed: 4.7, range: 1.9, windup: 0.4, spring: 6.5, rest: 0.9 },
+  listener: { hp: 54, dmg: 22, speed: 5.6, stroll: 1, hear: 10, keep: 1.1, range: 1.7, windup: 0.5, rest: 1.1 },
+  puffer: { hp: 34, dmg: 10, speed: 1.7, fireCd: 3.2, keepDist: 6, sac: { dmg: 12, radius: 1.5, flight: 1, cloud: 3.5 } },
+  scavenger: { hp: 28, dmg: 15, speed: 2.8, shotSpeed: 24, fireCd: 2.6, keepDist: 7, aim: 1.05, n: 1, every: 0.09, spread: 0 },
 };
 // Too heavy to be launched, dragged or knocked back.
 export const heavy = (kind) => kind === "golem" || kind === "riot";
@@ -194,6 +202,20 @@ export const BOSSES = {
       pounce: [{ a: "slam", t: 0.95, leap: 3.2, ground: { dmg: 16, radius: 2.4 }, rec: 0.7 }],
       rush: [{ a: "draw", t: 0.7 }, { a: "windup", t: 1.2, ram: { speed: 10, dmg: 16, dazed: 2 }, rec: 0.6 }],
       vanish: [{ a: "none", t: 0.7, vanish: 1.7 }, { a: "windup", t: 0.55, blade: { dmg: 16, range: 2.8, arc: 140 }, rec: 0.9 }],
+    } },
+  // The First Host: slow, and as heavy as it looks. Its club up close, spore sacs from afar that leave clouds, and its moves:
+  // a combo, a stomp and a bloom of bursting spores up close; a charge (a wall stops it, dazed) and a leap from afar.
+  first_host: { id: "first_host", name: "The First Host", hp: Math.round(780 * BOSS_HP), speed: 2.7, summonAt: 0.5, summon: 2, summonKind: "husk", moveCd: 4 * BOSS_GAP,
+    arena: { warn: 1.3, every: 3.4, dmg: 12, radius: 1.5, extra: 3, x: 7.5, z: 4.5, text: "Spores are pushing up through the street: leave the rings!" },
+    cutCd: 2 * BOSS_GAP, bombCd: 3.6 * BOSS_GAP, bombs: { dmg: 12, radius: 1.7, flight: 1, cloud: 3 },
+    moves: {
+      cuts: [{ a: "windup", t: 0.65, blade: { dmg: 14, range: 3.3, arc: 130 }, rec: 0.75 }],
+      bomb: [{ a: "draw", t: 0.6, bombs: 1, rec: 0.4 }],
+      combo: [{ a: "windup", t: 0.65, blade: { dmg: 14, range: 3.3, arc: 130 } }, { a: "sweep", t: 0.5, rush: 0.2, speed: 6, blade: { dmg: 14, range: 3.4, arc: 160 } }, { a: "slam", t: 0.95, rush: 0.22, speed: 9, blade: { dmg: 24, range: 3.6, arc: 90 }, rec: 1.3 }],
+      stomp: [{ a: "slam", t: 0.95, ground: { dmg: 18, radius: 3.4 }, rec: 0.8 }],
+      bloom: [{ a: "slam", t: 0.85, rain: { n: 6, every: 0.38, dmg: 12, radius: 1.5, warn: 1 }, rec: 0.6 }],
+      charge: [{ a: "draw", t: 0.85 }, { a: "windup", t: 1.3, ram: { speed: 9.5, dmg: 20, dazed: 2.4 }, rec: 0.6 }],
+      leap: [{ a: "slam", t: 1.1, leap: 3, ground: { dmg: 20, radius: 3.2 }, rec: 1 }],
     } },
   // Zero-Day: a blade for one arm, a cannon for the other. Cuts up close; its moves: a combo, three flash steps along lit
   // lines, a laser that sweeps the street (jump it; it overheats after, and is dazed), missiles and a shock landing.
