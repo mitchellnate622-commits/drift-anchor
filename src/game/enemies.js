@@ -219,6 +219,7 @@ export function createEnemies(scene, quality = "low") {
       if (e.up++ <= max) e.airV = Math.max(e.airV, v);
       return true;
     },
+    slam(e) { if (!self.puppet && e.up) e.airV = -18; }, // out of the air, straight down
     // Applies damage, shows it, and handles death. burn starts (or refreshes) a 5 dps, 3 s burn.
     damage(e, n, burn = false, sure = false) { // sure: the whole hit lands (no crown or stone front)
       if (!e.alive || e.immune || e.y < -0.5) return; // a burrower underground (a guest's copy shows it below the floor)
@@ -293,9 +294,9 @@ export function createEnemies(scene, quality = "low") {
         if (e.staggerT > 0 && e.state !== "slam" && e.state !== "sweep") e.staggerT -= dt; // a slam or sweep in progress shows over it, so it waits
         if (e.slowT > 0) { e.slowT -= dt; if ((e.frostT = (e.frostT ?? 0) - dt) <= 0) { e.frostT = 0.35; fx?.frost(e.x, e.z); } }
         if (e.burnT > 0) {
-          e.burnT -= dt;
           e.burnAcc += 5 * dt;
           if (e.burnAcc >= 5) { e.burnAcc -= 5; self.damage(e, 5); if (!e.alive) continue; }
+          e.burnT -= dt; // last: what the burn itself kills dies burning
         }
         if (e.kx || e.kz) { // sliding back from a hit
           e.x += e.kx * dt; e.z += e.kz * dt;

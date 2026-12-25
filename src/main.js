@@ -213,7 +213,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 function queueEvent(owner, room, k, ...a) { if (net?.role === "host" && run?.coop && events.length < 300) events.push([owner, room, k, ...a]); }
 // Effects calls made through this go to guests in that kit's room too (owner's own copy is skipped: they predicted it).
 const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "healNumber", "arc", "ring", "fireStrip", "slash", "afterimage",
-  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well", "clash", "flame", "beam", "whip", "jet", "blaze"];
+  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well", "clash", "flame", "beam", "whip", "jaws", "jet", "blaze"];
 const relays = new Map(); // "owner kit" -> its relay, made once
 function relayFx(owner, kit) {
   const key = `${owner} ${kits.indexOf(kit)}`;
@@ -439,7 +439,7 @@ function sendSnapshots(dt) {
       // Enemy order matches the destructuring in the guest reader. Pose and flash share the crowd shader's order.
       e: en.list().map((e) => [
         e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing),
-        r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), (e.flashT > 0 ? 1 : 0) + (e.broken ? 2 : 0),
+        r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), (e.flashT > 0 ? 1 : 0) + (e.broken ? 2 : 0) + (e.burnT > 0 ? 4 : 0),
         e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp)), e.elite, e.split, e.arena ?? null, r2(Math.min(1, e.age ?? 0)),
       ]),
       bursts: en.bursts, sp: en.clouds.map((c) => ({ x: r2(c.x), z: r2(c.z), r: c.r, t: r2(c.t), age: r2(c.age) })),
@@ -578,7 +578,8 @@ function applySnapshot(s) {
     e.tx = x; e.ty = y; e.tz = z; e.tf = f; e.alive = !!alive; e.tag = tag; e.hp = hpF * e.maxHp; // health for the Lens
     e.arena = arena;
     e.immune = y < -0.5; // underground on the host: not a target here either (a copy runs no AI to clear it)
-    e.pose[0] = w; e.pose[1] = a; e.pose[2] = p; e.pose[3] = fl;
+    e.pose[0] = w; e.pose[1] = a; e.pose[2] = p; e.pose[3] = fl & 3;
+    if ((e.burnT = fl & 4)) fx.burn(e); else if (e.burnFx) e.burnFx.t = Math.max(e.burnFx.t, e.burnFx.dur - 0.2); // who is alight (Flashpoint)
   }
   const list = enemies.list();
   for (let i = list.length - 1; i >= 0; i--) if (list[i].tag !== tag) { M.map.delete(list[i].nid); list[i] = list[list.length - 1]; list.pop(); }

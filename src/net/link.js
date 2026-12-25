@@ -1,3 +1,5 @@
+// Games of another version can't be joined: raise the number whenever what is sent between players changes.
+const ROOM = "drift-anchor-v2-";
 // One small transport for co-op. host(code) / join(code) resolve once usable and reject with
 // "taken" (host: code in use), "nocode" (join: no such game), "full" / "busy" (join refused) or "net".
 // Events: "join" (peerId, host only: answer it with welcome(id) or refuse(id, why)), "leave" (peerId), "msg" (peerId, msg), "close" (the host went away, guests only).
@@ -22,7 +24,7 @@ function bc(self, emit) {
   return {
     host(code) {
       self.isHost = true;
-      ch = new BroadcastChannel("drift-anchor-" + code);
+      ch = new BroadcastChannel(ROOM + code);
       ch.onmessage = ({ data: { from, to, msg } }) => {
         if (to !== "host") return;
         if (msg.t === "_hello") { peers.add(from); emit("join", from); } // the game answers with welcome() or refuse()
@@ -33,7 +35,7 @@ function bc(self, emit) {
       return Promise.resolve();
     },
     join(code) {
-      ch = new BroadcastChannel("drift-anchor-" + code);
+      ch = new BroadcastChannel(ROOM + code);
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject("nocode"), 2000);
         ch.onmessage = ({ data: { from, to, msg } }) => {
@@ -67,7 +69,7 @@ function peer(self, emit) {
       self.isHost = true;
       const Peer = await load();
       await new Promise((resolve, reject) => {
-        p = new Peer("drift-anchor-" + code);
+        p = new Peer(ROOM + code);
         p.on("open", resolve);
         p.on("error", (e) => reject(e.type === "unavailable-id" ? "taken" : "net"));
       });
@@ -81,7 +83,7 @@ function peer(self, emit) {
         p = new Peer();
         p.on("error", (e) => fail(e.type === "peer-unavailable" ? "nocode" : "net"));
         p.on("open", () => {
-          const conn = p.connect("drift-anchor-" + code, { serialization: "json", reliable: true });
+          const conn = p.connect(ROOM + code, { serialization: "json", reliable: true });
           conn.on("open", () => {
             // The host refuses (full or mid-run) with one message, then closes.
             conn.on("data", (msg) => { if (msg.t === "_refuse") fail(msg.why); else if (msg.t === "_welcome") { clearTimeout(timer); hostConn = conn; resolve(); } });

@@ -110,7 +110,7 @@ function guard(kit, q, sw, ready) {
     turnTo(q, -0.25 + q.spine.y * 0.5); q.rArm.x = -0.35 + sw * 0.15 + 0.1 * Math.sin(q.scarf.z * 6); q.rArm.z = -0.42; q.rFore.x = -0.95 + 0.18 * Math.sin(q.scarf.z * 9); q.lArm.x = -0.05 - sw * 0.5; q.lArm.z = 0.12; q.lFore.x = -0.3; q.blade.x = 0;
     q.lThigh.x -= 0.1; q.lShin.x += 0.18; q.rShin.x += 0.12;
   } else if (kit === "arsonist") { // the thrower low across the body, the tank on the back; ready: levelled from the hip
-    turnTo(q, -0.25 + q.spine.y * 0.5); fist(q, "r", -0.2, 0.04 - sw * 0.03, 0.24); aim(q, -0.1, 0.6);
+    turnTo(q, -0.25 + q.spine.y * 0.5); fist(q, "r", -0.17, 0.05 - sw * 0.03, 0.22); aim(q, -0.1, 0.6);
     if (ready > 0) { nozzle(alt, 0); mixUpper(q, alt, ready); }
   } else if (kit === "bomber") { // bouncing on the toes, a bomb weighed in the right hand
     q.rArm.x = -0.5 + sw * 0.25; q.rArm.z = 0.05; q.rFore.x = -1.35; q.lArm.x = -0.15 - sw * 0.6; q.lArm.z = 0.2; q.lFore.x = -0.6; q.blade.x = 0; q.spine.y -= 0.12;
@@ -118,7 +118,7 @@ function guard(kit, q, sw, ready) {
   }
 }
 // The flamethrower levelled at the target, both hands on it; k: the shake of the jet.
-function nozzle(q, k) { turnTo(q, -0.42); q.spine.x = 0.06 - 0.04 * k; q.head.x = q.pull = q.grab = q.slide = q.alt = 0; fist(q, "r", -0.1, 0.12 + 0.012 * k, 0.24 - 0.02 * k); aim(q, -0.02 - 0.03 * k, 0.02 * k); }
+function nozzle(q, k) { turnTo(q, -0.42); q.spine.x = 0.06 - 0.04 * k; q.head.x = q.pull = q.grab = q.slide = q.alt = 0; fist(q, "r", -0.08, 0.12 + 0.012 * k, 0.2 - 0.02 * k); aim(q, -0.02 - 0.03 * k, 0.02 * k); }
 // Something flung overarm with the right hand: far back over the shoulder, then through.
 function fling(q, v, high = 0) {
   q.rArm.x = lerp(-3.0, -0.85, v); q.rArm.y = lerp(-0.35, 0.45, v); q.rArm.z = 0; q.rFore.x = lerp(-1.5, -0.08, v); q.lArm.x = lerp(-1.5, 0.45, v); q.lArm.y = 0; q.lArm.z = 0.3; q.lFore.x = -0.4;
@@ -179,7 +179,7 @@ function kitAction(kit, q, action, p, c, h) {
   if (kit === "marksman") {
     if (action === "swing") rifleAim(q, kick(p, h));
     else if (action === "skill" && c === 2) { // Point Blank: from the hip, and the kick lifts him off his feet
-      const r = 1 - smooth(p / 0.7);
+      const r = p < 0.2 ? -0.25 * smooth(p / 0.16) : 1 - smooth((p - 0.2) / 0.6); // set, then the kick at the very shot
       rifleAim(q, 0); turnTo(q, -0.5); fist(q, "r", -0.16, 0.1 + 0.12 * r, 0.3 - 0.16 * r); aim(q, -0.5 * r, 0); q.lean = -0.55 * r; q.head.x = 0.3 * r; q.lThigh.x = -0.9 * r - 0.1; q.lShin.x = 0.5 * r; q.rThigh.x = -0.5 * r + 0.2; q.rShin.x = 0.9 * r; q.coat.x = -0.5 * r;
     }
     else if (action === "skill") { // Deadeye: down on one knee's bend, dead still, then shot upon shot
@@ -352,8 +352,12 @@ function kitAction(kit, q, action, p, c, h) {
     return true;
   }
   if (kit === "bomber") {
-    if (action === "swing") { fling(q, smooth((p - h + 0.12) / 0.2)); q.alt = p > h ? 1 : 0; return true; } // let go at the hit: the hand is empty (alt)
-    if (action === "skill" && c === 0) { fling(q, smooth((p - 0.1) / 0.4), 0.15); q.alt = p > 0.3 ? 1 : 0; return true; }
+    if (action === "swing") { fling(q, smooth((p - h + 0.12) / 0.2)); q.alt = p > h ? 1 : 0; // let go at the hit: the hand is empty (alt)
+      const b = smooth((p - h - 0.1) / 0.32); // and straight up again, the arm on past the hip
+      for (const j of [q.spine, q.lThigh, q.rThigh, q.lShin]) j.x *= 1 - b;
+      q.lean *= 1 - b; q.y *= 1 - b; q.spine.y *= 1 - 0.7 * b; q.head.y = -q.spine.y; q.rArm.x = lerp(q.rArm.x, 0.25, b); q.rArm.y *= 1 - b; q.rFore.x = lerp(q.rFore.x, -0.7, b); q.lArm.x = lerp(q.lArm.x, -0.3, b); return true;
+    }
+    if (action === "skill" && c !== 2) { fling(q, smooth((p - 0.1) / 0.4), 0.15); q.alt = c === 0 || p > 0.28 ? 1 : 0; return true; } // the satchel, or the Big One
     if (action !== "skill") return false;
     const k = Math.sin(Math.PI * smooth(p)); // Minefield: a turn on the heel, scattering them low
     q.hips.y = TAU * smooth(p); q.head.y = 0; q.y = -0.3 * k; q.lean = 0.3 * k; q.rArm.x = q.lArm.x = -0.5; q.rArm.z = -1.1 * k; q.lArm.z = 1.1 * k; q.rFore.x = q.lFore.x = -0.3; q.lThigh.x = -0.8 * k; q.lShin.x = 1.2 * k; q.rThigh.x = -0.3 * k; q.rShin.x = 0.9 * k;
@@ -395,7 +399,7 @@ function kitAction(kit, q, action, p, c, h) {
       q.lThigh.x = lerp(-1.1, 0.1, w); q.lShin.x = lerp(1.4, 0.2, w); q.rThigh.x = lerp(0.3, -1.1, w); q.rShin.x = lerp(1.1, 1.5, w);
     } else if (action === "skill") { // Hundred Fists: fists too quick to follow, then one straight through
       const end = 0.8, v = smooth((p - end) / 0.06), beat = p * 34, one = 0.5 + 0.5 * Math.sin(beat), two = 1 - one, g = smooth(p / 0.08);
-      q.y = -0.18 * g; q.lean = lerp(0.24, 0.42, v); q.spine.y = lerp((one - 0.5) * 0.8, 0.7, v); q.head.y = -q.spine.y;
+      q.y = -0.18 * g; q.lean = lerp(0.24, 0.42, v); q.spine.y = lerp((one - 0.5) * 1.35, 0.8, v); q.head.y = -q.spine.y;
       fist(q, "r", lerp(-0.18, -0.04, one), lerp(0.3, 0.44 + 0.1 * Math.sin(beat * 0.37), lerp(one, 1, v)), lerp(0.12, 0.6, lerp(one, 1, v)));
       fist(q, "l", lerp(0.18, 0.04, two), lerp(0.3, 0.4 - 0.1 * Math.sin(beat * 0.53), lerp(two, 0, v)), lerp(0.12, 0.6, lerp(two, 0, v)));
       q.lThigh.x = lerp(-0.6, -0.95, v); q.lShin.x = 0.8; q.rThigh.x = lerp(0.4, 0.8, v); q.rShin.x = 0.3; q.scarf.x = 1;

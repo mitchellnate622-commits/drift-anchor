@@ -112,6 +112,21 @@ test("Hundred Fists: ten blows and one for each Flow it spends, all held fast, t
   assert.ok(h.z < 2.5);
 });
 
+test("Deadeye shares its shots out among everyone ahead, however wide apart", () => {
+  const { hits, run } = setup("marksman", [[3, 2], [-3, 2]]);
+  run(1.2, ["skill"]);
+  assert.deepEqual([0, 1].map((i) => hits.filter((x) => x[0] === i).length), [2, 2]);
+});
+
+test("what was thrown does nothing once its thrower has gone to another room", () => {
+  const { h, hits, shots, run } = setup("bomber", [[0, 5]]);
+  run(0.6, [], ["attack"]);
+  const elsewhere = { solids: [], doors: [] }, still = { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() };
+  h.update(1 / 60, still, cam, elsewhere, { list: () => [], damage() { throw new Error("hurt someone here"); } }, fx);
+  shots[0].land({ x: 0, z: 5, dx: 0, dz: 1 });
+  assert.equal(hits.length, 0);
+});
+
 test("Point Blank flings back what is ahead and throws the Marksman the other way", () => {
   const { h, hits, held, run } = setup("marksman", [[0, 3], [0, -3], [0, 8]]);
   run(0.5, ["skill2"]);
@@ -171,7 +186,7 @@ test("a Molotov leaves a pool that burns for 5 s; Flashpoint bursts whoever is a
   const K = KITS.arsonist.skill, { hits, run } = setup("arsonist", [[0, 5], [1.5, 5], [0, -5], [0, 5, { flying: true, y: 2 }]]);
   run(0.4, ["skill"]);
   assert.equal(hits.length, 0, "still in the air");
-  run(0.2);
+  run(0.35);
   assert.deepEqual(hits.map((x) => x.slice(1)), [[14, true], [14, true], [14, true]]);
   hits.length = 0;
   run(7);
@@ -214,6 +229,14 @@ test("a Satchel Charge goes off when pressed again, and throws the Bomber up unh
   const near = setup("bomber", []);
   near.run(0.6, ["skill"]); near.run(0.4, ["skill"]);
   assert.ok(near.h.y > 1.5 && near.h.hp === near.h.stats.maxHp);
+  const eager = setup("bomber", [[0, 6]]);
+  eager.run(0.2, ["skill"]); eager.run(0.6, ["skill"]);
+  assert.equal(eager.hits.length, 1, "pressed while it flies, it goes off as it lands");
+  const down = setup("bomber", []);
+  down.run(0.7, ["skill"]);
+  const shot = down.shots.at(-1);
+  down.h.hit(1000); down.h.hp = 0; down.h.hit(1000);
+  assert.deepEqual([down.h.dead, shot.t], [true, 99], "gone with its owner");
   const left = setup("bomber", [[0, 6]]);
   left.run(6, ["skill"]);
   assert.equal(left.hits.length, 1, "left alone it goes off by itself");

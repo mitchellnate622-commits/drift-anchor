@@ -580,12 +580,12 @@ const BODIES = {
   },
   // A pale youth in a hooded jacket whose right forearm is another creature: flesh, an eye and three long blades. back:
   // four tendrils that grow out of it when it feeds.
-  parasite: { fp: [0, 0.3, -0.5], glow: "#ff3d4f", mask: "#ffd6d0", edge: "#ffc2c0", scale: 1, back: true,
+  parasite: { fp: [-0.04, 0.42, -0.5], glow: "#ff3d4f", mask: "#ffd6d0", edge: "#ffc2c0", scale: 1, back: true,
     at: { tip: [0, -1.02, 0.06], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.3, 0.22] },
   },
   // A fireproof coat, a gas mask with round lit lenses, two fuel tanks on the back and a hose to the flamethrower.
   arsonist: { fp: [0.04, 0.2, -0.2], glow: "#ff8a2a", mask: "#ffe2a8", edge: "#ffd79a", scale: 1.04,
-    at: { tip: [0, 0.03, 0.8], tipJoint: "blade", gripAt: [0, -0.03, 0.3], rest: ID, haloAt: ["spine", 0, 0.08, 0.24] },
+    at: { tip: [0, 0.03, 0.8], tipJoint: "blade", gripAt: [0, -0.03, 0.2], rest: ID, haloAt: ["spine", 0, 0.08, 0.24] },
   },
   // Short and stout: a flier's cap and goggles, a padded waistcoat hung with dynamite, a pack full of bombs, one in the hand.
   bomber: { fp: [0, 0.2, -0.3], glow: "#ffc23d", mask: "#ffefb8", edge: "#fff0c0", scale: 0.96, alt: true, // alt: thrown, the hand is empty

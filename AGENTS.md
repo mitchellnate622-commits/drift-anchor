@@ -15,7 +15,7 @@ Target: iPhone XR in landscape (896x414), also desktop. The `main` branch is the
 
 ## Rules
 - Every hit a player can take is announced first: never shorten a telegraph (`t`, `tell`, `warn`, `windup`) to make things harder.
-- Co-op: the host decides everything; guests draw 30 Hz snapshots (`enemies.puppet`). Whatever a player must see has to reach a guest: from the snapshot, or an effect in main.js's RELAY list.
+- Co-op: the host decides everything; guests draw 30 Hz snapshots (`enemies.puppet`). Whatever a player must see has to reach a guest: from the snapshot, or an effect in main.js's RELAY list. When what is sent changes (snapshot fields, projectile KINDS, RELAY), raise the number in `net/link.js` ROOM.
 - At most 150 draw calls; exactly 2 point lights in a room. Enemies are instanced crowds: no mesh per enemy.
 - Nothing that reads or writes a save may lose progress: `core/save.js` migrates old saves.
 - Style: small modules, factory functions, long lines are fine, comments say why. No new dependencies.

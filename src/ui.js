@@ -421,7 +421,7 @@ export function showHeroes(current, onPick, colors, onColor) {
   const row = el("div", "hero-row"), art = el("div", "mob-art"), info = el("div", "mob-info"), body = el("div", "hero-body");
   const cards = KIT_IDS.map((id) => {
     const c = button("rs-card hero-card", "", () => { shown = id; draw(); });
-    c.append(el("strong", "", KITS[id].name.replace(/^The /, "")), el("small", "", KITS[id].role));
+    c.append(el("strong", "", KITS[id].name.replace(/^The /, "")));
     row.append(c);
     return c;
   });
@@ -438,7 +438,7 @@ export function showHeroes(current, onPick, colors, onColor) {
       dots.append(b);
     });
     art.replaceChildren(spin(`hero:${shown}:${colors[shown] ?? 0}`, 150, 170), dots, el("small", "", COLORS[shown][colors[shown] ?? 0].name));
-    info.replaceChildren(el("h2", "", k.name));
+    info.replaceChildren(el("h2", "", k.name), el("small", "", k.role));
     for (const [label, v] of [["Hearts", String(k.hp / HEART)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text], ...k.extra.map((s, i) => [`Skill ${i + 2}`, s.text])]) {
       const r = el("div", "stat");
       r.append(el("span", "", label), el("b", "", v));

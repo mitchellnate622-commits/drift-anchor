@@ -142,10 +142,9 @@ button{-webkit-tap-highlight-color:transparent}
 .lobby .names{color:#9fe8ff}
 .hub-btn.heroes{border:2px solid #ffb347;background:rgba(44,32,20,.8)}
 .dialog.heroes{width:min(680px,100%);max-height:100%;overflow-y:auto;box-sizing:border-box;padding:0 12px;text-align:left}
-.hero-row{display:flex;gap:6px;margin-bottom:8px}
-.hero-card{padding:6px 4px;font:inherit;color:#efe6d8;cursor:pointer;touch-action:manipulation}
+.hero-row{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:8px}
+.hero-card{max-width:none;min-height:40px;justify-content:center;padding:4px 2px;font:inherit;color:#efe6d8;cursor:pointer;touch-action:manipulation}
 .hero-card strong{font-size:12px}
-.hero-card small{font-size:10px}
 .dialog.perks .bn-grid,.dialog.favor .bn-grid{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}
 .dialog.perks .bn-card{max-width:220px}
 .dialog.heroes .mob-art{text-align:center;font-size:12px}

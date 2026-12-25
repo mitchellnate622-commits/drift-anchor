@@ -87,7 +87,7 @@ export const KITS = {
   // lash: the arm has a will of its own: every `every` s it strikes the nearest enemy by itself, whatever the hero does.
   parasite: { id: "parasite", name: "The Parasite", role: "An arm that hunts for you", weapon: "living arm", hp: 100, move: 1.05,
     melee: { combo: [8, 8, 10, 18], swing: 0.38, comboWindow: 0.6, range: [3, 3, 3.6, 3.2], arcDeg: [110, 110, 50, 200], lash: { every: 1.1, dmg: 7, range: 4.5 } },
-    skill: { kind: "devour", name: "Devour", dmg: 28, range: 7, arcDeg: 120, n: 1, hold: 0.8, bite: 0.32, low: 1 / 3, mul: 3, heal: 1, cd: 7,
+    skill: { kind: "devour", name: "Devour", dmg: 28, range: 7, arcDeg: 120, n: 1, hold: 0.9, bite: 0.42, low: 1 / 3, mul: 3, heal: 1, cd: 7,
       text: "Devour: seize an enemy up to 7 m away, drag it in and bite for 28, three times as hard below a third of its health. If the bite kills it, you get half a heart back." },
     text: "Long whipping cuts that reach over 3 m. The arm also lashes out by itself at the nearest enemy for 7, even while you run." },
   // stream: a cone of fire at every tick; whatever it touches burns.
@@ -98,15 +98,16 @@ export const KITS = {
     text: "Hold Attack for a jet of fire that reaches 5 m: 4 to everything in it five times a second, and it sets them alight." },
   // lob: a bomb thrown in an arc that lands `flight` s later on the enemy ahead; no wall or body stops it.
   bomber: { id: "bomber", name: "The Bomber", role: "Everything goes boom", weapon: "bombs", hp: 80, move: 1,
-    shot: { dmg: 18, every: 0.7, range: 10, lob: true, flight: 0.45, radius: 1.9 },
+    shot: { dmg: 16, every: 0.75, range: 10, lob: true, flight: 0.45, radius: 1.9 },
     // Satchel: thrown at an enemy, else dropped at the feet; close to it when it blows, the hero is thrown up at `jump` m/s.
     skill: { kind: "satchel", name: "Satchel Charge", dmg: 50, radius: 3, range: 9, flight: 0.4, stay: 5, jump: 11, cd: 8,
       text: "Satchel Charge: throw it at an enemy, or drop it with none near. Press again to blow it up for 50 within 3 m. It can't hurt you: stand close and it throws you high into the air." },
-    text: "Throws a bomb every 0.7 s that bursts for 18 within 1.9 m, over walls and heads, up to 10 m away." },
+    text: "Throws a bomb every 0.75 s that bursts for 16 within 1.9 m, over walls and heads, up to 10 m away." },
 };
 // More skills, for the heroes they fit: none, one or two each, with a button and a cooldown of their own. kind picks it in
 // hero.js (cast); label: its button. hold: s an enemy stands fast.
 for (const id in KITS) KITS[id].extra = [];
+export const WINDUP = 0.15; // s before a thrown skill leaves the hand
 const extra = (id, skill) => KITS[id].extra.push({ ...skill, text: `${skill.name}: ${skill.text}` });
 extra("wanderer", { kind: "leap", label: "Leap", name: "Anchorfall", dmg: 35, radius: 2.8, range: 7, time: 0.6, cd: 10, text: "leap up to 7 m onto your target and slam for 35 within 2.8 m." });
 // Tied together (time s), what the hero deals to one hurts the others too (share of it).

@@ -13,7 +13,7 @@ export const CAPS = {
 
 const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9, ZAP = 10;
 // The heroes' own: a rifle tracer, a backstab mark, a punch's shock ring, Arrow Rain's volley, a smoke puff.
-const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18, FLAME = 19, BEAM = 20, STEP = 21, ARRIVE = 22, WHIP = 23, JET = 24, BLAZE = 25;
+const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18, FLAME = 19, BEAM = 20, STEP = 21, ARRIVE = 22, WHIP = 23, JET = 24, BLAZE = 25, JAWS = 26;
 const VITAL = new Set([RING, STRIP, RAIN, WELL, FLAME, BLAZE]); // they warn or hurt: with the pool full, one takes the place of a mere sparkle
 const MOTE_MAX = 12; // particles in one burst
 const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16, CARDS_PER = 20; // 20: an explosion's
@@ -357,6 +357,7 @@ export function createFx(scene, caps, ghost = null) {
       const f = add(WHIP, 0.24, x0, z0);
       if (f) { f.x1 = x1; f.z1 = z1; f.r = y; f.c.set(color); }
     },
+    jaws(x, z, color) { const f = add(JAWS, 0.34, x, z); if (f) f.c.set(color); }, // Devour: rows of teeth that snap shut on it
     jet(x, z, facing, range, arcDeg) { const f = add(JET, 0.5, x, z); if (f) { f.x1 = facing; f.z1 = arcDeg; f.r = range; } }, // one breath of the Arsonist's flamethrower
     blaze(x, z, r, t) { const f = add(BLAZE, t, x, z); if (f) f.r = r; }, // Molotov: a pool of fire r wide, for t s
     // Flame Step: the flame it leaves, for t s; t 0 puts it out.
@@ -613,6 +614,14 @@ export function createFx(scene, caps, ghost = null) {
             line(...a, ...b, w * 0.5, fade, c.r, c.g, c.b); // a lit seam down it
           }
           if (out >= 1 && p < 0.7) card(STAR, ...at(1), 0, 0, 0, 0.35 + 0.4 * p, c.r, c.g, c.b, k, f.roll);
+        } else if (f.kind === JAWS) { // two rows of teeth across the view, from above and below, shut at p 0.35 and held
+          const c = f.c, shut = Math.min(1, p / 0.35), gap = 0.95 * (1 - shut * shut), fade = Math.min(1, k * 2.4), a0 = aimF + Math.PI / 2, S = Math.sin(a0), C = Math.cos(a0);
+          for (let j = 0; j < 7; j++) {
+            const u = (j - 3) / 3, d = u * 0.85, x = f.x + S * d, z = f.z + C * d, arch = 0.34 * (1 - u * u), l = 0.4 - 0.1 * Math.abs(u);
+            for (const s of [1, -1]) { const y = 1.05 + s * (gap + 0.06 * arch); line(x, y, z, x, y + s * (l + arch), z, 0.13 * fade, fade, c.r, c.g, c.b, STREAK); }
+          }
+          for (const s of [1, -1]) line(f.x - S * 0.95, 1.05 + s * (gap + 0.42), f.z - C * 0.95, f.x + S * 0.95, 1.05 + s * (gap + 0.42), f.z + C * 0.95, 0.07 * fade, fade, c.r * 0.5, c.g * 0.4, c.b * 0.4);
+          if (shut >= 1 && p < 0.7) card(STAR, f.x, 1.05, f.z, 0, 0, 0, 0.9, c.r, c.g, c.b, 1 - (p - 0.35) / 0.35, f.roll);
         } else if (f.kind === JET) { // tongues of fire thrown out along the facing, widening, white hot at the nozzle and smoke at the end
           const S = Math.sin(f.x1), C = Math.cos(f.x1), wide = Math.tan((f.z1 * Math.PI) / 360);
           for (let j = 0; j < 11; j++) {
@@ -620,8 +629,12 @@ export function createFx(scene, caps, ghost = null) {
             if (u < 0.02) continue;
             const d = 0.75 + (f.r - 0.75) * u, a = (((j * 0.382 + f.roll) % 1) * 2 - 1) * wide * d * 0.75, hot = 1 - u;
             const x = f.x + S * d + C * a, z = f.z + C * d - S * a, y = 1.1 - 0.35 * u + 0.3 * u * (((j * 0.27 + f.roll) % 1) * 2 - 0.6);
-            if (j % 3) card(FIRE, x - S * 0.45, y - 0.12, z - C * 0.45, x + S * 0.55, y + 0.25 * u, z + C * 0.55, 0.12 + 0.34 * u, 1, 0.13 + 0.16 * hot, 0.01 + 0.1 * hot, Math.min(1, k * 1.8), j * 0.9 + f.roll);
-            else card(PUFF, x, y, z, 0, 0, 0, 0.1 + 0.4 * u, 0.25 + 1.0 * hot, 0.1 + 0.42 * hot, 0.05 + 0.08 * hot, Math.min(1, k * 1.4), j * 0.47 + f.roll);
+            if (j % 4 === 3) card(FIRE, x - S * 0.45, y - 0.12, z - C * 0.45, x + S * 0.55, y + 0.25 * u, z + C * 0.55, 0.12 + 0.34 * u, 1, 0.13 + 0.16 * hot, 0.01 + 0.1 * hot, Math.min(1, k * 1.8), j * 0.9 + f.roll);
+            else card(PUFF, x, y, z, 0, 0, 0, 0.13 + 0.44 * u, 0.3 + 1.15 * hot, 0.07 + 0.5 * hot * hot, 0.03 + 0.1 * hot * hot, Math.min(1, k * 1.4), j * 0.47 + f.roll);
+          }
+          if (p < 0.55) for (let j = 0; j < 3; j++) { // the white-hot core, one unbroken spear of fire
+            const a = f.x1 + (((f.t * 7 + j * 0.37 + f.roll) % 1) - 0.5) * 0.16, l = f.r * (0.72 - 0.16 * j), S1 = Math.sin(a), C1 = Math.cos(a);
+            line(f.x + S * 0.7, 1.1, f.z + C * 0.7, f.x + S1 * l, 1.0 + 0.12 * j, f.z + C1 * l, 0.17 + 0.05 * j, 1, 1, 0.3 - 0.06 * j, 0.03, STREAK);
           }
           if (p < 0.5) put(f.x + S * 0.8, 1.1, f.z + C * 0.8, 0.8, 0.5, 0.2, 0.9);
         } else if (f.kind === BLAZE) { // a pool of fire: tongues all over it, dying down at the end
