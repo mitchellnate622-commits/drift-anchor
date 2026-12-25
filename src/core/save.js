@@ -6,7 +6,7 @@ import { cleanName } from "./coop.js";
 import { cleanColor } from "./colors.js";
 
 // Boons taken out of the game, with the tokens a save that had picked one gets back.
-export const REMOVED_BOONS = { head_start: 3, iron_coat: 4 };
+export const REMOVED_BOONS = { head_start: 3, iron_coat: 4, cluster: 10 };
 
 const V1_UNLOCK_COST = { vitality: 30, second_dash: 60, deep_pool: 45 };
 

@@ -268,7 +268,7 @@ export function createEnemies(scene, quality = "low") {
       e.dieT = DIE;
       if (self.lying && e.kind !== "deep_maw") { e.lie = Math.random() < 0.5 ? ACTIONS.flop : ACTIONS.curl; e.dieT = LIE; } // its body is another mesh: the worm keeps its own end
       self.onSound?.("kill");
-      killInfo.kind = e.kind; killInfo.x = e.x; killInfo.z = e.z; killInfo.by = e.by; killInfo.motes = e.motes;
+      killInfo.kind = e.kind; killInfo.x = e.x; killInfo.z = e.z; killInfo.by = e.by; killInfo.motes = e.motes; killInfo.burning = e.burnT > 0;
       self.onKill?.(killInfo);
       if (isBoss(e.kind)) self.onBossDead?.();
     },

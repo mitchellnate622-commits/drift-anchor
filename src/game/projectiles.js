@@ -18,18 +18,6 @@ function arrowGeometry(feather = "#e6dcc8") {
   return g;
 }
 
-// A rocket along +z: a grey tube, a red nose, four fins and a bright flame behind.
-function rocketGeometry() {
-  const gs = [
-    place(new THREE.CylinderGeometry(0.07, 0.07, 0.42, 7), 0, 0, 0, Math.PI / 2), place(new THREE.ConeGeometry(0.085, 0.2, 7), 0, 0, 0.31, Math.PI / 2),
-    place(new THREE.BoxGeometry(0.28, 0.015, 0.14), 0, 0, -0.17), place(new THREE.BoxGeometry(0.015, 0.28, 0.14), 0, 0, -0.17),
-    place(new THREE.ConeGeometry(0.06, 0.4, 6), 0, 0, -0.41, -Math.PI / 2), place(new THREE.ConeGeometry(0.1, 0.24, 6), 0, 0, -0.33, -Math.PI / 2),
-  ];
-  const g = mergeGeometries(gs, ["#8a929e", "#d8432f", "#4a4f5a", "#4a4f5a", "#fff2b0", "#ff8a2a"].map((c) => new THREE.Color(c)));
-  for (const x of gs) x.dispose();
-  return g;
-}
-
 // The Spear's own spear along +z, thrown (spear) or standing in the floor (stuck).
 function spearGeometry() {
   const gs = [
@@ -41,8 +29,20 @@ function spearGeometry() {
   return g;
 }
 
-const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock", "rocket", "fire", "frost", "spark", "grenade", "ball", "spear", "stuck", "bomb", "slug", "sac"];
-const SPEED = { bolt: 26, orb: 0, rock: 0, grenade: 0, bomb: 0, sac: 0, ball: 2.6, spear: 26, stuck: 0, rocket: 17, slug: 13, fire: 16, frost: 16, spark: 16 }; // a guest flies the heroes' shots at their own speed
+// The Bomber's round bomb with its burning fuse, the Satchel Charge, a mine and the Arsonist's bottle.
+const merged = (gs, cs) => { const g = mergeGeometries(gs, cs.map((c) => new THREE.Color(c))); for (const x of gs) x.dispose(); return g; };
+const THROWN = {
+  bombs: () => merged([new THREE.SphereGeometry(0.17, 12, 9), place(new THREE.CylinderGeometry(0.06, 0.07, 0.07, 8), 0, 0.17, 0), place(new THREE.CylinderGeometry(0.014, 0.014, 0.12, 5), 0.02, 0.25, 0, 0, 0, -0.4), place(new THREE.OctahedronGeometry(0.06, 0), 0.05, 0.32, 0), new THREE.TorusGeometry(0.172, 0.014, 5, 16).rotateX(Math.PI / 2)],
+    ["#23242c", "#565b68", "#d9c9a0", "#ffb63a", "#d8432f"]),
+  satchel: () => merged([...[-0.09, 0, 0.09].map((x) => place(new THREE.CylinderGeometry(0.05, 0.05, 0.32, 8), x, 0, 0, Math.PI / 2)), place(new THREE.BoxGeometry(0.31, 0.11, 0.06), 0, 0, 0), place(new THREE.BoxGeometry(0.13, 0.06, 0.14), 0, 0.07, 0), place(new THREE.OctahedronGeometry(0.035, 0), 0, 0.12, 0)],
+    ["#c23a2c", "#d8483a", "#c23a2c", "#2a2b33", "#3d424e", "#ff4a3a"]),
+  mine: () => merged([new THREE.CylinderGeometry(0.2, 0.24, 0.1, 12), place(new THREE.CylinderGeometry(0.1, 0.12, 0.06, 10), 0, 0.07, 0), place(new THREE.OctahedronGeometry(0.05, 0), 0, 0.13, 0), ...[0, 1, 2, 3].map((i) => place(new THREE.BoxGeometry(0.07, 0.05, 0.07), Math.sin(i * 1.571) * 0.23, -0.01, Math.cos(i * 1.571) * 0.23, 0, i * 1.571))],
+    ["#4b5140", "#33372d", "#ff5a3a", "#2a2b33", "#2a2b33", "#2a2b33", "#2a2b33"]),
+  bottle: () => merged([new THREE.CylinderGeometry(0.075, 0.075, 0.2, 9), place(new THREE.CylinderGeometry(0.028, 0.07, 0.08, 9), 0, 0.14, 0), place(new THREE.CylinderGeometry(0.028, 0.028, 0.08, 7), 0, 0.21, 0), place(new THREE.ConeGeometry(0.055, 0.2, 6), 0, 0.33, 0), place(new THREE.CylinderGeometry(0.078, 0.078, 0.09, 9), 0, -0.02, 0)],
+    ["#3f7a4a", "#3f7a4a", "#4f8f5a", "#ff9a2a", "#e6d8b0"]),
+};
+const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock", "fire", "frost", "spark", "ball", "spear", "stuck", "bomb", "slug", "sac", "bombs", "satchel", "mine", "big", "bottle"];
+const SPEED = { bolt: 26, orb: 0, rock: 0, bomb: 0, sac: 0, bombs: 0, satchel: 0, mine: 0, big: 0, bottle: 0, ball: 2.6, spear: 26, stuck: 0, slug: 13, fire: 16, frost: 16, spark: 16 }; // a guest flies the heroes' shots at their own speed
 const SPELL = { fire: new THREE.Color("#ff8a3a"), frost: new THREE.Color("#8fe4ff"), spark: new THREE.Color("#d9a6ff"), ball: new THREE.Color("#c9b4ff"), bomb: new THREE.Color("#ff7a3a"), slug: new THREE.Color("#ff4fa8") };
 
 // All projectiles (arrows) in one instanced draw, capped by the quality preset.
@@ -64,22 +64,24 @@ export function createProjectiles(scene, cap) {
   bolts.frustumCulled = false;
   bolts.count = 0;
   scene.add(bolts);
-  // The Mage's orbs (one draw, coloured by element) and the Marksman's rocket (its flame part of it).
+  // The Mage's orbs (one draw, coloured by element).
   const spells = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.17, 0).scale(1, 1, 1.7), new THREE.MeshBasicMaterial({ color: "#ffffff" }), cap);
   spells.setColorAt(0, SPELL.fire); // makes the colour buffer before the shader is compiled
-  const rockets = new THREE.InstancedMesh(rocketGeometry(), mat, cap);
-  const spears = new THREE.InstancedMesh(spearGeometry(), rockets.material, cap);
-  for (const m of [spells, rockets, spears]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
-  // Mage orbs (a glowing green ball) and the Marksman's grenade (a grey lump), each their own instanced draw.
+  const spears = new THREE.InstancedMesh(spearGeometry(), mat, cap);
+  for (const m of [spells, spears]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
+  // Mage orbs (a glowing green ball) and thrown rocks, each their own instanced draw.
   const orbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.2, 1), toonMaterial({ color: "#b8ff8a", emissive: "#3fbf3a" }), cap);
   const rocks = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.45, 0), toonMaterial({ color: "#6f7466" }), cap);
   for (const m of [orbs, rocks]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
+  const thrown = {};
+  for (const k in THROWN) { const m = (thrown[k] = new THREE.InstancedMesh(THROWN[k](), mat, cap)); m.frustumCulled = false; m.count = 0; scene.add(m); }
+  thrown.big = thrown.bombs; // the same bomb, enormous
   const live = [];
   const mesh = new THREE.InstancedMesh(arrowGeometry(), mat, cap);
   mesh.frustumCulled = false;
   mesh.count = 0;
   scene.add(mesh);
-  const eul = new THREE.Euler(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), small = new THREE.Vector3(0.36, 0.36, 0.36), big = new THREE.Vector3(2.4, 2.4, 1.5), up = new THREE.Vector3(0, 1, 0);
+  const eul = new THREE.Euler(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), big = new THREE.Vector3(2.4, 2.4, 1.5), up = new THREE.Vector3(0, 1, 0), huge = new THREE.Vector3(3.4, 3.4, 3.4);
 
   const kill = (i) => {
     live[i].hit = live[i].land = null; live[i].hits.length = 0; // no hero closure or enemy records held by a free slot
@@ -167,17 +169,24 @@ export function createProjectiles(scene, cap) {
     p.dx = Math.sin(cur + d); p.dz = Math.cos(cur + d);
   }
   function draw() {
-    let na = 0, ns = 0, nb = 0, no = 0, nr = 0, nk = 0, ne = 0, np = 0;
+    let na = 0, ns = 0, nb = 0, no = 0, nr = 0, ne = 0, np = 0;
+    for (const k in THROWN) thrown[k].count = 0;
     for (let i = 0; i < live.length; i++) {
-      const p = live[i];
+      const p = live[i], T = thrown[p.kind];
+      if (T) { // tumbling through the air, upright on the floor
+        q.setFromEuler(eul.set(p.g ? p.t * 9 : 0, Math.atan2(p.dx, p.dz), 0, "YXZ"));
+        T.setMatrixAt(T.count++, m4.compose(pos.set(p.x, p.y + (p.kind === "big" && !p.g ? 0.5 : p.kind === "mine" ? -0.06 : 0), p.z), q, p.kind === "big" ? huge : one));
+        T.instanceMatrix.needsUpdate = true;
+        continue;
+      }
       q.setFromEuler(eul.set(-Math.atan(p.slope), Math.atan2(p.dx, p.dz), 0, "YXZ")); // turned to its heading, tipped to its climb
-      m4.compose(pos.set(p.x, p.y, p.z), q, p.kind === "grenade" ? small : p.kind === "ball" || p.kind === "bomb" || p.kind === "sac" ? big : one);
+      m4.compose(pos.set(p.x, p.y, p.z), q, p.kind === "ball" || p.kind === "bomb" || p.kind === "sac" ? big : one);
       if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else if (p.kind === "bolt") bolts.setMatrixAt(nb++, m4);
-      else if (p.kind === "orb" || p.kind === "sac") orbs.setMatrixAt(no++, m4); else if (p.kind === "rock" || p.kind === "grenade") rocks.setMatrixAt(nr++, m4);
-      else if (p.kind === "rocket") rockets.setMatrixAt(nk++, m4); else if (p.kind === "spear" || p.kind === "stuck") spears.setMatrixAt(np++, m4); else if (SPELL[p.kind]) { spells.setMatrixAt(ne, m4); spells.setColorAt(ne++, SPELL[p.kind]); } else mesh.setMatrixAt(na++, m4);
+      else if (p.kind === "orb" || p.kind === "sac") orbs.setMatrixAt(no++, m4); else if (p.kind === "rock") rocks.setMatrixAt(nr++, m4);
+      else if (p.kind === "spear" || p.kind === "stuck") spears.setMatrixAt(np++, m4); else if (SPELL[p.kind]) { spells.setMatrixAt(ne, m4); spells.setColorAt(ne++, SPELL[p.kind]); } else mesh.setMatrixAt(na++, m4);
     }
-    mesh.count = na; shards.count = ns; bolts.count = nb; orbs.count = no; rocks.count = nr; rockets.count = nk; spears.count = np; spells.count = ne;
-    rockets.instanceMatrix.needsUpdate = spears.instanceMatrix.needsUpdate = spells.instanceMatrix.needsUpdate = spells.instanceColor.needsUpdate = true;
+    mesh.count = na; shards.count = ns; bolts.count = nb; orbs.count = no; rocks.count = nr; spears.count = np; spells.count = ne;
+    spears.instanceMatrix.needsUpdate = spells.instanceMatrix.needsUpdate = spells.instanceColor.needsUpdate = true;
     mesh.instanceMatrix.needsUpdate = shards.instanceMatrix.needsUpdate = bolts.instanceMatrix.needsUpdate = orbs.instanceMatrix.needsUpdate = rocks.instanceMatrix.needsUpdate = true;
   }
 }

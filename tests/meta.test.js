@@ -96,13 +96,15 @@ test("a hero's own perks are offered to that hero only", () => {
 });
 
 test("each hero has one boon of its own: only that hero can pick it, and switching hero hands it back", () => {
-  for (const k of KIT_IDS) assert.deepEqual([boonsFor(k).length, BOONS.filter((b) => b.kit === k).length], [13, 1], k);
+  for (const k of KIT_IDS) assert.deepEqual([boonsFor(k).length, BOONS.filter((b) => b.kit === k).length], [k === "arsonist" ? 12 : 13, 1], k); // his weapon burns already
   const s = { ...defaultSave(), hero: "mage", tokens: 25 };
   assert.equal(pickBoon(s, "ricochet").ok, false);
   const got = pickBoon(pickBoon(s, "prism").save, "bulwark").save;
   const as = switchHero(got, "archer");
   assert.deepEqual([as.hero, as.boons, as.tokens, got.tokens], ["archer", ["bulwark"], 15, 5]);
   assert.deepEqual(switchHero(got, "mage"), got);
+  const lit = switchHero({ ...s, boons: ["ember_blade", "bulwark"] }, "arsonist");
+  assert.deepEqual([lit.boons, lit.tokens], [["bulwark"], 35], "and what does nothing for the new hero");
 });
 
 test("the boons for everyone, each 10 tokens, each changing how a run plays", () => {

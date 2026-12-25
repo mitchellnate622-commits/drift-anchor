@@ -4,6 +4,7 @@ below are the same). A colour is one of the hero's palette (src/core/colors.js s
 models.js BODIES: move a weapon here and those numbers move too."""
 from kit import *
 from enemies import bez, plates
+from random import Random as rng
 
 ARM_X, ARM_Y, UPPER, FORE = 0.26, 0.43, 0.3, 0.29
 REST = {"hips": (0, 0.95, 0), "spine": (0, 1.0, 0), "head": (0, 1.55, 0), "scarf": (0, 1.5, -0.1), "coat": (0, 0.95, 0)}
@@ -30,7 +31,7 @@ class Hero:
 
 
 def base(j):
-    return j[2:] if j[:2] in ("m_", "b_") else "blade" if j in ("main", "alt") else j
+    return j[2:] if j[:2] in ("m_", "b_") else "blade" if j in ("main", "alt") else "spine" if j == "back" else j
 
 
 def groups(h):
@@ -40,8 +41,8 @@ def groups(h):
     baked = [None] * len(h.p)
     for f in {form(j) for j, *_ in h.p}:
         for alt in (False, True):  # the two bodies and the two weapons never shade each other
-            ids = [i for i, (j, *_) in enumerate(h.p) if form(j) == f and (j == "alt") == alt]
-            near = [world[i] for i, (j, *_) in enumerate(h.p) if form(j) in (f, "") and j != ("main" if alt else "alt")]
+            ids = [i for i, (j, *_) in enumerate(h.p) if form(j) == f and (j in ("alt", "back")) == alt]
+            near = [world[i] for i, (j, *_) in enumerate(h.p) if form(j) in (f, "") and j not in (("main",) if alt else ("alt", "back"))]
             for i, b in zip(ids, bake([world[i] for i in ids], h.hard, 0.6, 0.32, near) if ids else []):
                 baked[i] = b
     pal, out = [], {}
@@ -457,7 +458,7 @@ def marksman():
         h.add(k + "Shin", DARK, sole())
     trousers(h, DARK)
     anchor(h, "head", 0, 0.27, 0.178, 0.42)
-    put = lambda c, m, g=None: h.add("main", c, m, g)
+    put = lambda c, m, g=None: h.add("blade", c, m, g)
     put(WOOD, blade([(-0.42, 0.03), (-0.42, -0.11), (-0.36, -0.115), (-0.14, -0.05), (-0.06, -0.075), (-0.02, -0.07), (0.0, -0.02), (0.02, 0.02), (-0.12, 0.028)], 0.05, 0.14), True)
     put(METAL, box(0.052, 0.09, 0.3, 0.012).at(0, 0.004, 0.13) + tube([(0, 0.022, 0.26), (0, 0.022, 0.86)], [0.021, 0.019], 9), True)
     put(WOOD, box(0.05, 0.05, 0.3, 0.014, bot=(0.7, 1)).at(0, -0.012, 0.4))
@@ -465,19 +466,7 @@ def marksman():
     put(METAL, lathe([(0.026, 0), (0.034, 0.01), (0.034, 0.07), (0.024, 0.08)], 9).at(0, 0.022, 0.84, rx=PI / 2) + tube([(0.026, 0.02, 0.1), (0.075, 0.035, 0.09)], 0.008, 6) + ball(0.014, 7, 5).at(0.08, 0.036, 0.09))
     for z in (0.58, 0.65, 0.72):
         put("blade", ring(0.031, 0.009, 12, 5).at(0, 0.022, z, rx=PI / 2))
-    rocket_launcher(h)
     return h
-
-
-def rocket_launcher(h):
-    TUBE, DARK, BAND = "#59634f", "#2a2d33", "#c9a25a"
-    put = lambda c, m: h.add("alt", c, m, False)
-    put(TUBE, lathe([(0.082, -0.5), (0.09, -0.49), (0.088, 0.5), (0.074, 0.5), (0.074, 0.3)], 14).at(0, 0.09, 0.02, rx=PI / 2))
-    put(DARK, lathe([(0.15, -0.68), (0.156, -0.66), (0.12, -0.56), (0.09, -0.48), (0.08, -0.5), (0.1, -0.56), (0.14, -0.67)], 14).at(0, 0.09, 0.02, rx=PI / 2) + lathe([(0.075, 0.44), (0.105, 0.45), (0.108, 0.54), (0.09, 0.56), (0.078, 0.54)], 14).at(0, 0.09, 0.02, rx=PI / 2))
-    for z in (0.3, 0.1, -0.32):
-        put(BAND, lathe([(0.088, -0.018), (0.097, -0.012), (0.097, 0.012), (0.088, 0.018)], 14).at(0, 0.09, z, rx=PI / 2))
-    put(DARK, box(0.036, 0.13, 0.05, 0.012).at(0, -0.02, 0) + box(0.036, 0.13, 0.05, 0.012).at(0, -0.02, 0.28) + box(0.045, 0.09, 0.17, 0.014).at(0.08, 0.2, 0.12) + box(0.05, 0.035, 0.26, 0.012).at(0, -0.02, -0.28))
-    put("blade", horn([(0, 0.09, 0.42), (0, 0.09, 0.52), (0, 0.09, 0.62)], 0.068, 10) + lathe([(0.024, 0), (0, 0.006)], 9).at(0.08, 0.2, 0.206, rx=PI / 2))
 
 
 def samurai():
@@ -812,4 +801,213 @@ def wolf():
     return h
 
 
-HEROES = {"wanderer": wanderer, "archer": archer, "rogue": rogue, "spear": spear, "monk": monk, "marksman": marksman, "samurai": samurai, "mage": mage, "cyborg": cyborg, "wolf": wolf}
+def parasite():
+    h = Hero(56)
+    JACKET, SHIRT, FLESH, MEAT, SKIN, HAIR, PANTS, SHOE, BONE = "#2b2d36", "#3d404c", "#b8454a", "#7d2430", "#dcb49c", "#1c1a20", "#24252d", "#d9d9de", "#e6d8cc"
+    h.add("spine", SHIRT, chest([(0.13, 0.0), (0.133, 0.1), (0.16, 0.26), (0.182, 0.39), (0.16, 0.47), (0.085, 0.53)], breast=0.012))
+    h.add("spine", SKIN, tube([(0, 0.45, -0.005), (0, 0.62, 0.0)], [0.062, 0.054], 10))
+    for x in (-1, 1):
+        h.add("spine", JACKET, jacket(x, 0.42, 0.236, -0.06, 0.03, thick=0.022, kz=0.8, hem=0.02))
+        h.add("spine", BONE, tube([(x * math.sin(0.42) * r, y, math.cos(0.42) * r * 0.8 + 0.01) for r, y in ((0.17, 0.52), (0.236, 0.46), (0.244, 0.3), (0.215, -0.03))], 0.0055, 4))
+        h.add("spine", BONE, tube([(0.045 * x, 0.5, 0.15), (0.055 * x, 0.4, 0.2), (0.05 * x, 0.3, 0.205)], 0.0065, 5))  # the hood's strings
+        h.add("spine", SHIRT, box(0.09, 0.11, 0.02, 0.012).at(0.115 * x, 0.06, 0.165, ry=0.5 * x))
+    h.add("spine", JACKET, melt([(tube([(-0.17, 0.5, 0.03), (-0.13, 0.55, -0.08), (0, 0.55, -0.15), (0.13, 0.55, -0.08), (0.17, 0.5, 0.03)], [0.035, 0.055, 0.075, 0.055, 0.035], 9), JACKET), (ball(0.12, 10, 8, 1.1, 0.8, 0.6).at(0, 0.44, -0.17), JACKET)], 0.02, 420, 2))  # the hood, down
+    # veins of the thing climbing out of the right shoulder over the neck to the cheek
+    for a, b, c, w in (((-0.2, 0.44, 0.12), (-0.12, 0.52, 0.1), (-0.055, 0.6, 0.055), 0.016), ((-0.23, 0.4, 0.05), (-0.15, 0.53, 0.02), (-0.06, 0.63, 0.0), 0.014), ((-0.18, 0.36, 0.17), (-0.1, 0.44, 0.17), (-0.05, 0.53, 0.09), 0.011)):
+        h.add("spine", FLESH, tube(bez(a, b, c, 6), [w, w * 1.1, w, w * 0.9, w * 0.8, w * 0.6, w * 0.4], 6))
+    h.add("head", SKIN, face(SKIN, 0.92, 0.85, 620))
+    for a, b, c in (((-0.05, -0.02, 0.05), (-0.09, 0.05, 0.09), (-0.06, 0.1, 0.122)), ((-0.07, -0.02, 0.0), (-0.12, 0.06, 0.05), (-0.105, 0.14, 0.085)), ((-0.1, 0.1, 0.085), (-0.09, 0.17, 0.11), (-0.05, 0.21, 0.12))):
+        h.add("head", FLESH, tube(bez(a, b, c, 5), [0.011, 0.011, 0.01, 0.008, 0.006, 0.003], 5))
+    h.add("head", "#15131a", ball(0.026, 9, 7, 1.25, 0.8, 0.5).at(-0.049, 0.126, 0.119, ry=-0.3) + ball(0.02, 8, 6, 1.25, 0.6, 0.5).at(0.049, 0.126, 0.121, ry=0.3))
+    h.add("head", "mask", ball(0.019, 9, 7, 1.1, 0.95, 0.6).at(-0.049, 0.126, 0.13, ry=-0.3))  # one eye is no longer his
+    h.add("head", "#e9e4dc", ball(0.009, 7, 5, 1, 0.9, 0.6).at(0.047, 0.125, 0.13, ry=0.3))
+    h.add("head", HAIR, melt([(ball(0.133, 14, 10, 0.98, 1.05, 1.06).at(0, 0.165, -0.02), HAIR)], 0.018, 300, 1).warp(lambda p: Vector((p.x, max(p.y, 0.175 - 0.15 * (p.z < 0.01)), p.z))))
+    r = rng(41)
+    for i in range(26):  # an uncombed mop, falling over the brow
+        a = i * 2.4
+        up = 0.12 + 0.88 * ((i * 0.618) % 1)
+        d = Vector((math.sin(a) * math.sqrt(1 - up * up), up, math.cos(a) * math.sqrt(1 - up * up)))
+        c = Vector((0, 0.17, -0.015)) + d * 0.118
+        tip = c + d * 0.05 + Vector((d.x * 0.07, (-0.03 if d.z > 0.35 else -0.075) - 0.03 * r.random(), d.z * 0.05))
+        h.add("head", HAIR, horn([c, c + d * 0.05 + Vector((0, 0.005, 0)), tip], 0.032, 5, 0.6), i % 9 == 0)
+    h.add("coat", PANTS, lathe([(0.17, -0.15), (0.188, -0.09), (0.168, 0.0), (0.142, 0.03)], 14, kz=0.85))
+    h.add("coat", JACKET, lathe([(0.2, -0.09), (0.212, -0.075), (0.208, -0.03), (0.19, 0.02)], 16, kz=0.82))
+    trousers(h, PANTS, (0.084, 0.076, 0.058), 0.006)
+    for x, k in SIDES:
+        h.add(k + "Arm", JACKET, sleeve(0.074, 0.058, folds=0.006))
+        h.add(k + "Shin", PANTS, tube([(0, 0.03, 0.002), (0, -0.12, -0.008), (0, -0.3, -0.004), (0, -0.37, 0)], [0.06, 0.06, 0.055, 0.062], 10))
+        h.add(k + "Shin", SHOE, boot(0.96, 0.02, 0.05))
+        h.add(k + "Shin", HAIR, box(0.055, 0.02, 0.05, 0.008).at(0, -0.392, 0.045, rx=0.3) + sole(0.97))
+    h.add("lFore", JACKET, tube([(0, 0.02, 0), (0, -0.1, 0), (0, -0.21, 0)], [0.058, 0.055, 0.052], 10))
+    h.add("lFore", SHIRT, cuff(0.054, 0.056, -0.19, -0.23, 0.003))
+    h.add("lFore", SKIN, fist(1, 0.95) + tube([(0, -0.21, 0), (0, -0.27, 0)], [0.036, 0.031], 9))
+    # The living arm: the sleeve burst at the elbow, cords of muscle, an eye, and three blades on it
+    r = rng(7)
+    for i in range(7):
+        a = i * 0.9
+        h.add("rArm", JACKET, horn([(math.sin(a) * 0.05, -0.24, math.cos(a) * 0.05), (math.sin(a) * 0.08, -0.31 - 0.02 * r.random(), math.cos(a) * 0.08), (math.sin(a) * 0.1, -0.35, math.cos(a) * 0.1)], 0.026, 4, 0.4), False)
+    parts = [(tube([(0, 0.05, 0), (0, -0.08, 0.004), (0, -0.2, 0.0), (0, -0.33, 0.006)], [0.052, 0.082, 0.078, 0.062], 12), FLESH)]
+    for i in range(6):
+        a = i * 1.047
+        parts.append((tube([(math.sin(a + t * 1.7) * (0.066 + 0.014 * math.sin(t * PI)), 0.04 - 0.38 * t, math.cos(a + t * 1.7) * (0.066 + 0.014 * math.sin(t * PI))) for t in [j / 6 for j in range(7)]], [0.014, 0.022, 0.026, 0.026, 0.024, 0.02, 0.012], 6), FLESH if i % 2 else MEAT))
+    h.add("rFore", FLESH, melt(parts, 0.013, 900, 1, 0.01), True)
+    h.add("rFore", MEAT, lathe([(0.03, -0.012), (0.046, -0.002), (0.04, 0.014), (0.026, 0.012)], 12).at(-0.02, -0.12, 0.085, rx=PI / 2 - 0.15, ry=-0.2))
+    h.add("rFore", "#f3eadf", ball(0.034, 11, 8).at(-0.018, -0.12, 0.078))
+    h.add("rFore", "mask", ball(0.0165, 8, 6, 1, 1, 0.5).at(-0.022, -0.12, 0.11))
+    h.add("rFore", "#15131a", ball(0.007, 6, 5, 0.6, 1.6, 0.5).at(-0.024, -0.12, 0.119))
+    big = [(0.075, -0.26), (0.095, -0.44), (0.12, -0.66), (0.1, -0.86), (0.045, -1.04), (0.035, -0.9), (0.02, -0.72), (-0.012, -0.64), (-0.004, -0.56), (-0.038, -0.5), (-0.028, -0.42), (-0.05, -0.33), (-0.03, -0.25)]
+    h.add("rFore", BONE, blade(big, 0.034, 0.3), True)
+    h.add("rFore", MEAT, tube([(0, -0.24, 0.03), (0, -0.4, 0.035), (0, -0.56, 0.052), (0, -0.7, 0.066)], [(0.03, 0.05), (0.024, 0.042), (0.021, 0.03), (0.008, 0.012)], 8))
+    h.add("rFore", "blade", tube([(0, -0.28, 0.083), (0, -0.44, 0.102), (0, -0.66, 0.126), (0, -0.86, 0.106), (0, -1.02, 0.05)], [0.007, 0.008, 0.008, 0.007, 0.002], 5))
+    for x, l, z in ((-1, 0.34, 0.03), (1, 0.28, -0.03)):  # the two lesser blades, each on a cord of its own
+        cord = bez((0.045 * x, -0.2, z), (0.14 * x, -0.28, z - 0.02), (0.11 * x, -0.42, z + 0.02), 7)
+        h.add("rFore", FLESH, tube(cord, [0.024, 0.024, 0.022, 0.02, 0.019, 0.018, 0.02, 0.022], 7), True)
+        e = cord[-1]
+        h.add("rFore", BONE, blade([(-0.018, 0.02), (0.03, -0.0), (0.05, -l * 0.5), (0.02, -l), (0.012, -l * 0.55), (-0.02, -l * 0.25)], 0.024, 0.3).at(e.x, e.y, e.z, rz=-0.12 * x), True)
+        h.add("rFore", "blade", tube([(e.x, e.y - 0.02, e.z + 0.034), (e.x - 0.035 * x * 0.5, e.y - l * 0.5, e.z + 0.054), (e.x - 0.07 * x * 0.5, e.y - l * 0.92, e.z + 0.026)], [0.005, 0.006, 0.002], 4))
+    # Unfold: four tendrils out of the small of the back, arched over the shoulders and round the sides
+    for i, (x, up, out, fw) in enumerate(((-1, 1.02, 0.5, 0.42), (1, 1.1, 0.46, 0.36), (-1, 0.3, 0.86, 0.5), (1, 0.24, 0.9, 0.44))):
+        pts = bez((0.07 * x, 0.26, -0.11), (x * out * 1.15, 0.35 + up * 0.75, -0.62), (x * out, 0.2 + up * 0.62, fw), 12)
+        rad = [0.05, 0.056, 0.055, 0.052, 0.049, 0.046, 0.043, 0.04, 0.037, 0.034, 0.03, 0.026, 0.02]
+        h.add("back", FLESH if i % 2 else MEAT, tube(pts, [q * (1.12 if j % 2 else 0.95) for j, q in enumerate(rad)], 9), False)
+        h.add("back", "blade", tube([q + Vector((0, 0.045 - 0.0022 * j, 0.012)) for j, q in enumerate(pts)][1:], [0.009] * 9 + [0.007, 0.005, 0.003], 5))
+        e, d = pts[-1], (pts[-1] - pts[-2]).normalized()
+        n = Vector((0, 1, 0)).cross(d).normalized()
+        h.add("back", BONE, horn([e - d * 0.03, e + d * 0.12 + n * 0.01, e + d * 0.24 - Vector((0, 0.04, 0)), e + d * 0.33 - Vector((0, 0.11, 0))], 0.042, 6, 0.5), False)
+        for j in (3, 5, 7):
+            q = pts[j]
+            h.add("back", BONE, horn([q, q + Vector((0.03 * x, 0.07, -0.03)), q + Vector((0.035 * x, 0.12, -0.075))], 0.017, 5), False)
+    anchor(h, "spine", 0, 0.3, 0.182, 0.55)
+    return h
+
+
+def arsonist():
+    h = Hero()
+    COAT, COAT2, TANK, DARK, METAL, RUBBER, BRASS = "#8a4a22", "#5d3218", "#d9a441", "#26231f", "#7b828e", "#33302c", "#c9a25a"
+    h.add("spine", DARK, chest([(0.15, 0.0), (0.155, 0.1), (0.182, 0.26), (0.205, 0.39), (0.185, 0.47), (0.1, 0.54)], breast=0.02))
+    h.add("spine", COAT, lathe([(0.176, -0.03), (0.186, 0.04), (0.208, 0.2), (0.232, 0.36), (0.216, 0.45), (0.15, 0.53)], 18, kz=0.8))
+    h.add("spine", COAT2, box(0.075, 0.46, 0.02, 0.008).at(0.03, 0.23, 0.178, rx=-0.06))
+    for i in range(4):
+        h.add("spine", BRASS, box(0.052, 0.017, 0.012, 0.005).at(0.03, 0.08 + 0.1 * i, 0.176 + 0.011 * min(i, 2)))
+    h.add("spine", COAT2, lathe([(0.17, 0.44), (0.2, 0.46), (0.175, 0.55), (0.155, 0.6), (0.145, 0.59), (0.15, 0.5)], 18, kz=0.88))  # a stand-up collar
+    for x in (-1, 1):  # harness, and the two tanks on it
+        h.add("spine", DARK, tube([(0.1 * x, 0.52, -0.09), (0.125 * x, 0.51, 0.05), (0.135 * x, 0.38, 0.178), (0.13 * x, 0.18, 0.175), (0.17 * x, 0.06, 0.06)], [(0.024, 0.009)] * 5, 5))
+        h.add("spine", BRASS, box(0.05, 0.035, 0.014, 0.006).at(0.134 * x, 0.3, 0.19))
+        h.add("spine", TANK, lathe([(0, -0.02), (0.06, 0.0), (0.086, 0.035), (0.088, 0.36), (0.066, 0.41), (0.03, 0.43), (0, 0.432)], 14).at(0.1 * x, 0.06, -0.25), True)
+        for y in (0.13, 0.36):
+            h.add("spine", DARK, lathe([(0.087, -0.014), (0.095, -0.01), (0.095, 0.01), (0.087, 0.014)], 14).at(0.1 * x, y, -0.25))
+        h.add("spine", METAL, lathe([(0.018, 0), (0.018, 0.04), (0.036, 0.045), (0.036, 0.06), (0, 0.065)], 9).at(0.1 * x, 0.48, -0.25))
+        h.add("spine", "blade", tube([(0.1 * x, 0.16, -0.341), (0.1 * x, 0.34, -0.341)], 0.007, 5))
+    h.add("spine", METAL, tube([(-0.1, 0.51, -0.25), (-0.05, 0.55, -0.25), (0.05, 0.55, -0.25), (0.1, 0.51, -0.25)], 0.015, 7) + box(0.2, 0.26, 0.04, 0.012).at(0, 0.25, -0.17))
+    h.add("spine", RUBBER, tube(bez((-0.1, 0.09, -0.27), (-0.34, -0.12, -0.22), (-0.25, -0.02, 0.1), 9), [0.021 + 0.004 * (i % 2) for i in range(10)], 8))  # the hose
+    h.add("spine", DARK, lathe([(0.182, -0.035), (0.2, -0.02), (0.2, 0.025), (0.182, 0.04)], 18, kz=0.8))
+    h.add("spine", COAT2, box(0.075, 0.1, 0.05, 0.014).at(0.15, -0.03, 0.1, ry=0.9) + box(0.075, 0.1, 0.05, 0.014).at(-0.15, -0.03, 0.1, ry=-0.9))
+    h.add("coat", COAT, skirt(0.3, 2 * PI - 0.3, 0.19, 0.33, 0.02, -0.55, 20, 6, 0.018, 8, 0.02, 0.015))
+    h.add("coat", COAT2, lathe([(0.205, -0.17), (0.215, -0.1), (0.19, 0.0), (0.165, 0.03)], 14, kz=0.86))
+    # the hood of the coat and the gas mask in it
+    hd, rim = hood(0.12, 0.163, 0.19, 0.075, -0.14, 2.35, 0.03, 0.02, 0.024)
+    h.add("head", COAT, hd)
+    h.add("head", COAT2, rim)
+    h.add("head", RUBBER, melt([(ball(0.127, 12, 9, 0.95, 1.1, 0.98).at(0, 0.11, 0.0), RUBBER), (ball(0.07, 10, 8, 1.0, 0.95, 0.9).at(0, 0.05, 0.085), RUBBER), (tube([(0, -0.09, -0.02), (0, 0.03, -0.01)], [0.066, 0.064], 10), RUBBER)], 0.017, 520, 2))
+    for x in (-1, 1):
+        h.add("head", METAL, lathe([(0.032, 0), (0.05, 0.002), (0.052, 0.03), (0.042, 0.038), (0.036, 0.026)], 14).at(0.055 * x, 0.135, 0.098, rx=PI / 2, ry=0.28 * x))
+        h.add("head", "mask", lathe([(0.038, 0.0), (0.03, 0.012), (0, 0.018)], 13).at(0.0615 * x, 0.135, 0.122, rx=PI / 2, ry=0.28 * x))
+        h.add("head", METAL, lathe([(0.03, 0), (0.045, 0.003), (0.045, 0.045), (0.036, 0.052), (0, 0.05)], 12).at(0.05 * x, 0.022, 0.112, rx=PI / 2 + 0.35, ry=0.75 * x))
+        for i in range(3):
+            h.add("head", DARK, box(0.05, 0.006, 0.006).at(0.05 * x + 0.034 * x, 0.008 + 0.014 * i, 0.152, ry=0.75 * x))
+    h.add("head", DARK, box(0.03, 0.022, 0.03, 0.007).at(0, 0.135, 0.13) + box(0.045, 0.05, 0.04, 0.012).at(0, 0.03, 0.145))
+    for x, k in SIDES:
+        h.add(k + "Arm", COAT, sleeve(0.09, 0.07, folds=0.006))
+        h.add(k + "Arm", COAT2, sheet(lambda u, v, x=x: (math.sin((u - 0.5) * 4.4) * (0.094 + 0.024 * v) + 0.012 * x, 0.07 - 0.12 * v, math.cos((u - 0.5) * 4.4) * (0.094 + 0.024 * v) - 0.01), 10, 3, 0.018))
+        h.add(k + "Arm", BRASS, ring(0.075, 0.009, 14, 5).at(0, -0.23, 0))
+        h.add(k + "Fore", COAT, tube([(0, 0.03, 0), (0, -0.06, 0), (0, -0.16, 0)], [0.07, 0.068, 0.064], 11))
+        h.add(k + "Fore", RUBBER, lathe([(0.044, -0.25), (0.06, -0.2), (0.078, -0.1), (0.084, -0.095), (0.084, -0.08), (0.07, -0.085)], 12) + fist(x, 1.1))  # long gauntlets
+        h.add(k + "Fore", BRASS, ring(0.079, 0.008, 14, 5).at(0, -0.105, 0))
+        h.add(k + "Shin", DARK, tube([(0, 0.03, 0.002), (0, -0.14, -0.008), (0, -0.28, -0.004)], [0.068, 0.068, 0.06], 10))
+        h.add(k + "Shin", RUBBER, boot(1.1, 0.16, 0.09))
+        h.add(k + "Shin", METAL, box(0.1, 0.05, 0.075, 0.018, top=(0.75, 0.8)).at(0, -0.428, 0.09))
+        for y in (-0.24, -0.31):
+            h.add(k + "Shin", COAT2, cuff(0.082, 0.08, y + 0.02, y - 0.02, 0.005))
+        h.add(k + "Shin", DARK, sole(1.1))
+    trousers(h, DARK, (0.096, 0.088, 0.066))
+    anchor(h, "spine", 0, 0.08, 0.2, 0.55)
+    put = lambda c, m, g=None: h.add("blade", c, m, g)
+    put(METAL, tube([(0, 0.03, -0.24), (0, 0.03, 0.62)], [0.032, 0.03], 11), True)
+    put(DARK, box(0.05, 0.1, 0.13, 0.014).at(0, 0.0, -0.02) + box(0.044, 0.12, 0.05, 0.014).at(0, -0.07, -0.0, rx=0.2) + box(0.046, 0.06, 0.16, 0.016).at(0, -0.01, 0.3) + box(0.05, 0.075, 0.12, 0.018).at(0, 0.02, -0.28))
+    put(TANK, lathe([(0, 0), (0.04, 0.012), (0.046, 0.04), (0.046, 0.22), (0.03, 0.25), (0, 0.255)], 11).at(0, -0.075, 0.1, rx=PI / 2))
+    put(DARK, ring(0.047, 0.007, 12, 5).at(0, -0.075, 0.17, rx=PI / 2) + ring(0.047, 0.007, 12, 5).at(0, -0.075, 0.28, rx=PI / 2))
+    for z in (0.4, 0.45, 0.5):
+        put(DARK, lathe([(0.03, -0.012), (0.046, -0.01), (0.046, 0.01), (0.03, 0.012)], 12).at(0, 0.03, z, rx=PI / 2))
+    put(METAL, lathe([(0.03, 0), (0.048, 0.03), (0.058, 0.12), (0.078, 0.18), (0.07, 0.185), (0.05, 0.12), (0.024, 0.09)], 14).at(0, 0.03, 0.58, rx=PI / 2), True)
+    put(BRASS, tube([(0.03, 0.03, 0.36), (0.06, 0.075, 0.42), (0.055, 0.1, 0.62), (0.03, 0.105, 0.76)], 0.009, 6))
+    put("blade", horn([(0.03, 0.105, 0.75), (0.028, 0.11, 0.8), (0.02, 0.135, 0.86)], 0.02, 7) + lathe([(0, 0), (0.04, 0.004), (0.036, 0.012), (0, 0.014)], 12).at(0, 0.03, 0.69, rx=PI / 2))  # the pilot light, and the glow in the nozzle
+    put(RUBBER, tube(bez((0, -0.0, -0.32), (-0.05, -0.1, -0.44), (-0.02, -0.22, -0.4), 5), 0.022, 8))
+    return h
+
+
+def bomber():
+    h = Hero()
+    VEST, VEST2, SHIRT, LEATHER, LEATHER2, SKIN, PANTS, DARK, STICK, BRASS = "#b3372c", "#7a231d", "#8c9fa8", "#6b4527", "#47301d", "#d8a27e", "#5a5648", "#25252c", "#c8402f", "#c9a25a"
+    h.add("spine", SHIRT, chest([(0.165, 0.0), (0.178, 0.1), (0.19, 0.26), (0.198, 0.39), (0.178, 0.47), (0.095, 0.53)], breast=0.025))
+    for x in (-1, 1):
+        h.add("spine", VEST, jacket(x, 0.5, 0.25, -0.02, 0.018, thick=0.03, kz=0.86))
+        for i in range(4):  # quilted
+            y = 0.06 + 0.1 * i
+            h.add("spine", VEST2, tube([(x * math.sin(a) * (0.242 + 0.004 * i), y, math.cos(a) * (0.242 + 0.004 * i) * 0.86 + 0.004) for a in [0.55 + 2.4 * j / 8 for j in range(9)]], 0.006, 4))
+        h.add("spine", VEST2, tube([(x * math.sin(0.5) * r, y, math.cos(0.5) * r * 0.86 + 0.006) for r, y in ((0.18, 0.525), (0.25, 0.465), (0.258, 0.36), (0.24, 0.0))], 0.013, 6))
+    h.add("spine", LEATHER2, tube([(0.2, 0.44, 0.02), (0.13, 0.36, 0.2), (-0.05, 0.16, 0.225), (-0.19, 0.04, 0.09)], [(0.032, 0.01)] * 4, 6))
+    for i in range(5):  # sticks of dynamite on the bandolier
+        t = i / 4
+        p = Vector((0.135 - 0.25 * t, 0.36 - 0.24 * t, 0.205 + 0.032 * math.sin(PI * t)))
+        d = Vector((0.55, 0.83, 0.05))
+        h.add("spine", STICK, tube([p - d * 0.055, p + d * 0.06], 0.02, 9))
+        h.add("spine", SHIRT, tube([p - d * 0.012, p + d * 0.014], 0.0215, 9))
+        h.add("spine", DARK, tube([p + d * 0.06, p + d * 0.085 + Vector((0.006, 0, 0.004)), p + d * 0.1 + Vector((0.016, -0.004, 0.006))], 0.0045, 4))
+    h.add("spine", LEATHER, lathe([(0.185, -0.03), (0.205, -0.015), (0.205, 0.035), (0.185, 0.05)], 18, kz=0.86))
+    h.add("spine", BRASS, box(0.07, 0.055, 0.02, 0.01).at(0, 0.01, 0.178))
+    # the pack: a leather sack of round bombs
+    h.add("spine", LEATHER, melt([(ball(0.17, 12, 9, 1.05, 1.0, 0.72).at(0, 0.2, -0.27), LEATHER), (box(0.27, 0.22, 0.17, 0.05, 2).at(0, 0.12, -0.26), LEATHER)], 0.024, 460, 2), True)
+    h.add("spine", LEATHER2, tube([(math.sin(a) * 0.155, 0.31, -0.27 + math.cos(a) * 0.11) for a in [2 * PI * i / 14 for i in range(15)]], 0.018, 6) + box(0.075, 0.12, 0.03, 0.01).at(0, 0.18, -0.4))
+    for bx, by, bz, br in ((-0.075, 0.36, -0.25, 0.082), (0.08, 0.365, -0.28, 0.085), (0.0, 0.41, -0.3, 0.078)):
+        h.add("spine", DARK, ball(br, 12, 9).at(bx, by, bz))
+        h.add("spine", BRASS, lathe([(0.026, 0), (0.03, 0.004), (0.03, 0.026), (0, 0.028)], 9).at(bx, by + br - 0.006, bz))
+        h.add("spine", SHIRT, tube([(bx, by + br + 0.018, bz), (bx + 0.012, by + br + 0.05, bz - 0.006), (bx + 0.04, by + br + 0.062, bz - 0.012)], 0.0065, 5))
+    for x in (-1, 1):
+        h.add("spine", LEATHER2, tube([(0.115 * x, 0.5, -0.14), (0.14 * x, 0.51, 0.02), (0.165 * x, 0.38, 0.185), (0.19 * x, 0.14, 0.1), (0.16 * x, 0.06, -0.14)], [(0.02, 0.008)] * 5, 5))
+    h.add("coat", PANTS, lathe([(0.21, -0.18), (0.236, -0.1), (0.215, 0.0), (0.19, 0.04)], 16, kz=0.88))
+    h.add("coat", LEATHER, box(0.09, 0.12, 0.055, 0.016).at(0.215, -0.08, 0.03, ry=1.35) + box(0.09, 0.12, 0.055, 0.016).at(-0.215, -0.08, 0.03, ry=-1.35))
+    # head: a flier's cap with ear flaps, goggles pushed up, soot and a broad grin
+    h.add("head", SKIN, face(SKIN, 1.12, 1.35, 640))
+    h.add("head", DARK, tube([(-0.052, 0.052, 0.118), (0, 0.034, 0.135), (0.052, 0.052, 0.118)], [(0.006, 0.006), (0.013, 0.006), (0.006, 0.006)], 6))
+    h.add("head", "#f3eee2", tube([(-0.04, 0.05, 0.126), (0, 0.037, 0.141), (0.04, 0.05, 0.126)], [(0.003, 0.004), (0.008, 0.004), (0.003, 0.004)], 5))
+    h.add("head", LEATHER2, tube([(-0.075, 0.068, 0.105), (-0.03, 0.076, 0.141), (0, 0.07, 0.148), (0.03, 0.076, 0.141), (0.075, 0.068, 0.105)], [0.004, 0.017, 0.012, 0.017, 0.004], 7))  # a moustache
+    eyes(h, y=0.128, z=0.12, w=0.95)
+    h.add("head", LEATHER, melt([(ball(0.14, 14, 10, 1.0, 1.02, 1.05).at(0, 0.16, -0.022), LEATHER)], 0.018, 300, 1).warp(lambda p: Vector((p.x, max(p.y, 0.178 - 0.12 * (p.z < 0.03)), p.z))))
+    for x in (-1, 1):
+        h.add("head", LEATHER, sheet(lambda u, v, x=x: (x * (0.133 + 0.018 * v), 0.16 - 0.2 * v, -0.045 + (u - 0.5) * (0.115 - 0.05 * v) + 0.03 * v), 3, 4, 0.022))
+        h.add("head", SHIRT, tube([(0.137 * x, 0.15, 0.024), (0.15 * x, 0.05, 0.035), (0.152 * x, -0.035, 0.01)], 0.013, 6))
+        h.add("head", BRASS, lathe([(0.034, 0), (0.05, 0.003), (0.052, 0.034), (0.041, 0.042), (0.037, 0.028)], 14).at(0.054 * x, 0.226, 0.092, rx=PI / 2 - 0.5, ry=0.24 * x))
+        h.add("head", "mask", lathe([(0.039, 0), (0.03, 0.012), (0, 0.017)], 13).at(0.06 * x, 0.238, 0.115, rx=PI / 2 - 0.5, ry=0.24 * x))
+    h.add("head", LEATHER2, lathe([(0.142, 0.196), (0.149, 0.2), (0.149, 0.226), (0.142, 0.23)], 18, kz=1.05) + box(0.026, 0.016, 0.02, 0.004).at(0, 0.238, 0.122))
+    for x, k in SIDES:
+        h.add(k + "Arm", SHIRT, sleeve(0.086, 0.072, folds=0.007))
+        h.add(k + "Arm", VEST, lathe([(0.106, -0.045), (0.112, -0.03), (0.1, 0.035), (0.055, 0.075), (0, 0.082)], 13).at(0.01 * x, 0.012, 0, rz=-0.3 * x))
+        h.add(k + "Fore", SHIRT, tube([(0, 0.03, 0), (0, -0.05, 0), (0, -0.1, 0)], [0.072, 0.072, 0.06], 11))
+        h.add(k + "Fore", SKIN, tube([(0, -0.08, 0), (0, -0.2, 0)], [0.054, 0.045], 10))
+        h.add(k + "Fore", LEATHER, lathe([(0.05, -0.255), (0.062, -0.24), (0.068, -0.17), (0.06, -0.165)], 12) + fist(x, 1.2))
+        h.add(k + "Shin", PANTS, tube([(0, 0.05, 0), (0, -0.04, 0.004), (0, -0.14, 0.004), (0, -0.2, 0)], [0.086, 0.104, 0.1, 0.076], 12))
+        h.add(k + "Shin", LEATHER2, boot(1.14, 0.1, 0.086))
+        h.add(k + "Shin", LEATHER, cuff(0.09, 0.09, -0.225, -0.275, 0.005))
+        h.add(k + "Shin", DARK, sole(1.14))
+    trousers(h, PANTS, (0.112, 0.108, 0.084), 0.008)
+    anchor(h, "spine", 0, 0.3, 0.222, 0.5)
+    # the bomb in his right hand ("alt", empty, once it is thrown)
+    h.add("main", DARK, ball(0.115, 14, 10).at(0, -0.1, 0.02), True)
+    h.add("main", STICK, lathe([(0.113, -0.012), (0.12, -0.009), (0.12, 0.009), (0.113, 0.012)], 16).at(0, -0.1, 0.02, rx=PI / 2))
+    h.add("main", BRASS, lathe([(0.036, 0), (0.042, 0.004), (0.042, 0.032), (0, 0.034)], 10).at(0, -0.1, 0.13, rx=PI / 2))
+    h.add("main", SHIRT, tube([(0, -0.1, 0.155), (0.008, -0.09, 0.19), (0.03, -0.07, 0.21)], 0.008, 5))
+    h.add("main", "blade", ball(0.021, 7, 5).at(0.036, -0.064, 0.216) + horn([(0.036, -0.064, 0.216), (0.05, -0.04, 0.24), (0.052, -0.01, 0.25)], 0.013, 5))
+    return h
+
+
+HEROES = {"wanderer": wanderer, "archer": archer, "rogue": rogue, "spear": spear, "monk": monk, "marksman": marksman, "samurai": samurai, "mage": mage, "cyborg": cyborg, "wolf": wolf, "parasite": parasite, "arsonist": arsonist, "bomber": bomber}

@@ -76,9 +76,9 @@ export function updateHud({ hero, keys, motes, perks, perksRev, shopOk, note = "
   const m = hero.meter;
   if (meterEl.hidden !== !m) meterEl.hidden = !m;
   if (m) {
-    const v = Math.floor(m.v), full = m.beast ? "beast" : v >= 100 ? "full" : "";
+    const v = Math.floor(m.v), full = m.beast ? "beast" : m.rest ? "rest" : v >= 100 ? "full" : "";
     if (meterFill._v !== v) { meterFill._v = v; meterFill.style.width = `${v}%`; }
-    if (meterEl._s !== full) { meterEl._s = full; meterEl.className = `meter ${full}`; set(meterEl.lastChild, { beast: "Blood Moon", full: "Rage full: Unleash!" }[full] ?? "Rage"); }
+    if (meterEl._s !== full) { meterEl._s = full; meterEl.className = `meter ${full}`; set(meterEl.lastChild, { beast: "Blood Moon", full: "Rage full: Unleash!", rest: "Resting" }[full] ?? "Rage"); }
   }
   const waitText = (cd, K) => (K?.rage && !m?.beast && cd > 0 ? `${Math.floor(hero.rage)}%` : cd > 0 ? cd.toFixed(1) : ""); // s left, or how full the Rage is
   set(motesEl, `Motes ${motes}${note && ` \u00b7 ${note}`}`);

@@ -13,8 +13,8 @@ export const CAPS = {
 
 const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9, ZAP = 10;
 // The heroes' own: a rifle tracer, a backstab mark, a punch's shock ring, Arrow Rain's volley, a smoke puff.
-const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18, FLAME = 19, BEAM = 20, STEP = 21, ARRIVE = 22;
-const VITAL = new Set([RING, STRIP, RAIN, WELL, FLAME]); // they warn or hurt: with the pool full, one takes the place of a mere sparkle
+const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18, FLAME = 19, BEAM = 20, STEP = 21, ARRIVE = 22, WHIP = 23, JET = 24, BLAZE = 25;
+const VITAL = new Set([RING, STRIP, RAIN, WELL, FLAME, BLAZE]); // they warn or hurt: with the pool full, one takes the place of a mere sparkle
 const MOTE_MAX = 12; // particles in one burst
 const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16, CARDS_PER = 20; // 20: an explosion's
 // Blade trail: one ribbon of TRAIL_N segments; a sample lives TRAIL_LIFE s, the ribbon fades over TRAIL_FADE s after end().
@@ -346,12 +346,19 @@ export function createFx(scene, caps, ghost = null) {
       const f = add(RAIN, t + 0.15, x, z);
       if (f) { f.r = r; f.x1 = t; }
     },
-    smoke(x, z) { add(SMOKE, 0.5, x, z); }, // a puff of violet smoke (Shadow Flurry, the rocket's launch)
+    smoke(x, z) { add(SMOKE, 0.5, x, z); }, // a puff of violet smoke (Shadow Flurry, Point Blank)
     // An explosion r metres wide: a white flash, a ball of fire, sparks flung out and a scorched ring.
     boom(x, z, r) { const f = add(BOOM, 0.6, x, z); if (f) f.r = r; self.dust(x, z); },
     frost(x, z) { add(FROST, 0.5, x, z); }, // ice motes sinking round a slowed enemy
     // Gravity Well: a ring and motes spiralling into its middle for t s.
     well(x, z, r, t) { const f = add(WELL, t, x, z); if (f) f.r = r; },
+    // The Parasite's living arm or a tendril, lashing from one point to the other at height y.
+    whip(x0, z0, x1, z1, color, y = 1.25) {
+      const f = add(WHIP, 0.24, x0, z0);
+      if (f) { f.x1 = x1; f.z1 = z1; f.r = y; f.c.set(color); }
+    },
+    jet(x, z, facing, range, arcDeg) { const f = add(JET, 0.5, x, z); if (f) { f.x1 = facing; f.z1 = arcDeg; f.r = range; } }, // one breath of the Arsonist's flamethrower
+    blaze(x, z, r, t) { const f = add(BLAZE, t, x, z); if (f) f.r = r; }, // Molotov: a pool of fire r wide, for t s
     // Flame Step: the flame it leaves, for t s; t 0 puts it out.
     flame(x, z, t) {
       if (t > 0) return void add(FLAME, t, x, z);
@@ -597,6 +604,34 @@ export function createFx(scene, caps, ghost = null) {
             const u = (f.t * 1.1 + j / 15) % 1;
             line(...at(Math.max(0, u - 0.09)), ...at(u), 0.05, Math.min(1, u * 2) * on, 0.5, 0.28, 1, STREAK);
           }
+        } else if (f.kind === WHIP) { // a bent limb, thick at the root, that whips out and is gone; a hook at its end
+          const c = f.c, dx = f.x1 - f.x, dz = f.z1 - f.z, out = Math.min(1, p * 3.2), side = (f.seed > 3.14 ? 1 : -1) * (0.75 - 1.1 * p) * Math.min(1, Math.hypot(dx, dz) / 3), l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, fade = Math.min(1, k * 2.2);
+          const at = (u) => { const b = Math.sin(u * Math.PI) * side; return [f.x + dx * u + nx * b, f.r + (1.0 - f.r) * u + 0.35 * Math.sin(u * Math.PI), f.z + dz * u + nz * b]; };
+          for (let j = 0; j < 8; j++) {
+            const w = (0.1 - 0.009 * j) * fade, a = at((j / 8) * out), b = at(((j + 1.15) / 8) * out);
+            line(...a, ...b, w * 1.5, fade, c.r * 0.35, c.g * 0.35, c.b * 0.35); // the flesh
+            line(...a, ...b, w * 0.5, fade, c.r, c.g, c.b); // a lit seam down it
+          }
+          if (out >= 1 && p < 0.7) card(STAR, ...at(1), 0, 0, 0, 0.35 + 0.4 * p, c.r, c.g, c.b, k, f.roll);
+        } else if (f.kind === JET) { // tongues of fire thrown out along the facing, widening, white hot at the nozzle and smoke at the end
+          const S = Math.sin(f.x1), C = Math.cos(f.x1), wide = Math.tan((f.z1 * Math.PI) / 360);
+          for (let j = 0; j < 11; j++) {
+            const u = Math.min(1, p * 0.95 - 0.38 + ((j * 0.618 + f.roll) % 1) * 0.55); // some leave the nozzle later: no gap before the next breath
+            if (u < 0.02) continue;
+            const d = 0.75 + (f.r - 0.75) * u, a = (((j * 0.382 + f.roll) % 1) * 2 - 1) * wide * d * 0.75, hot = 1 - u;
+            const x = f.x + S * d + C * a, z = f.z + C * d - S * a, y = 1.1 - 0.35 * u + 0.3 * u * (((j * 0.27 + f.roll) % 1) * 2 - 0.6);
+            if (j % 3) card(FIRE, x - S * 0.45, y - 0.12, z - C * 0.45, x + S * 0.55, y + 0.25 * u, z + C * 0.55, 0.12 + 0.34 * u, 1, 0.13 + 0.16 * hot, 0.01 + 0.1 * hot, Math.min(1, k * 1.8), j * 0.9 + f.roll);
+            else card(PUFF, x, y, z, 0, 0, 0, 0.1 + 0.4 * u, 0.25 + 1.0 * hot, 0.1 + 0.42 * hot, 0.05 + 0.08 * hot, Math.min(1, k * 1.4), j * 0.47 + f.roll);
+          }
+          if (p < 0.5) put(f.x + S * 0.8, 1.1, f.z + C * 0.8, 0.8, 0.5, 0.2, 0.9);
+        } else if (f.kind === BLAZE) { // a pool of fire: tongues all over it, dying down at the end
+          const on = Math.min(1, f.t * 6, (f.dur - f.t) * 1.6), n = CARDS_PER - 2;
+          ring(f.x, f.z, f.r, 0.8 * on, 1, 0.4, 0.08);
+          for (let j = 0; j < n; j++) {
+            const a = j * 2.4 + f.seed, d = f.r * 0.95 * Math.sqrt((j + 0.5) / n), x = f.x + Math.sin(a) * d, z = f.z + Math.cos(a) * d, h = (0.55 + 0.55 * ((j * 0.618 + f.roll) % 1)) * (1.25 - (0.55 * d) / f.r) * (0.25 + 0.75 * on);
+            card(FIRE, x, -0.03, z, x, h, z, 0.2 + 0.16 * h, 1, 0.09, 0.005, on, j * 1.1 + f.roll);
+          }
+          if (np < 9) put(f.x, 0.4, f.z, 0.5 * on, 0.2 * on, 0.04 * on, f.r * 1.6);
         } else if (f.kind === FLAME) { // a burning double of the hero, brighter as it is about to burst
           const on = Math.min(1, p * 12) * (0.75 + 0.35 * p);
           ring(f.x, f.z, 0.6 + 0.08 * Math.sin(f.t * 9), 0.9 * on, 1, 0.5, 0.15);

@@ -1381,6 +1381,7 @@ const scenarios = {
     for (const k of ["spear", "marksman"]) for (const n of ["idle", "run", "dash"]) assert(m[k][n].gap < 0.06, `${k} ${n}: both hands on the weapon (${m[k][n].gap} m off)`);
     assert(m.spear.idle.off < 40 && m.spear.run.off < 40, `the spear is carried point forward (${m.spear.idle.off}, ${m.spear.run.off} deg)`);
     assert(m.archer.hit.string < 0.06 && m.archer.hit.pull > 0.25 && m.archer.hit.arrow, `the Archer draws the string with an arrow on it: ${JSON.stringify(m.archer.hit)}`);
+    assert(m.arsonist.hit.off < 12 && ["idle", "run", "hit", "between"].every((n) => m.arsonist[n].gap < 0.06), `the flamethrower points ahead, both hands on it: ${JSON.stringify(m.arsonist)}`);
     assert(!m.archer.idle.arrow && m.archer.idle.pull < 0.02, "at rest the string is straight and empty");
     // A teammate's body (one skinned mesh) is where the real hero's is, in every move.
     const co = await page.evaluate(async () => {
@@ -1418,7 +1419,7 @@ const scenarios = {
     assert(!co.archer.fp[0].arrow && co.archer.fp[3].arrow, "and the arrow on the Archer's string as it draws");
     assert(m.rogue.strike.tipZ > m.rogue.idle.tipZ + 0.1, `the Rogue's dagger reaches out as it lands (${m.rogue.strike.tipZ} vs ${m.rogue.idle.tipZ})`);
   },
-  // The Rogue, Marksman, Samurai and Mage in the real game: skill and attack each land, and are drawn in the budget.
+  // The Rogue, Marksman, Samurai, Mage and the three newest in the real game: skill and attack each land, and are drawn in the budget.
   skills: async (page, h) => {
     await h.waitReady();
     const press = (id, on, n) => page.evaluate(([id, on, n]) => { const g = window.__game, b = g.buttons().find((x) => x.id === id); g.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
@@ -1429,7 +1430,7 @@ const scenarios = {
       await page.evaluate(() => { const g = window.__game; for (const [x, z] of [[0, 0.5], [1.6, 0], [-1.6, 0]]) g.spawnAt("knight", x, z); });
       await page.waitForTimeout(100);
     };
-    const waits = { rogue: 250, marksman: 330, samurai: 450, mage: 700 }; // when the photo is taken
+    const waits = { rogue: 250, marksman: 330, samurai: 450, mage: 700, parasite: 500, arsonist: 900, bomber: 500 }; // when the photo is taken
     const hurt = (from) => page.waitForFunction((n) => window.__game.enemies().reduce((q, e) => q + e.hp, 0) < n, from, { timeout: 8000 }).then(() => true, () => false); // game time runs slower than the clock here
     for (const [kind, mid] of Object.entries(waits)) {
       await setUp(kind);
@@ -1439,6 +1440,7 @@ const scenarios = {
       await h.shot(`skill-${kind}`);
       const calls = (await h.info()).calls;
       await press("skill", false, 2);
+      if (kind === "bomber") { await page.waitForFunction(() => !window.__game.hero().cooldowns?.[0], null, { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(500); await press("skill", true, 5); await page.waitForTimeout(120); await press("skill", false, 5); } // the satchel waits for a second press
       const landed = await hurt(was.reduce((n, v) => n + v, 0)), now = await hp();
       console.log(kind, "skill", JSON.stringify({ was, now, calls }));
       assert(landed, `${kind}: the skill hurts`);
@@ -1469,8 +1471,9 @@ const scenarios = {
         const [skill] = extra[i], id = `skill${i + 2}`;
         await page.evaluate(() => { const g = window.__game; g.killAll(); g.godMode(true); g.placeHero(0, 2.6, Math.PI); });
         await page.waitForTimeout(900);
-        await page.evaluate((near) => { const g = window.__game; for (const [x, z] of [[0, 1.2], [1.2, 0.6], [-1.2, 0.6]]) g.spawnAt("golem", x, z - (near ? 0 : 1.5)); }, skill !== "leap" && skill !== "grenade");
+        await page.evaluate((near) => { const g = window.__game; for (const [x, z] of [[0, 1.2], [1.2, 0.6], [-1.2, 0.6]]) g.spawnAt("golem", x, z - (near ? 0 : 1.5)); }, skill !== "leap" && skill !== "deadeye");
         await page.waitForTimeout(150);
+        if (skill === "ignite") { await press("attack", true, 3); await page.waitForFunction(() => window.__game.enemyBurning("golem"), null, { timeout: 8000 }); await press("attack", false, 3); } // it needs someone alight
         const was = await total();
         await page.evaluate(() => window.__game.coop.fillRage());
         await press(id, true, 2); await page.waitForTimeout(250); await h.shot(`extra-${kind}-${skill}`); await press(id, false, 2);
@@ -1482,7 +1485,7 @@ const scenarios = {
       }
     }
   },
-  // Co-op with the new heroes: a guest Marksman's rocket and a guest Mage's orbs, flown by the host, seen by both.
+  // Co-op with the new heroes: a guest's skills and shots, flown by the host, seen by both.
   "coop-heroes": async (page, h) => {
     const g = await page.context().newPage(), gErrs = [];
     g.on("pageerror", (e) => gErrs.push(String(e)));
@@ -1490,7 +1493,7 @@ const scenarios = {
     for (const p of [page, g]) { await p.waitForFunction(() => window.__game?.ready, null, { timeout: 30000 }); await p.click("#overlay"); await p.waitForFunction(() => window.__game.state() === "hub"); }
     const pick = async (p, name) => { await p.click(".hub-btn.heroes"); await p.click(`.hero-card:has-text("${name}")`); await p.click(".dialog.heroes .buy:not(.back)"); await p.click(".dialog.heroes .buy.back"); };
     await pick(page, "Samurai");
-    const kind = process.env.GUEST ?? "Marksman";
+    const kind = process.env.GUEST ?? "Bomber";
     await pick(g, kind);
     await page.click(".hub-btn.coop"); await page.click("#overlay button:has-text(\"Create a game\")");
     await page.waitForFunction(() => window.__game.coop.net()?.code);
@@ -1500,7 +1503,7 @@ const scenarios = {
     await page.click(".hub-btn.enter");
     await g.waitForFunction(() => window.__game.coop.mirror()?.room >= 0, null, { timeout: 10000 });
     const me = await g.evaluate(() => window.__game.hero());
-    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z), [me.x, me.z - (["Samurai", "Martial", "Cyborg"].includes(kind) ? 2.4 : 4)]); // Still Water reaches 3 m, Reaping Sweep 2.7
+    await page.evaluate(([x, z]) => window.__game.spawnAt("knight", x, z), [me.x, me.z - (["Samurai", "Cyborg"].includes(kind) ? 2.4 : 4)]); // Still Water reaches 3 m
     await g.waitForFunction(() => window.__game.enemies().length === 1, null, { timeout: 5000 });
     const press = (p, id, on, n) => p.evaluate(([id, on, n]) => { const q = window.__game, b = q.buttons().find((x) => x.id === id); q.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
     await press(g, "target", true, 4); await press(g, "target", false, 4);
@@ -1510,10 +1513,11 @@ const scenarios = {
     await g.waitForTimeout(350);
     await page.screenshot({ path: "test-results/coop-heroes-host.png" }); await g.screenshot({ path: "test-results/coop-heroes-guest.png" });
     await press(g, "skill", false, 2);
+    if (kind === "Bomber") { await g.waitForTimeout(700); await press(g, "skill", true, 6); await g.waitForTimeout(200); await press(g, "skill", false, 6); } // the satchel goes off
     const heard = await seen, left = await page.evaluate(() => window.__game.enemies().reduce((n, e) => n + e.hp, 0));
     console.log("guest", kind, JSON.stringify({ heard, left }));
     assert(left < 40, "the guest's skill lands on the host");
-    if (kind === "Marksman") assert(heard.includes("boom"), "the guest hears the rocket land");
+    if (kind === "Bomber") assert(heard.includes("boom"), "the guest hears the satchel go off");
     // Its other skills land on the host too, each through its own button.
     for (const b of await g.evaluate(() => window.__game.buttons().map((q) => q.id).filter((q) => /^skill\d/.test(q)))) {
       await page.evaluate(() => window.__game.killAll());
@@ -1521,6 +1525,7 @@ const scenarios = {
       await page.evaluate(([x, z, d]) => window.__game.spawnAt("golem", x, z + (z > 0 ? -d : d)), [...await g.evaluate(() => { const m = window.__game.hero(); return [m.x, m.z]; }), 2]);
       await g.waitForFunction(() => window.__game.enemies().some((e) => e.kind === "golem"), null, { timeout: 5000 });
       await page.evaluate(() => window.__game.coop.fillRage()); await g.waitForTimeout(200); // Blood Moon needs it
+      if (kind === "Arsonist") { await press(g, "attack", true, 8); await page.waitForFunction(() => window.__game.enemyBurning("golem"), null, { timeout: 8000 }); await press(g, "attack", false, 8); } // Flashpoint needs someone alight
       await press(g, b, true, 7); await g.waitForTimeout(200); await press(g, b, false, 7);
       const ok = await page.waitForFunction(() => { const e = window.__game.enemies().find((q) => q.kind === "golem"); return !e || e.hp < e.maxHp; }, null, { timeout: 9000 }).then(() => true, () => false);
       console.log("guest", kind, b, ok);

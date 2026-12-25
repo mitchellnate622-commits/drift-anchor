@@ -121,7 +121,7 @@ test("the blade reaches a flier only when it's low, or from a jump", async () =>
 
 test('hero kits: every hero has a basic attack and a skill; the Wanderer is the Rift Blade', async () => {
   const { KITS, KIT_IDS, behind, perHit } = await import('../src/core/combat.js');
-  assert.deepEqual(KIT_IDS, ['wanderer', 'archer', 'rogue', 'spear', 'monk', 'marksman', 'samurai', 'mage', 'cyborg', 'wolf']);
+  assert.deepEqual(KIT_IDS, ['wanderer', 'archer', 'rogue', 'spear', 'monk', 'marksman', 'samurai', 'mage', 'cyborg', 'wolf', 'parasite', 'arsonist', 'bomber']);
   for (const id of KIT_IDS) { const k = KITS[id]; assert.ok(!!k.melee !== !!k.shot, id); assert.ok(k.skill.kind && k.skill.cd > 0, id); }
   assert.equal(KITS.wanderer.melee, RIFT_BLADE);
   assert.equal(perHit(KITS.spear.melee.range, 2), 2.8); assert.equal(perHit(2.2, 1), 2.2);

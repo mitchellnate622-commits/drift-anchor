@@ -30,7 +30,7 @@ function play(kind, foes, steps, facing = 0, perks = {}, boons = []) {
   const hits = [], shots = [], list = foes.map(([x, z, more]) => ({ x, z, y: 0, facing: 0, radius: 0.5, hp: 500, maxHp: 500, alive: true, immune: false, ...more }));
   const shoves = [], enemies = { shove(e, dx, dz, dmg) { shoves.push([list.indexOf(e), dx, dz, dmg]); }, list: () => list, slow(e, t) { e.slowT = t; }, damage(e, n, burn) { hits.push([list.indexOf(e), n]); if (burn) e.burning = true; e.hp -= n; if (e.hp <= 0) e.alive = false; } };
   const h = createHero({ add() {}, remove() {} }, computeStats(perks, boons, kind), { next: () => 0.99 }, kind);
-  h.projectiles = { fire(o) { shots.push(o); return true; } };
+  h.projectiles = { fire(o) { shots.push(o); return o; } };
   h.place(0, 0, facing); // 0: facing +z
   for (const [t, held = [], pressed = []] of steps) for (let i = 0; i < t * 60; i++)
     h.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(held), pressed: new Set(i ? [] : pressed) }, cam, room, enemies, fx);
@@ -69,7 +69,7 @@ test("the Marksman's shot goes through a line, harder past 8 m, and stops at a w
 test("every hero's skill lands", () => {
   const near = [[0, 2, { facing: 0 }]];
   for (const kind of Object.keys(KITS)) {
-    const { hits, h } = play(kind, near, [[0.6, [], ["skill"]], [0.3, ["attack"]]]);
+    const { hits, h } = play(kind, near, [[0.6, [], ["skill"]], [0.3, ["attack"]], [0.2, [], ["skill"]]]);
     assert.ok(hits.length > 0, kind);
     assert.ok(h.skillCooldown > 0, kind);
   }
@@ -93,13 +93,12 @@ test("Shadow Flurry: four cuts from behind, one enemy after another, untouchable
   assert.ok(none.h.z > 3 && !none.hits.length);
 });
 
-test("the Marksman's rocket leaves the launcher after a moment and blasts everything near where it lands", () => {
-  assert.equal(skill("marksman", [[0, 4]], 0.1).shots.length, 0);
-  const r = skill("marksman", [[0, 4], [1.5, 4], [6, 4]]);
-  assert.equal(r.shots.length, 1);
-  assert.equal(r.shots[0].kind, "rocket");
-  assert.equal(r.shots[0].land, r.shots[0].hit); // a wall sets it off too
-  assert.deepEqual(r.hits, [[1, 70], [0, 70]]);
+test("Deadeye: a breath, then 4 shots that never miss, shared out among those in sight", () => {
+  const near = [[0, 4], [2, 4], [0, -4]];
+  assert.equal(skill("marksman", near, 0.3).hits.length, 0);
+  const r = skill("marksman", near, 1.2);
+  assert.deepEqual(r.hits, [[0, 24], [1, 24], [0, 24], [1, 24]], "not the one behind");
+  assert.equal(skill("marksman", [[0, 4]], 1.4, { spare_rounds: 1 }).hits.length, 5);
 });
 
 test("the Samurai: a rested blade is drawn in one long, heavy cut; the next cuts are the plain combo", () => {
@@ -160,9 +159,9 @@ test("each hero's own perks and boon change that hero, and nobody else", () => {
   assert.deepEqual([hit("monk", null, 0, up, [[0.2, ["attack"]]])[0][1], hit("monk", "skyhook", 1, up, [[0.2, ["attack"]]])[0][1]], [12, 14]);
   assert.equal(computeStats({ deep_breath: 2 }, [], "monk").flowMax, 4);
   assert.equal(computeStats({ deep_breath: 2 }, [], "spear").flowMax, 0);
-  // Marksman: farther shots; a bigger blast; bomblets
+  // Marksman: farther shots; a second for half with every one
   assert.equal(hit("marksman", "long_barrel", 1, [[8.6, 0]], [[0.7, ["attack"]]], at / 2)[0][1], 34);
-  assert.equal(skill("marksman", [[0, 4], [3.9, 4]], 1.2, { payload: 1 }).hits.length, 2);
+  assert.deepEqual(play("marksman", [[4, 0]], [[0.8, ["attack"]]], at / 2, {}, ["double_tap"]).hits.map((x) => x[1]), [24, 12]);
   // Samurai: sooner; harder. Mage: longer frost; more jumps
   assert.equal(play("samurai", [[0, 1.5]], [[0.35, ["attack"]], [1.05], [0.3, ["attack"]]], 0, { patience: 1 }).hits.at(-1)[1], KITS.samurai.melee.iai.dmg);
   assert.ok(play("samurai", [[0, 3.2]], [[1.4], [0.5, ["attack"]]], 0, { sharp_focus: 1 }).hits[0][1] > KITS.samurai.melee.iai.dmg);
@@ -181,7 +180,7 @@ test("hits push enemies away from the hero, blasts away from their middle", () =
   const [i, dx, dz, dmg] = play("wanderer", [[0, 1.5]], [[0.5, ["attack"]]]).shoves[0];
   assert.deepEqual([i, dx, dmg], [0, 0, 12]);
   assert.ok(dz > 0);
-  const boom = skill("marksman", [[0, 4], [1.5, 4]]).shoves.find((s) => s[0] === 1);
+  const boom = skill("arsonist", [[0, 4], [1.5, 4]], 0.7).shoves.find((s) => s[0] === 1);
   assert.ok(boom[1] > 1 && Math.abs(boom[2]) < 0.8);
 });
 
@@ -203,7 +202,7 @@ function duel(kind = "wanderer") {
   const hits = [], stagger = [], met = [], shots = [], launched = [], e = { x: 0, z: 1.6, y: 0, facing: Math.PI, radius: 0.5, hp: 500, maxHp: 500, alive: true, kind: "knight" };
   const enemies = { list: () => [e], stagger: (q, t) => stagger.push(t), launch(q, v) { launched.push(v); }, shove() {}, slow(q, t) { q.slowT = t; }, damage(q, n) { hits.push(n); } };
   const h = createHero({ add() {}, remove() {} }, computeStats({}, [], kind), { next: () => 0.99 }, kind);
-  h.projectiles = { fire(o) { shots.push(o); return true; } };
+  h.projectiles = { fire(o) { shots.push(o); return o; } };
   h.onClash = () => met.push("clash");
   h.place(0, 0, 0);
   const run = (t, held = [], pressed = []) => { for (let i = 0; i < Math.round(t * 60); i++) h.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(held), pressed: new Set(i ? [] : pressed) }, cam, room, enemies, fx); };

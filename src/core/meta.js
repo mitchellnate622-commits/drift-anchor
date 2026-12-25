@@ -13,7 +13,7 @@ export const BOONS = [
   { id: "thunder_rite", name: "Thunder Rite", cost: 10, text: "Every skill you use also calls lightning on the 3 nearest enemies: 20 each, and a 0.5 s stun." },
   { id: "lucky_coin", name: "Lucky Coin", cost: 10, text: "Each perk you buy has a 1 in 3 chance to be free. Your first reroll each visit is free." },
   { id: "rift_wings", name: "Rift Wings", cost: 10, text: "Jump again in mid-air, with a second air slash." },
-  { id: "ember_blade", name: "Ember Weapon", cost: 10, text: "Your weapon burns: every hit sets the enemy alight." },
+  { id: "ember_blade", name: "Ember Weapon", cost: 10, text: "Your weapon burns: every hit sets the enemy alight.", not: "arsonist" },
   { id: "echo_step", name: "Echo Step", cost: 10, text: "Each dash leaves a ghost that enemies chase for 2 s." },
   { id: "bulwark", name: "Bulwark", cost: 10, text: "A shimmer blocks one hit, and returns 10 s after it breaks." },
   { id: "glass_cannon", name: "Glass Cannon", cost: 10, text: "Double damage, half your hearts." },
@@ -26,16 +26,19 @@ export const BOONS = [
   { id: "first_blood", kit: "rogue", name: "First Blood", cost: 10, text: "Your first hit on every enemy counts as from behind." },
   { id: "twin_charge", kit: "spear", name: "Aftershock", cost: 10, text: "Leap to your spear and the ground bursts a second time where you land." },
   { id: "unbroken", kit: "monk", name: "Unbroken", cost: 10, text: "Being hit no longer costs you Flow." },
-  { id: "cluster", kit: "marksman", name: "Cluster Rocket", cost: 10, text: "Rockets scatter 4 bomblets that burst for 20 each." },
+  { id: "double_tap", kit: "marksman", name: "Double Tap", cost: 10, text: "Every rifle shot is followed at once by a second, for half." },
   { id: "mirror_soul", kit: "samurai", name: "Mirror Soul", cost: 10, text: "A blow turned by Still Water readies the stance again at once." },
   { id: "prism", kit: "mage", name: "Prism", cost: 10, text: "Every orb burns, slows and jumps at once." },
   { id: "twin_beam", kit: "cyborg", name: "Double Barrel", cost: 10, text: "Arm Cannon fires a second time." },
   { id: "moonborn", kit: "wolf", name: "Moonborn", cost: 10, text: "Your Rage meter never drops below half." },
+  { id: "many_mouths", kit: "parasite", name: "Many Mouths", cost: 10, text: "Devour seizes up to 3 enemies at once." },
+  { id: "wildfire", kit: "arsonist", name: "Wildfire", cost: 10, text: "An enemy that dies burning sets everything within 3 m alight." },
+  { id: "bouncing", kit: "bomber", name: "Bouncing Bombs", cost: 10, text: "The bombs you throw bounce on and burst once more, for half." },
 ];
-export const boonsFor = (kit) => BOONS.filter((b) => !b.kit || b.kit === kit);
-// The save with another hero picked: boons only the old hero can use are handed back.
+export const boonsFor = (kit) => BOONS.filter((b) => (!b.kit || b.kit === kit) && b.not !== kit); // not: it would do nothing for this hero
+// The save with another hero picked: boons the new hero can't use are handed back.
 export function switchHero(save, kit) {
-  const lost = save.boons.filter((id) => { const b = BOONS.find((x) => x.id === id); return b?.kit && b.kit !== kit; });
+  const lost = save.boons.filter((id) => { const b = BOONS.find((x) => x.id === id); return b && !boonsFor(kit).includes(b); });
   return { ...save, hero: kit, boons: save.boons.filter((id) => !lost.includes(id)), tokens: save.tokens + lost.reduce((n, id) => n + BOONS.find((x) => x.id === id).cost, 0) };
 }
 

@@ -42,7 +42,7 @@ test("the biggest crowds stay drawable on a phone: body, outline and shadow", ()
 });
 
 test("every hero has a body on the rig's joints, soles on the floor, and every palette still finds the colours it swaps", () => {
-  const JOINTS = ["hips", "spine", "head", "scarf", "coat", "blade", "main", "alt", ...["l", "r"].flatMap((s) => ["Arm", "Fore", "Thigh", "Shin"].map((j) => s + j))];
+  const JOINTS = ["hips", "spine", "head", "scarf", "coat", "blade", "main", "alt", "back", ...["l", "r"].flatMap((s) => ["Arm", "Fore", "Thigh", "Shin"].map((j) => s + j))];
   assert.deepEqual(Object.keys(H.kinds), KIT_IDS);
   for (const [kind, { pal, parts }] of Object.entries(H.kinds)) {
     for (const form of parts.some((p) => p.j.startsWith("b_")) ? ["m_", "b_"] : [""]) { // the most drawn at once

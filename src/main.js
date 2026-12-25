@@ -213,7 +213,7 @@ const r2 = (v) => Math.round(v * 100) / 100;
 function queueEvent(owner, room, k, ...a) { if (net?.role === "host" && run?.coop && events.length < 300) events.push([owner, room, k, ...a]); }
 // Effects calls made through this go to guests in that kit's room too (owner's own copy is skipped: they predicted it).
 const RELAY = ["hitSpark", "dust", "spinBurst", "zap", "glint", "moteBurst", "damageNumber", "healNumber", "arc", "ring", "fireStrip", "slash", "afterimage",
-  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well", "clash", "flame", "beam"];
+  "tracer", "backstab", "punch", "volley", "smoke", "cone", "boom", "frost", "well", "clash", "flame", "beam", "whip", "jet", "blaze"];
 const relays = new Map(); // "owner kit" -> its relay, made once
 function relayFx(owner, kit) {
   const key = `${owner} ${kits.indexOf(kit)}`;
@@ -1142,6 +1142,7 @@ function drawRun(rm, dt, t) {
   cam.update(hero.obj.position, rm.walls, dt);
   if (dt) cam.shakeOffset(shake.x, shake.y);
   poseHero(hero.obj, camera, cam.firstPerson);
+  if (!cam.firstPerson && camera.position.distanceTo(tipW.set(hero.x, hero.y + 1.2, hero.z)) < 1.1) hero.obj.userData.body.visible = false; // back to a wall, the camera would be inside the coat
   const cp = camera.position;
   rm.ceiling.visible = cp.y < CEILING_Y - 0.25; // open from above (top-down view)
   rm.passages.visible = Math.abs(cp.x) < 9 && Math.abs(cp.z) < 6; // a camera behind a doorway would look into one

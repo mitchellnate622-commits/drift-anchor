@@ -61,6 +61,24 @@ export const COLORS = {
     { name: "Midnight", swatch: "#2b2a35", glow: "#b77dff", map: { "#6a6462": "#33323f", "#4b4645": "#201f29", "#8f8783": "#565468", "#5b2f2a": "#3a2a5a" } },
     { name: "Tawny", swatch: "#a8703a", glow: "#ffc23d", map: { "#6a6462": "#9c6a3a", "#4b4645": "#6d4524", "#8f8783": "#d6ac74", "#5b2f2a": "#33502f" } },
   ],
+  parasite: [
+    { name: "Host", swatch: "#2b2d36", glow: "#ff3d4f" },
+    { name: "Bile", swatch: "#54602c", glow: "#c6ff4a", map: { "#2b2d36": "#3c4427", "#3d404c": "#525c35", "#7d2430": "#5d6b1c", "#b8454a": "#9bb03a" } },
+    { name: "Deep Sea", swatch: "#1f4a63", glow: "#4ae0ff", map: { "#2b2d36": "#1d3344", "#3d404c": "#2c4a5e", "#7d2430": "#1b5a72", "#b8454a": "#3a9ab0" } },
+    { name: "Violet", swatch: "#d8d4e2", glow: "#c06aff", map: { "#2b2d36": "#cbc6d8", "#3d404c": "#a39cb8", "#7d2430": "#4a2470", "#b8454a": "#8a4fc0" } },
+  ],
+  arsonist: [
+    { name: "Furnace", swatch: "#8a4a22", glow: "#ff8a2a" },
+    { name: "Blue Flame", swatch: "#2f4a78", glow: "#5ab4ff", map: { "#8a4a22": "#2f4a78", "#5d3218": "#1f3252", "#d9a441": "#c9d4e2" } },
+    { name: "Hazard", swatch: "#d8b31e", glow: "#ffe04a", map: { "#8a4a22": "#c9a51c", "#5d3218": "#33322c", "#d9a441": "#e8e2d0" } },
+    { name: "Cinder", swatch: "#3a3a40", glow: "#ff4a2a", map: { "#8a4a22": "#3a3a40", "#5d3218": "#242428", "#d9a441": "#b03a22" } },
+  ],
+  bomber: [
+    { name: "Dynamite", swatch: "#b3372c", glow: "#ffc23d" },
+    { name: "Navy", swatch: "#2c4a80", glow: "#7fd0ff", map: { "#b3372c": "#2c4a80", "#7a231d": "#1d3258", "#8c9fa8": "#dfe6ee" } },
+    { name: "Bubblegum", swatch: "#e07ab0", glow: "#ff9ae0", map: { "#b3372c": "#d86aa2", "#7a231d": "#8f3f6c", "#8c9fa8": "#fff0f6" } },
+    { name: "Jungle", swatch: "#4f6b34", glow: "#c8ff5a", map: { "#b3372c": "#4f6b34", "#7a231d": "#33471f", "#8c9fa8": "#c9b88a" } },
+  ],
 };
 // A colour index from a save or a co-op message: 0 (the hero's own look) unless it names one of the hero's palettes.
 export const cleanColor = (kind, i) => (Number.isInteger(i) && COLORS[kind]?.[i] ? i : 0);

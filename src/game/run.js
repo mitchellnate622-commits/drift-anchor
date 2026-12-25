@@ -223,14 +223,13 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
   const simOfKit = (kit) => [...sims.values()].find((s) => s.kit === kit);
   for (const kit of kits) {
     kit.enemies.onKill = (k) => {
-      const kind = k.kind; // k is reused by enemies.js: read it now
+      const { kind, x, z, motes } = k; // k is reused by enemies.js: read it now
       const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
       self.kills++;
-      if (p.hero === k.by) p.hero.slain?.(); // not for one nobody can claim
-      for (const q of isBoss(kind) ? players : [p]) pay(q, moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes * k.motes)); // a boss pays everyone
+      if (p.hero === k.by) p.hero.slain?.(k); // not for one nobody can claim
+      for (const q of isBoss(kind) ? players : [p]) pay(q, moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes * motes)); // a boss pays everyone
       const R = p.hero.stats.reaperDmg;
       if (R && !isBoss(kind)) { // Reaper: the slain burst into their neighbours; a burst that kills bursts again
-        const x = k.x, z = k.z;
         simOfKit(kit)?.fx.shared("zap", x, z, 2.5);
         for (const o of [...kit.enemies.list()]) if (o.alive && Math.hypot(o.x - x, o.z - z) <= 2.5 + o.radius) kit.enemies.damage(o, R);
       }

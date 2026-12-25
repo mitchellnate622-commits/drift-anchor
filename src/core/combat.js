@@ -53,11 +53,14 @@ export const KITS = {
   monk: { id: "monk", name: "The Martial Artist", role: "Launch, juggle, finish", weapon: "fists", hp: 120, move: 1.08,
     melee: { combo: [8, 8, 9, 10, 20], swing: 0.28, comboWindow: 0.55, range: 1.9, arcDeg: 110, step: 1.4, flow: { per: 0.05, max: 5 },
       rising: { after: 0.35, dmg: 20, zap: 34, range: 2.4, arcDeg: 100, v: 8.2, jump: 8, n: 2, solid: 1.4 }, juggle: { mul: 1.5, v: 4.2, max: 7 } },
-    skill: { kind: "sweep", name: "Reaping Sweep", dmg: 14, radius: 2.7, hold: 1.2, cd: 5, text: "Reaping Sweep: two low spinning kicks, 14 each within 2.7 m. Whatever they catch is tripped for 1.2 s." },
+    // Dragon Kick: a flying kick at `speed` m/s; for `stay` s after it lands, Skill again is the star (a leap, as Anchorfall's).
+    skill: { kind: "dragon", name: "Dragon Kick", dmg: 22, range: 8, speed: 24, radius: 1.7, up: 8.2, solid: 1.4, stay: 1.6, cd: 8,
+      star: { kind: "leap", dmg: 34, radius: 3, range: 7, time: 0.42, all: true },
+      text: "Dragon Kick: fly up to 8 m into an enemy for 22 and kick it into the air. Press again within 1.6 s: leap after it and slam down for 34 within 3 m." },
     text: "Dash, then attack: an uppercut that launches (20). Tap Attack instead of holding it and it strikes with lightning (34). Enemies in the air take 50% more. Each hit adds Flow: +5% speed, up to 5, halved when you're hit." },
   marksman: { id: "marksman", name: "The Marksman", role: "Slow, heavy shots", weapon: "rifle", hp: 80, move: 0.95,
     shot: { dmg: 24, every: 0.9, range: 18, hitscan: true, far: { dist: 8, mul: 1.25 } },
-    skill: { kind: "rocket", name: "Rocket Launcher", dmg: 70, radius: 3, speed: 17, delay: 0.25, pose: 0.7, kick: 0.5, cd: 8, text: "Rocket Launcher: a rocket that blows up for 70 in a 3 m blast on the first thing it meets." },
+    skill: { kind: "deadeye", name: "Deadeye", dmg: 24, n: 4, range: 18, arcDeg: 200, wind: 0.35, every: 0.13, cd: 8, text: "Deadeye: stand still for a breath, then 4 quick shots, shared out among the enemies you can see. They never miss, for 24 each." },
     text: "A heavy shot every 0.9 s that goes through every enemy in a line. +25% damage past 8 m." },
   // iai: a blade left alone for `after` s is sheathed, and its next cut is the draw: one long heavy slash with a step in.
   samurai: { id: "samurai", name: "The Samurai", role: "Patience, then one cut", weapon: "katana", hp: 100, move: 1,
@@ -81,6 +84,25 @@ export const KITS = {
     skill: { kind: "maul", name: "Maul", dmg: 6, bites: 5, every: 0.12, fling: 14, radius: 2, range: 8, speed: 26, rage: 2, cd: 6,
       text: "Maul: rush low along the ground at an enemy up to 8 m away, seize it, tear it 5 times for 6, then hurl it down for 14 to everything within 2 m. If it dies, you go for the next." },
     text: "Every claw strike leaps at the next enemy, up to 5 m away. The third gives you back a dash. Fighting fills your Rage." },
+  // lash: the arm has a will of its own: every `every` s it strikes the nearest enemy by itself, whatever the hero does.
+  parasite: { id: "parasite", name: "The Parasite", role: "An arm that hunts for you", weapon: "living arm", hp: 100, move: 1.05,
+    melee: { combo: [8, 8, 10, 18], swing: 0.38, comboWindow: 0.6, range: [3, 3, 3.6, 3.2], arcDeg: [110, 110, 50, 200], lash: { every: 1.1, dmg: 7, range: 4.5 } },
+    skill: { kind: "devour", name: "Devour", dmg: 28, range: 7, arcDeg: 120, n: 1, hold: 0.8, bite: 0.32, low: 1 / 3, mul: 3, heal: 1, cd: 7,
+      text: "Devour: seize an enemy up to 7 m away, drag it in and bite for 28, three times as hard below a third of its health. If the bite kills it, you get half a heart back." },
+    text: "Long whipping cuts that reach over 3 m. The arm also lashes out by itself at the nearest enemy for 7, even while you run." },
+  // stream: a cone of fire at every tick; whatever it touches burns.
+  arsonist: { id: "arsonist", name: "The Arsonist", role: "Burn it all down", weapon: "flamethrower", hp: 100, move: 1,
+    shot: { dmg: 4, every: 0.2, range: 5, arcDeg: 46, stream: true },
+    skill: { kind: "molotov", name: "Molotov", dmg: 14, tick: 5, every: 0.5, time: 5, radius: 2.6, range: 9, flight: 0.5, cd: 8,
+      text: "Molotov: a bottle that bursts for 14 and leaves a pool of fire, 2.6 m wide each way, that burns for 5 every half second for 5 s." },
+    text: "Hold Attack for a jet of fire that reaches 5 m: 4 to everything in it five times a second, and it sets them alight." },
+  // lob: a bomb thrown in an arc that lands `flight` s later on the enemy ahead; no wall or body stops it.
+  bomber: { id: "bomber", name: "The Bomber", role: "Everything goes boom", weapon: "bombs", hp: 80, move: 1,
+    shot: { dmg: 18, every: 0.7, range: 10, lob: true, flight: 0.45, radius: 1.9 },
+    // Satchel: thrown at an enemy, else dropped at the feet; close to it when it blows, the hero is thrown up at `jump` m/s.
+    skill: { kind: "satchel", name: "Satchel Charge", dmg: 50, radius: 3, range: 9, flight: 0.4, stay: 5, jump: 11, cd: 8,
+      text: "Satchel Charge: throw it at an enemy, or drop it with none near. Press again to blow it up for 50 within 3 m. It can't hurt you: stand close and it throws you high into the air." },
+    text: "Throws a bomb every 0.7 s that bursts for 18 within 1.9 m, over walls and heads, up to 10 m away." },
 };
 // More skills, for the heroes they fit: none, one or two each, with a button and a cooldown of their own. kind picks it in
 // hero.js (cast); label: its button. hold: s an enemy stands fast.
@@ -92,14 +114,18 @@ extra("archer", { kind: "bind", label: "Bind", name: "Binding Arrow", dmg: 18, r
 extra("rogue", { kind: "double", label: "Double", name: "Shadow Double", dmg: 30, radius: 2.5, time: 2, cd: 11, text: "enemies turn on a double for 2 s, then it bursts for 30. Your hits count as from behind meanwhile." });
 extra("rogue", { kind: "pass", label: "Slip", name: "Silent Step", dmg: 30, dist: 7, width: 1.3, time: 0.16, delay: 0.5, cd: 9, text: "slip through everything within 7 m; a breath later each one is cut for 30." });
 extra("spear", { kind: "whirl", label: "Whirl", name: "Spinning Wall", dmg: 9, radius: 2.8, time: 1.2, every: 0.2, cd: 10, lift: 6.5, text: "walk while you spin: 6 cuts of 9 within 2.8 m, and shots fly back. The last cut throws them into the air." });
-extra("monk", { kind: "breaker", label: "Breaker", name: "Heaven Breaker", dmg: 40, per: 7, wind: 0.45, dist: 3, range: 2.8, arcDeg: 80, push: 80, cd: 9, text: "wind up, untouchable, then one great blow for 40, and 7 more for each Flow it spends." });
-extra("marksman", { kind: "grenade", label: "Flash", name: "Flash Grenade", dmg: 12, radius: 3.2, range: 9, flight: 0.6, hold: 2, cd: 10, text: "12 to all within 3.2 m, stunned for 2 s." });
+extra("monk", { kind: "fists", label: "Fists", name: "Hundred Fists", dmg: 4, n: 10, every: 0.085, step: 2.5, range: 2.6, arcDeg: 100, hold: 0.25, last: 24, push: 80, cd: 9, text: "10 blows of 4 to everything in front of you, held fast, and one more for each Flow it spends. The last one, for 24, sends them flying." });
+extra("marksman", { kind: "kickback", label: "Blast", name: "Point Blank", dmg: 30, range: 4.2, arcDeg: 75, push: 80, hold: 0.8, back: 4, speed: 20, cd: 8, text: "a shot from the hip that hits everything within 4 m ahead for 30 and flings it back. The kick throws you 4 m the other way." });
 extra("mage", { kind: "blink", label: "Blink", name: "Flame Step", dmg: 20, width: 1.1, dist: 6, burst: 34, radius: 2.8, stay: 4, cd: 9, text: "blink 6 m the way you move, through enemies, for 20. A flame stays behind for 4 s: press again to swap back to it, and both ends burst for 34. Left alone, it bursts by itself." });
 extra("mage", { kind: "ball", label: "Storm", name: "Ball Lightning", dmg: 7, speed: 2.6, time: 3, every: 0.3, range: 4, n: 2, cd: 12, text: "a slow ball of lightning that strikes the 2 nearest enemies within 4 m for 7, ten times." });
 extra("cyborg", { kind: "beam", label: "Cannon", name: "Arm Cannon", dmg: 42, range: 16, width: 0.7, wind: 0.3, kick: 0.8, cd: 8, text: "your arm opens and burns a line 16 m long, through everything, for 42." });
 extra("cyborg", { kind: "wire", label: "Wire", name: "Hook Wire", dmg: 14, range: 8, arcDeg: 80, n: 3, hold: 0.8, zip: 5, cd: 7, text: "hooks up to 3 enemies ahead within 8 m and reels them in for 14. What's too heavy to pull reels you in instead." });
-// rage: needs the full meter in place of a cooldown. The beast: `time` s, `mul` x the damage, `take` x the hurt, faster, and `heal` half hearts for each enemy it defeats.
-extra("wolf", { kind: "moon", label: "Unleash", name: "Blood Moon", rage: true, dmg: 20, radius: 4.5, hold: 0.8, time: 10, mul: 1.5, take: 0.5, haste: 0.25, heal: 1, cd: 1, text: "with a full Rage meter, let the beast out: a howl for 20 that stuns, then 10 s of 50% more damage, 25% more speed, big hits cost you half, each enemy you defeat gives back half a heart, and Maul comes twice as often." });
+// rage: needs the full meter in place of a cooldown; rest: s of rest for each second as the beast. The beast: `time` s, `mul` x the damage, `take` x the hurt, faster, and `heal` half hearts for each enemy it defeats.
+extra("wolf", { kind: "moon", label: "Unleash", name: "Blood Moon", rage: true, dmg: 20, radius: 4.5, hold: 0.8, time: 10, rest: 0.8, mul: 1.5, take: 0.5, haste: 0.25, heal: 1, cd: 1, text: "with a full Rage meter, let the beast out: a howl for 20 that stuns, then 10 s of 50% more damage, 25% more speed, big hits cost you half, each enemy you defeat gives back half a heart, and Maul comes twice as often. Then you must rest: the longer the beast was out, the longer before Rage builds again." });
+extra("parasite", { kind: "tendrils", label: "Tendrils", name: "Unfold", dmg: 7, radius: 4.5, n: 3, every: 0.35, time: 5, cd: 13, text: "tendrils burst from your back for 5 s and stab the 3 nearest enemies within 4.5 m, 7 each, about three times a second." });
+extra("arsonist", { kind: "ignite", label: "Ignite", name: "Flashpoint", dmg: 30, near: 12, radius: 2.2, range: 14, cd: 7, text: "every burning enemy within 14 m bursts for 30, and for 12 to whatever stands within 2.2 m of it, which catches fire too." });
+extra("bomber", { kind: "mines", label: "Mines", name: "Minefield", dmg: 24, radius: 1.9, n: 5, ring: 2.3, time: 12, cd: 12, text: "5 mines in a ring around you. Each bursts for 24 within 1.9 m under the first enemy to touch it, for 12 s." });
+extra("bomber", { kind: "big", label: "Big One", name: "The Big One", dmg: 80, radius: 4.5, range: 9, flight: 0.6, fuse: 1.3, cd: 15, text: "one enormous bomb with a 1.3 s fuse: 80 to everything within 4.5 m." });
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
 export const perHit = (v, i) => (Array.isArray(v) ? v[i] : v); // a melee number for combo hit i

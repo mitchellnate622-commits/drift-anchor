@@ -11,7 +11,7 @@ const R = 0.4, HURT = 0.15, SPIN = 0.35, FADE = 0.12, TAU = Math.PI * 2, ARC_RAN
 // The swing crescent's roll about the facing (fx.slash tilt) per combo hit, by kit. Near 0: a flat sweep from the
 // right; near pi: mirrored, from the left (a backhand); -pi/2: on edge, top to bottom (an overhead or a thrust);
 // pi/2: bottom to top (a kick).
-const H = Math.PI / 2, TILT = { wanderer: [-0.25, Math.PI - 0.35, -H], rogue: [0.5, Math.PI - 0.5, 0.4, 0], spear: [-H, -H, -0.15, -H], monk: [0.2, Math.PI - 0.2, 0.6, H, -0.1], samurai: [0.35, Math.PI - 0.35, -H, 0], cyborg: [0.4, Math.PI - 0.4, 0, -H], wolf: [0.55, Math.PI - 0.55, -H] };
+const H = Math.PI / 2, TILT = { wanderer: [-0.25, Math.PI - 0.35, -H], rogue: [0.5, Math.PI - 0.5, 0.4, 0], spear: [-H, -H, -0.15, -H], monk: [0.2, Math.PI - 0.2, 0.6, H, -0.1], samurai: [0.35, Math.PI - 0.35, -H, 0], cyborg: [0.4, Math.PI - 0.4, 0, -H], wolf: [0.55, Math.PI - 0.55, -H], parasite: [0.35, Math.PI - 0.35, -H, 0.1] };
 const THUNDER = { n: 3, range: 12, dmg: 20, hold: 0.5 },  ANCHOR_IFRAMES = 1;
 
 // Facing f points along (sin f, cos f); 0 is +z, as in core/combat.js.
@@ -32,7 +32,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   // Kit state: the Rogue's sure backstab and Shadow Flurry ({ n: cuts left, t, seen: enemies cut this round }), the
   // Martial Artist's Flow, the Spear's leap to its thrown spear (chargeT), the Archer's and Mage's shot count, the
   // Samurai's draw cut (iai) and stance ({ t } while it lasts), the Mage's Gravity Well. jobs: what a skill still has
-  // to do in t s (a volley landing, a rocket leaving). E, FX, RM: the last update's enemies, effects and room.
+  // to do in t s (a volley landing, a bomb going off). E, FX, RM: the last update's enemies, effects and room.
   let backNext = false, flurry = null, flow = 0, chargeT = 0, chargeV = 0, shots = 0, iai = false, sheathed = false, stance = null, well = null, E = null, FX = null, RM = null;
   const chargeHit = [], lineHits = [], jobs = [];
   let perfectT = 0, pushAt = null; // perfectT: s left of a perfect dodge's stronger hit; pushAt: where a blow pushes enemies away from
@@ -47,7 +47,11 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   let skillC = 0, backT = 0, tie = null, flame = null, whirl = null, ball = null, body = null, rushT = 0, castK = null, castAge = 9; // castK, castAge: the last skill used, and s since
   // The Cyborg: s of Overclock left, and the enemies its wire reels in. The Werewolf: the Rage meter (0..100), s left as the
   // beast, and the skill that lets it out (combat.js kind "moon").
-  let clockT = 0, clockN = 0, reel = null, rage = 0, beastT = 0, moon = null;
+  let clockT = 0, clockN = 0, reel = null, rage = 0, beastT = 0, moon = null, restT = 0; // restT: s before Rage builds again
+  // The Martial Artist's second kick ({ K, t } while it can still be pressed). The Parasite: s to the arm's next lash, and its
+  // tendrils while they're out. The Arsonist's pools of fire; the Bomber's satchel ({ K, x, z, t, shot }).
+  let star = null, lashT = 0, tendrils = null, satchel = null;
+  const pools = [];
   const later = (t, run) => { const q = { t, run, hold: false }; jobs.push(q); return q; }; // hold: no attack until it is done
   // Animation: heroPose state (read by tests and effects), filled from the timers above; never drives them.
   const anim = { ready: 0, wingT: -1, air: 0, vy: 0, landT: Infinity, t: 0, phase: 0, speed: 0, push: 0, turn: 0, action: "none", combo: 0, p: 0, hitFrac: 0.4, hurtT: Infinity, deathP: -1, victoryP: -1, dashP: -1, cut: 0 };
@@ -63,7 +67,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     // Swaps the body and kit (the hub). The caller sets the kit's stats (computeStats with the kind).
     get color() { return color; }, // its palette (core/colors)
     setKind(k, c = 0) { if (kitOf(k) === kit && c === color) return; color = c; build(k); self.setStats(self.stats); self.place(self.x, self.z, self.facing); animate(0); },
-    onSound: null, // (name, kit) for "swing", "skill", "dash", "rocket" and "hurt"
+    onSound: null, // (name, kit) for "swing", "skill", "dash" and "hurt"
     onDash: null, // (x, z, facing) when a dash starts
     onSwing: null, // (combo) when a swing starts
     onClash: null, // () when a blow is met blade on blade
@@ -88,11 +92,11 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     setVictory(on) { anim.victoryP = on ? 0 : -1; if (on) swingT = dashT = 0; }, // ends a swing/dash so the pose and trail do not freeze
     get dashCharges() { return Math.floor(charges); },
     get skillCooldown() { return waitOf(kit.skill, skillCd); },
-    get cooldowns() { return [lance ? 0 : waitOf(kit.skill, skillCd), ...kit.extra.map((K, i) => (K.rage ? (beastT > 0 ? beastT : rage < 100 ? 1 : 0) : flame && K.kind === "blink" ? 0 : waitOf(K, extraCd[i])))]; }, // every skill this hero has
+    get cooldowns() { return [lance || star || satchel ? 0 : waitOf(kit.skill, skillCd), ...kit.extra.map((K, i) => (K.rage ? (beastT > 0 ? beastT : rage < 100 ? 1 : 0) : flame && K.kind === "blink" ? 0 : waitOf(K, extraCd[i])))]; }, // every skill this hero has
     // The Rage meter for the HUD, or null for the other heroes. rage and beastT can be set: the host's word for a guest, tests.
-    get meter() { return moon && { v: beastT > 0 ? (beastT / (moon.time + self.stats.moonMore)) * 100 : rage, beast: beastT > 0 }; },
+    get meter() { return moon && { v: beastT > 0 ? (beastT / (moon.time + self.stats.moonMore)) * 100 : rage, beast: beastT > 0, rest: restT > 0 }; },
     get rage() { return rage; }, set rage(v) { rage = v; },
-    get beastT() { return beastT; }, set beastT(v) { beastT = v; },
+    get beastT() { return beastT; }, set beastT(v) { if (beastT > 0 && v <= 0) rest(); beastT = v; },
     get rushing() { return rushT > 0; }, // a guest: a dash or blink the host has not seen yet (main.js leaves it be)
     setStats(s) {
       self.hp = Math.min(s.maxHp, self.hp + Math.max(0, s.maxHp - self.stats.maxHp));
@@ -122,7 +126,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
       backNext = iai = sheathed = false; flow = chargeT = shots = 0;
       spite = fed = mercyT = 0; meteor = false; // nothing queued from the last run's final frame
-      extraCd.fill(0); beastT = 0; rage = self.stats.moonborn ? 50 : 0;
+      extraCd.fill(0); beastT = restT = lashT = 0; rage = self.stats.moonborn ? 50 : 0;
       skillCd = rushT = dashT = iT = hurtT = shieldCd = 0;
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
       skillT = fadeT = 0;
@@ -132,13 +136,15 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       animate(0); // back to the idle pose, blade in hand
     },
     heal(n) { if (!self.dead) self.hp = Math.min(self.stats.maxHp, self.hp + n); },
-    // An enemy this hero defeated: Leech Thread counts it, the beast feeds on it.
-    slain() {
+    // An enemy this hero defeated (enemies.js killInfo): Leech Thread counts it, the beast feeds on it, Wildfire spreads from it.
+    slain(k) {
       let halves = beastT > 0 ? moon.heal : 0;
       if (self.stats.leechKills && ++fed >= self.stats.leechKills) { fed = 0; halves++; }
-      if (!halves || self.dead || self.hp >= self.stats.maxHp) return;
-      self.heal(halves * HALF);
-      FX?.healNumber?.(self.x, self.z);
+      feed(halves);
+      if (!self.stats.wildfire || !k?.burning) return;
+      const { x, z } = k; // k is used again by whoever this kills
+      FX.shared("boom", x, z, 1.6);
+      for (const e of [...E.list()]) if (e.alive && Math.hypot(e.x - x, e.z - z) <= 3 + e.radius) E.damage(e, 5, true);
     },
     // Co-op: back up from downed with hp and a moment of i-frames.
     revive(hp) { letGo(); self.dead = false; self.hp = hp; anim.deathP = -1; iT = 1; },
@@ -191,7 +197,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     },
     update(dt, input, cam, room, enemies, fx) {
       const s = self.stats;
-      iT -= dt; mercyT -= dt; skillCd -= beastT > 0 ? 2 * dt : dt; extraCd[0] -= dt; extraCd[1] -= dt; backT -= dt; castAge += dt; rushT -= dt; dashAge += dt; sinceSwing += dt; shieldCd -= dt;
+      iT -= dt; mercyT -= dt; restT -= dt; skillCd -= beastT > 0 ? 2 * dt : dt; extraCd[0] -= dt; extraCd[1] -= dt; backT -= dt; castAge += dt; rushT -= dt; dashAge += dt; sinceSwing += dt; shieldCd -= dt;
       charges = Math.min(s.dashCharges, charges + dt / HERO.dashCd);
       fall(dt, room); // first, so a hero downed in the air still drops
       if (self.dead || anim.victoryP >= 0) { obj.position.y = self.y; return animate(dt); } // pose only: death and victory play under the end dialog
@@ -293,7 +299,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         }
         if (M) fx.slash(self.x, self.z, self.facing, airSwing ? A.range * s.rangeMul : range, airSwing ? A.arc : iai ? M.iai.arcDeg : perHit(M.arcDeg, combo), bladeColor(), swingDur * 0.8,
           self.y + (kit.id === "monk" && combo === 3 ? 0.6 : 1.0), airSwing || iai ? 0 : TILT[kit.id]?.[combo] ?? 0);
-        self.onSound?.("swing", kit.id);
+        if (S?.stream && sinceSwing > 0.3) shots = 0;
+        if (!S?.stream || shots % 5 === 0) self.onSound?.("swing", kit.id); // a jet of fire roars once a second, not at every tick
         self.onSwing?.(airSwing ? 0 : combo);
       }
       if (swingT > 0) {
@@ -325,7 +332,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
               for (let j = list.length - 1; j >= 0; j--) { const e = list[j]; if (e.alive && reachY(e, self.y, false) && dist(e) > reach + e.radius && inSwing(self, e, 7 + e.radius, 22)) landed = Math.max(landed, strike(e, s.waveDmg, enemies, fx)); }
             }
           }
-          if (landed) { self.onHitLanded?.(landed, false, killed); if (M?.flow) flow = Math.min(M.flow.max + s.flowMax, flow + 1); if (M?.rage) gainRage(combo === 2 ? M.rage.end : M.rage.hit); if (M?.hunt && combo === 2) charges = Math.min(s.dashCharges, charges + 1); }
+          if (landed) { if (!S?.stream || killed) self.onHitLanded?.(landed, false, killed); if (M?.flow) flow = Math.min(M.flow.max + s.flowMax, flow + 1); if (M?.rage) gainRage(combo === 2 ? M.rage.end : M.rage.hit); if (M?.hunt && combo === 2) charges = Math.min(s.dashCharges, charges + 1); }
         }
         if (swingT <= 0) { iai = false; if (!airSwing) combo = (combo + 1) % (M ? M.combo.length : 1); airSwing = false; sinceSwing = 0; }
       }
@@ -333,11 +340,18 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       if (flame && !flame.gone && input.pressed.has("skill" + (flame.i + 2)) && dashT <= 0 && !busy()) swapBack();
       else for (let i = 0; i < kit.extra.length; i++) if (input.pressed.has("skill" + (i + 2)) && (kit.extra[i].rage ? rage >= 100 && beastT <= 0 : ready(kit.extra[i], extraCd[i])) && dashT <= 0 && !busy() && !jobs.some((j) => j.hold)) { extraCd[i] = spend(kit.extra[i], extraCd[i]); cast(i, list, room, moving ? [vx, vz] : null); }
       if (lance && input.pressed.has("skill") && !busy() && !whirl) leapToSpear();
+      else if (star && input.pressed.has("skill") && !busy()) { // the Falling Star: up after what the kick threw into the air, and down on it
+        const near = nearest(list, star.K.range + 2);
+        swingT = 0; hitDone = true;
+        self.onSound?.("skill", kit.id);
+        leap(star.K, near.find(aloft) ?? near[0]);
+        star = null;
+      } else if (satchel && input.pressed.has("skill") && !busy()) { if (satchel.t <= satchel.K.stay) blow(); }
       else if (input.pressed.has("skill") && ready(kit.skill, skillCd) && !lance && !busy() && !whirl) {
         const K = kit.skill;
         skillCd = spend(K, skillCd);
         skillT = skillDur = K.pose ?? SPIN; skillC = 0;
-        if (K.kind !== "rocket") self.onSound?.("skill", kit.id); // the rocket is heard as it leaves
+        if (K.kind !== "deadeye" && K.kind !== "molotov") self.onSound?.("skill", kit.id); // Deadeye is heard shot by shot, the bottle as it breaks
         let landed = 0;
         killed = false;
         if (K.kind === "spin") {
@@ -371,11 +385,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
           const [x, z] = spot(list, K.range);
           well = { t: K.time, x, z };
           fx.well(x, z, K.radius, K.time);
-        } else if (K.kind === "rocket") { // the launcher comes up, then the rocket leaves
-          swingT = 0;
-          const e = t?.alive ? t : nearest(list)[0];
-          if (e) self.facing = Math.atan2(e.x - self.x, e.z - self.z);
-          later(K.delay, rocket).hold = true;
+        } else if (K.kind === "deadeye") { // stepExtra() fires
+          swingT = 0; hitDone = true;
+          const n = K.n + s.moreRounds;
+          skillT = skillDur = K.wind + n * K.every + 0.25;
+          body = { K, t: 0, n, next: K.wind, had: new Map() };
+          fx.glint(self.x + Math.sin(self.facing) * 0.6, self.y + 1.5, self.z + Math.cos(self.facing) * 0.6);
         } else if (K.kind === "lance") { // Spear Throw: through everything, to the first wall or its range
           swingT = 0;
           const e = t?.alive ? t : list[magnet(list, 12)];
@@ -394,18 +409,54 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
           fx.afterimage(self.x, self.z, self.facing); fx.dust(self.x, self.z);
           if (e) body = { K, t: 0, e, n: 0, next: 0, near: false, stuck: 0 };
           else { lungeV = 20; lungeT = 0.25; iT = Math.max(iT, 0.3); rushT = 0.5; } // no one to seize: a low rush ahead
-        } else if (K.kind === "sweep") { // Reaping Sweep: two low kicks all round, whatever they catch falls
-          swingT = 0;
-          const kickRound = (n) => {
-            fx.slash(self.x, self.z, self.facing + n * 2, K.radius, 360, bladeColor(), 0.24, self.y + 0.35);
-            fx.dust(self.x, self.z);
-            const d = blast(self.x, self.z, K.radius, K.dmg, true);
-            for (const e of list) if (e.alive && !e.flying && dist(e) <= K.radius + e.radius) enemies.hold?.(e, K.hold);
-            if (d && M?.flow) flow = Math.min(M.flow.max + s.flowMax, flow + 1);
-            return d;
-          };
-          landed = kickRound(0);
-          later(0.2, () => kickRound(1)).hold = true;
+        } else if (K.kind === "dragon") { // stepExtra() lands it
+          swingT = 0; hitDone = true; airSwing = false;
+          const e = t?.alive && dist(t) <= K.range + 2 ? t : list[magnet(list, K.range)] ?? nearest(list, K.range)[0];
+          if (e) self.facing = Math.atan2(e.x - self.x, e.z - self.z);
+          lungeV = K.speed; lungeT = (e ? Math.max(0.5, dist(e) - e.radius - 0.7) : K.range * 0.7) / K.speed;
+          vy = Math.max(vy, (JUMP.g * lungeT) / 2); onGround = false;
+          rushT = lungeT + 0.4; iT = Math.max(iT, lungeT + 0.2);
+          skillT = skillDur = lungeT + 0.3;
+          body = { K, t: 0 };
+          fx.afterimage(self.x, self.z, self.facing); fx.dust(self.x, self.z);
+        } else if (K.kind === "devour") { // dragged in, or, too heavy to drag, the hero is; then the bite
+          swingT = 0; hitDone = true; airSwing = false;
+          const e = t?.alive && dist(t) <= K.range + 1 ? t : list[magnet(list, K.range)] ?? nearest(list, K.range)[0];
+          skillT = skillDur = 0.6;
+          if (e) self.facing = Math.atan2(e.x - self.x, e.z - self.z);
+          const foes = e ? [e, ...nearest(list, K.range).filter((q) => q !== e && inSwing(self, q, K.range, K.arcDeg))].slice(0, s.manyMouths ? 3 : K.n) : [], light = foes.filter((q) => !isBoss(q.kind) && !heavy(q.kind));
+          for (const q of foes) { fx.whip(self.x, self.z, q.x, q.z, bladeColor()); enemies.hold?.(q, K.hold); }
+          if (light.length) reel = { foes: light, t: 0.3 };
+          else if (e) { lungeV = 24; lungeT = Math.max(0, dist(e) - e.radius - 1) / lungeV; iT = Math.max(iT, lungeT + 0.1); rushT = lungeT + 0.3; }
+          else fx.whip(self.x, self.z, self.x + Math.sin(self.facing) * K.range, self.z + Math.cos(self.facing) * K.range, bladeColor());
+          later(K.bite, () => {
+            let landed = 0;
+            for (const q of foes) {
+              if (!q.alive || dist(q) > q.radius + 2.2) continue;
+              fx.backstab(q.x, q.z); fx.slash(self.x, self.z, self.facing, 2.2, 120, bladeColor(), 0.2, self.y + 1.1, 0.4);
+              landed = Math.max(landed, strike(q, K.dmg * (q.hp / q.maxHp < K.low ? K.mul : 1), enemies, fx));
+              if (!q.alive) feed(K.heal);
+            }
+            return landed;
+          }).hold = true;
+        } else if (K.kind === "molotov") { // the pool is the hero's own (stepExtra), so a co-op guest sees it at once
+          const [x, z] = spot(list, K.range), R1 = K.radius + 0.5 * s.poolMore, T = K.time + s.poolMore;
+          swingT = 0; skillT = skillDur = 0.45;
+          self.facing = Math.atan2(x - self.x, z - self.z);
+          self.onSound?.("dash");
+          lob("bottle", x, z, K.flight);
+          later(K.flight, () => {
+            fx.blaze(x, z, R1, T);
+            self.onSound?.("skill", kit.id);
+            pools.push({ K, x, z, r: R1, t: T, next: K.every - 0.1 });
+            return blast(x, z, R1, K.dmg, false, true);
+          });
+        } else if (K.kind === "satchel") {
+          const e = t?.alive && dist(t) <= K.range ? t : nearest(list, K.range)[0], { x, z } = e ?? self, mine = { K, x, z, t: K.stay + K.flight, shot: null };
+          swingT = 0; skillT = skillDur = 0.4;
+          if (e) self.facing = Math.atan2(x - self.x, z - self.z);
+          satchel = mine;
+          mine.shot = lob("satchel", x, z, K.flight, () => { if (satchel === mine) mine.shot = lie("satchel", x, z, K.stay + 1); });
         }
         if (landed) self.onHitLanded?.(landed, true, killed);
       }
@@ -418,7 +469,17 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         if (landed) self.onHitLanded?.(landed, true, killed);
       }
       if (flurry || stance || well) step(dt, room, list);
-      if (tie || flame || whirl || ball || body || reel) stepExtra(dt, list);
+      if (M?.lash && (lashT -= dt) <= 0) { // the Parasite's arm, by itself
+        const e = nearest(list, M.lash.range + 1).find((q) => dist(q) <= M.lash.range + q.radius);
+        if (e) {
+          lashT = M.lash.every / (1 + s.lashHaste);
+          killed = false;
+          fx.whip(self.x, self.z, e.x, e.z, bladeColor());
+          strike(e, M.lash.dmg, enemies, fx);
+          if (killed) self.onHitLanded?.(M.lash.dmg, false, true);
+        }
+      }
+      if (tie || flame || whirl || ball || body || reel || star || tendrils || satchel || pools.length) stepExtra(dt, list);
       if (clockT > 0 || beastT > 0) tick(dt, list);
       if (lance) stepLance(dt, input);
 
@@ -454,8 +515,15 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     self.onClash?.();
     return true;
   }
+  // Half hearts back, shown over the hero.
+  function feed(halves) {
+    if (!halves || self.dead || self.hp >= self.stats.maxHp) return;
+    self.heal(halves * HALF);
+    FX?.healNumber?.(self.x, self.z);
+  }
+  function rest() { restT = moon ? moon.rest * (moon.time + self.stats.moonMore) : 0; }
   function gainRage(n) {
-    if (beastT > 0 || rage >= 100) return;
+    if (beastT > 0 || rage >= 100 || restT > 0) return;
     rage = Math.min(100, rage + n * (1 + self.stats.rageMul));
     if (rage >= 100) { FX?.zap(self.x, self.z, 1.4); self.onSound?.("pickup"); }
   }
@@ -469,7 +537,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         if (anim.speed > 0.3 || swingT > 0) FX.afterimage(self.x, self.z, self.facing);
       }
     }
-    if (beastT > 0 && (beastT -= dt) <= 0) { beastT = 0; rage = self.stats.moonborn ? 50 : 0; FX.smoke(self.x, self.z); FX.dust(self.x, self.z); }
+    if (beastT > 0 && (beastT -= dt) <= 0) { beastT = 0; rest(); rage = self.stats.moonborn ? 50 : 0; FX.smoke(self.x, self.z); FX.dust(self.x, self.z); }
   }
   // A shot turned round: back at whoever stands where it came from, faster and twice as hard.
   function sendBack(from) {
@@ -546,11 +614,11 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     self.onSound?.("dash"); self.onSound?.("skill", kit.id);
   }
   function letGo() { // of everything a skill was still doing
-    dashT = chargeT = lungeT = 0; jobs.length = 0; flurry = stance = well = tie = flame = whirl = ball = body = reel = null; backT = clockT = 0; drop(); rise = "";
+    dashT = chargeT = lungeT = 0; jobs.length = 0; flurry = stance = well = tie = flame = whirl = ball = body = reel = star = tendrils = null; pools.length = 0; if (satchel?.shot) satchel.shot.t = 99; satchel = null; backT = clockT = 0; drop(); rise = "";
   }
   // How long until skill K can be used again, with cd of its wait left. Overcharge's second charge lets one more wait
   // stand, but not cut short what the first is still doing (a well, a storm, an Overclock).
-  const lasting = { well: () => well?.t ?? 0, ball: () => ball?.t ?? 0, clock: () => clockT };
+  const lasting = { well: () => well?.t ?? 0, ball: () => ball?.t ?? 0, clock: () => clockT, tendrils: () => tendrils?.t ?? 0 };
   const waitOf = (K, cd) => (self.stats.overcharge ? Math.max(0, cd - K.cd * self.stats.skillCdMul, lasting[K.kind]?.() ?? 0) : Math.max(0, cd));
   const ready = (K, cd) => cd <= 0 || (waitOf(K, cd) <= 0 && (castK !== K || castAge > 0.6)); // a doubled press is not a second skill
   // A skill is used: its wait goes on top of what is left. Every one calls Thunder Rite's lightning.
@@ -574,17 +642,10 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     const K = kit.extra[i], t = self.target?.alive ? self.target : nearest(list, 12)[0], S = Math.sin(self.facing), C = Math.cos(self.facing);
     swingT = 0; hitDone = true; iai = airSwing = false; combo = 0; rise = ""; drop();
     skillC = 2;
-    self.onSound?.("skill", kit.id);
+    if (K.kind !== "ignite") self.onSound?.("skill", kit.id); // it is heard as it goes off
     const face = (e) => { if (e) self.facing = Math.atan2(e.x - self.x, e.z - self.z); };
     if (K.kind === "leap") { // Anchorfall: up and over, down on the target
-      face(t);
-      const d = t ? Math.max(0.5, Math.min(K.range, dist(t) - t.radius - 0.6)) : 4;
-      lungeV = d / K.time; lungeT = K.time;
-      vy = (JUMP.g * K.time) / 2; onGround = false;
-      iT = Math.max(iT, K.time); rushT = K.time + 0.3;
-      body = { K, t: 0 };
-      self.onSwing?.(2);
-      FX.dust(self.x, self.z);
+      leap(K, t);
     } else if (K.kind === "bind") { // Binding Arrow: bind() does the rest where it lands
       face(t);
       skillT = skillDur = 0.4;
@@ -645,18 +706,53 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       whirl = { K, t: K.time, next: 0 };
       skillT = skillDur = K.time;
       later(K.time, () => 0).hold = true; // no other blow meanwhile
-    } else if (K.kind === "breaker") { // Heaven Breaker: rooted and untouchable while it gathers, then stepExtra lands it
+    } else if (K.kind === "fists") { // stepExtra() throws them
       face(t);
-      skillT = skillDur = K.wind + 0.35;
-      iT = Math.max(iT, K.wind + 0.2);
+      const n = K.n + flow, gap = t ? Math.min(K.step, dist(t) - t.radius - 0.9) : 0;
+      flow = 0;
+      if (gap > 0) { lungeV = 14; lungeT = gap / lungeV; rushT = lungeT + 0.3; }
+      skillT = skillDur = n * K.every + 0.45;
+      body = { K, t: 0, n, next: 0.08 };
+    } else if (K.kind === "kickback") {
+      face(t);
+      skillT = skillDur = 0.5;
+      iT = Math.max(iT, 0.3); rushT = 0.5;
+      lungeV = -K.speed; lungeT = K.back / K.speed; // backward
+      vy = Math.max(vy, (JUMP.g * lungeT) / 2); onGround = false;
       body = { K, t: 0 };
-      FX.ring(self.x, self.z, 1.4, K.wind);
-    } else if (K.kind === "grenade") { // lobbed: it bursts where it comes down
-      face(t);
+      const { x, z } = self, f = self.facing;
+      later(0.02, () => {
+        let landed = 0;
+        FX.cone(x, z, f, K.range, K.arcDeg, bladeColor()); FX.tracer(x, z, x + S * K.range, z + C * K.range, bladeColor()); FX.smoke(x, z);
+        for (const q of [...list]) {
+          if (!q.alive || !inSwing({ x, z, facing: f }, q, K.range + q.radius, K.arcDeg)) continue;
+          landed = Math.max(landed, strike(q, K.dmg, E, FX));
+          E.shove?.(q, q.x - x, q.z - z, K.push); E.hold?.(q, K.hold);
+        }
+        return landed;
+      }).hold = true;
+    } else if (K.kind === "tendrils") {
+      skillT = skillDur = 0.5;
+      FX.spinBurst(self.x, self.z, 1.6); FX.smoke(self.x, self.z);
+      tendrils = { K, t: K.time, next: 0.25 };
+    } else if (K.kind === "ignite") {
+      skillT = skillDur = 0.5;
+      later(0.12, () => { if (!E.puppet) flashpoint(null, { dx: S, dz: C }); return 0; }); // only the host knows who burns
+    } else if (K.kind === "mines") {
       skillT = skillDur = 0.4;
-      const [x, z] = spot(list, K.range), g = 16, y0 = 1.5, d = Math.max(0.5, Math.hypot(x - self.x, z - self.z));
-      self.projectiles?.fire({ x: self.x, z: self.z, y: self.y + y0, dx: x - self.x, dz: z - self.z, speed: d / K.flight, dmg: K.dmg, from: "hero", kind: "grenade", g,
-        slope: (0.5 * g * K.flight * K.flight - y0 - self.y) / d, land: (p) => flash(null, p) });
+      const n = K.n + self.stats.mineMore;
+      for (let j = 0; j < n; j++) {
+        const a = self.facing + (j * TAU) / n, dx = Math.sin(a), dz = Math.cos(a), d = Math.max(0, Math.min(K.ring, rayToWall(self.x, self.z, dx, dz, K.ring + 0.5, room.solids, 0.3) - 0.4));
+        lie("mine", self.x + dx * d, self.z + dz * d, K.time, mineHit);
+        FX.dust(self.x + dx * d, self.z + dz * d);
+      }
+    } else if (K.kind === "big") {
+      const [x, z] = spot(list, K.range), r = K.radius + self.stats.blastR;
+      self.facing = Math.atan2(x - self.x, z - self.z);
+      skillT = skillDur = 0.55; skillC = 0;
+      lob("big", x, z, K.flight, () => lie("big", x, z, K.fuse));
+      later(K.flight, () => { FX.ring(x, z, r, K.fuse); return 0; });
+      later(K.flight + K.fuse, () => { FX.boom(x, z, r); FX.zap(x, z, r); self.onSound?.("boom"); self.onSound?.("rumble"); return blast(x, z, r, K.dmg); });
     } else if (K.kind === "ball") {
       face(t);
       const dx = Math.sin(self.facing), dz = Math.cos(self.facing), x = self.x + dx * 0.6, z = self.z + dz * 0.6;
@@ -689,6 +785,35 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       });
     }
   }
+  // Up and over, down on e (or 4 m ahead): stepExtra() lands it.
+  function leap(K, e) {
+    if (e) self.facing = Math.atan2(e.x - self.x, e.z - self.z);
+    const d = e ? Math.max(0.5, Math.min(K.range, dist(e) - e.radius - 0.6)) : 4;
+    lungeV = d / K.time; lungeT = K.time;
+    vy = (JUMP.g * K.time) / 2; onGround = false;
+    iT = Math.max(iT, K.time); rushT = K.time + 0.3;
+    body = { K, t: 0 };
+    self.onSwing?.(2);
+    FX.dust(self.x, self.z);
+  }
+  // Something thrown, `flight` s to (x, z), and something lying there: only what is seen of it, on the host (toss).
+  const lob = (kind, x, z, flight, land = null) => {
+    const g = 16, y0 = 1.5, d = Math.max(0.5, Math.hypot(x - self.x, z - self.z));
+    return toss({ x: self.x, z: self.z, y: self.y + y0, dx: x - self.x, dz: z - self.z, speed: d / flight, dmg: 0, from: "hero", kind, g, slope: (0.5 * g * flight * flight - y0 - self.y) / d, land });
+  };
+  const lie = (kind, x, z, life, hit = () => 0) => toss({ x, z, y: 0.12, dx: Math.sin(self.facing), dz: Math.cos(self.facing), speed: 0, dmg: 0, from: "hero", kind, hit, pierce: kind !== "mine", ghost: true, life });
+  // The Satchel Charge goes off; the Bomber, close to it, is thrown up instead of hurt.
+  function blow() {
+    const { K, x, z, shot } = satchel, r = K.radius + self.stats.blastR;
+    if (shot) shot.t = 99;
+    satchel = null;
+    FX.boom(x, z, r);
+    self.onSound?.("boom");
+    if (dist({ x, z }) <= r) { vy = K.jump; onGround = false; iT = Math.max(iT, 0.5); rushT = 0.6; FX.afterimage(self.x, self.z, self.facing); }
+    killed = false;
+    const landed = blast(x, z, r, K.dmg);
+    if (landed) self.onHitLanded?.(landed, true, killed);
+  }
   const burstFlame = (x, z, K) => { FX.boom(x, z, K.radius); self.onSound?.("boom"); return blast(x, z, K.radius, K.burst, false, true); };
   // Flame Step again: back to the flame, and both ends go up.
   function swapBack() {
@@ -708,8 +833,24 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   }
   // One frame of the other skills that go on for a while.
   function stepExtra(dt, list) {
-    let landed = 0;
+    let landed = 0, light = !!ball; // light: many small hits, none worth a stop of its own
     killed = false;
+    if (star && (star.t -= dt) <= 0) star = null;
+    if (satchel && (satchel.t -= dt) <= 0) blow();
+    for (let i = pools.length - 1; i >= 0; i--) {
+      const P = pools[i];
+      if ((P.next -= dt) <= 0) { P.next += P.K.every; light = true; landed = Math.max(landed, blast(P.x, P.z, P.r, P.K.tick, true, true)); }
+      if ((P.t -= dt) <= 0) pools.splice(i, 1);
+    }
+    if (tendrils) {
+      const { K } = tendrils, more = self.stats.tendrilMore;
+      if ((tendrils.next -= dt) <= 0) {
+        tendrils.next = K.every; light = true;
+        const bx = self.x - Math.sin(self.facing) * 0.25, bz = self.z - Math.cos(self.facing) * 0.25;
+        for (const e of nearest(list, K.radius + 1).filter((q) => dist(q) <= K.radius + q.radius).slice(0, K.n + more)) { FX.whip(bx, bz, e.x, e.z, bladeColor(), 1.7); landed = Math.max(landed, strike(e, K.dmg + 2 * more, E, FX)); }
+      }
+      if ((tendrils.t -= dt) <= 0) { tendrils = null; FX.smoke(self.x, self.z); }
+    }
     if (tie) { // the ropes between them, drawn for everyone: only the host knows whom the arrow tied
       const [a, ...rest] = tie.foes = tie.foes.filter((e) => e.alive);
       if ((tie.show -= dt) <= 0) { tie.show = 0.13; for (const o of rest) FX.shared("tracer", a.x, a.z, o.x, o.z, "#ffcf6a", 0.9); }
@@ -751,7 +892,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         body = null; lungeT = 0;
         FX.spinBurst(self.x, self.z, K.radius); FX.zap(self.x, self.z, K.radius); FX.dust(self.x, self.z);
         self.onSound?.("rumble");
-        landed = blast(self.x, self.z, K.radius, K.dmg, true);
+        landed = blast(self.x, self.z, K.radius, K.dmg, !K.all); // all: whatever is in the air too
       }
     } else if (kind === "maul") { // low along the ground to its prey, then tear, then hurl it away
       body.t += dt;
@@ -783,26 +924,54 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
           }
         }
       }
-    } else if (kind === "breaker") {
+    } else if (kind === "dragon") {
       body.t += dt;
-      const e = nearest(list, K.dist + 2.5)[0];
-      if (e && body.t < K.wind - 0.1) self.facing = Math.atan2(e.x - self.x, e.z - self.z);
-      if (body.t >= K.wind) {
+      if (lungeT <= 0 && body.t > 0.02) {
+        const x = self.x + Math.sin(self.facing) * 0.8, z = self.z + Math.cos(self.facing) * 0.8;
         body = null;
-        const d = e ? Math.max(0, Math.min(K.dist, dist(e) - e.radius - 0.9)) : K.dist, power = K.dmg + K.per * flow;
-        flow = 0;
-        FX.afterimage(self.x, self.z, self.facing);
-        moveCollide(self, Math.sin(self.facing) * d, Math.cos(self.facing) * d, R, RM.solids, RM.doors);
-        px = self.x; pz = self.z; rushT = 0.4;
-        FX.cone(self.x, self.z, self.facing, K.range + 1, K.arcDeg, bladeColor());
-        FX.boom(self.x + Math.sin(self.facing) * 1.4, self.z + Math.cos(self.facing) * 1.4, 1.2);
+        star = { K: K.star, t: K.stay };
+        FX.spinBurst(x, z, K.radius); FX.dust(x, z);
         self.onSound?.("clash");
-        for (let j = list.length - 1; j >= 0; j--) {
-          const q = list[j];
-          if (!q.alive || !reachY(q, self.y, true) || !inSwing(self, q, K.range + q.radius, K.arcDeg)) continue;
-          landed = Math.max(landed, strike(q, power, E, FX));
-          E.shove?.(q, q.x - self.x, q.z - self.z, K.push);
+        for (const q of [...list]) {
+          if (!q.alive || Math.hypot(q.x - x, q.z - z) > K.radius + q.radius) continue;
+          landed = Math.max(landed, strike(q, K.dmg * (launches(q) ? 1 : K.solid), E, FX));
+          FX.punch(q.x, q.z);
+          E.launch?.(q, K.up);
         }
+        if (landed) flow = Math.min(kit.melee.flow.max + self.stats.flowMax, flow + 1);
+      }
+    } else if (kind === "kickback") { if ((body.t += dt) > 0.02 && lungeT <= 0) body = null; // the kick has carried him back
+    } else if (kind === "deadeye") {
+      body.t += dt;
+      if ((body.next -= dt) <= 0) {
+        const y = self.y + 1.2, had = body.had, seen = nearest(list, K.range).filter((q) => { const d = dist(q); return inSwing(self, q, 99, K.arcDeg) && rayToWall(self.x, self.z, (q.x - self.x) / (d || 1), (q.z - self.z) / (d || 1), d, RM.solids, y) >= d - q.radius; });
+        const e = seen.sort((a, b) => (had.get(a) ?? 0) - (had.get(b) ?? 0))[0]; // whoever has had the fewest, the nearest first
+        body.next = K.every; light = body.n > 1;
+        if (e) {
+          self.facing = Math.atan2(e.x - self.x, e.z - self.z);
+          had.set(e, (had.get(e) ?? 0) + 1);
+          landed = strike(e, K.dmg, E, FX);
+        }
+        const S = Math.sin(self.facing), C = Math.cos(self.facing), d = e ? dist(e) : rayToWall(self.x, self.z, S, C, K.range, RM.solids, y);
+        FX.tracer(self.x + S * 0.75, self.z + C * 0.75, self.x + S * d, self.z + C * d, bladeColor(), self.y + 1.35);
+        self.onSound?.("swing", kit.id);
+        if (--body.n <= 0) body = null;
+      }
+    } else if (kind === "fists") {
+      body.t += dt;
+      if ((body.next -= dt) <= 0) {
+        const e = nearest(list, K.range + 1)[0], last = body.n-- <= 0;
+        body.next = K.every;
+        if (e) self.facing = Math.atan2(e.x - self.x, e.z - self.z);
+        if (last) { FX.cone(self.x, self.z, self.facing, K.range + 0.6, K.arcDeg, bladeColor()); self.onSound?.("clash"); }
+        else { light = true; self.onSound?.("swing", kit.id); if (body.n % 2) FX.slash(self.x, self.z, self.facing + (body.n % 4 ? 0.2 : -0.2), K.range, 26, bladeColor(), 0.12, self.y + 0.9 + 0.15 * (body.n % 3), -H); }
+        for (const q of [...list]) {
+          if (!q.alive || !reachY(q, self.y, true) || !inSwing(self, q, K.range + q.radius, K.arcDeg)) continue;
+          landed = Math.max(landed, strike(q, last ? K.last : K.dmg, E, FX));
+          FX.punch(q.x, q.z);
+          if (last) { E.shove?.(q, q.x - self.x, q.z - self.z, K.push); E.launch?.(q, 5); } else E.hold?.(q, K.hold);
+        }
+        if (last) body = null;
       }
     } else if (kind === "pass") {
       body.t += dt;
@@ -817,7 +986,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         self.onSound?.("clash");
       }
     }
-    if (landed) self.onHitLanded?.(landed, !ball, killed);
+    if (landed && (!light || killed || ball)) self.onHitLanded?.(landed, !light, killed);
   }
   // A blink to just behind e, facing it (Shadow Flurry).
   function stepBehind(e, room) {
@@ -905,6 +1074,22 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   function shoot(list, room, base) {
     const S = kit.shot, dx = Math.sin(self.facing), dz = Math.cos(self.facing), y = self.y + 1.2;
     const x0 = self.x + dx * 0.5, z0 = self.z + dz * 0.5;
+    if (S.stream) { // whatever stands in the cone, unless a wall is before it
+      shots++;
+      FX.jet(self.x, self.z, self.facing, S.range, S.arcDeg);
+      let landed = 0;
+      for (const e of [...list]) {
+        const d = dist(e);
+        if (!e.alive || e.immune || !inSwing(self, e, S.range + e.radius, S.arcDeg) || rayToWall(self.x, self.z, (e.x - self.x) / (d || 1), (e.z - self.z) / (d || 1), d, room.solids, y) < d - e.radius) continue;
+        landed = Math.max(landed, strike(e, base, E, FX, true));
+      }
+      return landed;
+    }
+    if (S.lob) { // onto the enemy ahead, or 6 m out
+      const t = self.target, e = t?.alive && dist(t) <= S.range ? t : list[magnet(list, S.range)], d = Math.max(0.5, Math.min(e ? dist(e) : 6, rayToWall(self.x, self.z, dx, dz, S.range, [], y)));
+      lob("bombs", self.x + dx * d, self.z + dz * d, S.flight, (p) => bombLands(null, p));
+      return 0;
+    }
     if (!S.hitscan) {
       const spell = S.spells?.[shots % S.spells.length], third = ++shots % S.pierceEvery === 0;
       const loose = (a) => self.projectiles?.fire({ x: x0, z: z0, dx: Math.sin(self.facing + a), dz: Math.cos(self.facing + a), speed: S.speed, dmg: base, from: "hero", kind: spell ?? "bolt", y, hit: spell ? spellHit : arrowHit, pierce: third });
@@ -919,6 +1104,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       const far = Math.hypot(e.x - self.x, e.z - self.z) > S.far.dist ? S.far.mul + self.stats.farMul : 1;
       landed = Math.max(landed, strike(e, Math.round(base * far), E, FX));
     }
+    if (self.stats.doubleTap && base === S.dmg) later(0.12, () => shoot(E.list(), RM, base / 2));
     const m = Math.min(len, 0.75); // from the muzzle, at the shouldered rifle's height
     FX.tracer(x0 + dx * m, z0 + dz * m, x0 + dx * len, z0 + dz * len, bladeColor(), self.y + 1.35);
     lineHits.length = 0; // no enemy records held past the shot
@@ -951,24 +1137,31 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     if (is("spark")) for (const o of others(e, ARC_RANGE).slice(0, 1 + s.sparkJumps)) { FX.arc(e, o); strike(o, S.jump, E, FX); }
     return d;
   });
-  // The rocket leaves the launcher, with a kick back; it blows up on the first enemy or wall (or the floor).
-  function rocket() {
-    const K = kit.skill, dx = Math.sin(self.facing), dz = Math.cos(self.facing);
-    self.projectiles?.fire({ x: self.x + dx * 0.6, z: self.z + dz * 0.6, dx, dz, speed: K.speed, dmg: K.dmg, from: "hero", kind: "rocket", y: self.y + 1.35, hit: boom, land: boom });
-    FX.smoke(self.x - dx * 0.7, self.z - dz * 0.7);
-    self.onSound?.("rocket");
-    moveCollide(self, -dx * K.kick, -dz * K.kick, R, RM.solids, RM.doors);
-    return 0;
-  }
-  const boom = asMe((_, p) => {
-    const K = kit.skill, r = K.radius + self.stats.blastR, { x, z } = p;
+  // The Bomber's bombs come down; with Bouncing Bombs, once more a little further on.
+  const bombLands = asMe((_, p) => {
+    const S = kit.shot, r = S.radius + self.stats.blastR, { x, z, dx, dz } = p;
     FX.boom(x, z, r);
     E.onSound?.("boom");
-    if (self.stats.cluster) for (let n = 0; n < 4; n++) { // Cluster Rocket
-      const a = n * 1.57 + 0.8, bx = x + Math.sin(a) * 2, bz = z + Math.cos(a) * 2;
-      later(0.3 + n * 0.08, () => { FX.shared("boom", bx, bz, 1.6); return blast(bx, bz, 1.6, 20); });
+    if (self.stats.bounce) later(0.3, () => { const bx = x + dx * 1.7, bz = z + dz * 1.7; FX.shared("boom", bx, bz, r * 0.85); return blast(bx, bz, r * 0.85, S.dmg / 2); });
+    return blast(x, z, r, S.dmg);
+  });
+  const mineHit = asMe((_, p) => {
+    const K = kit.extra.find((k) => k.kind === "mines"), r = K.radius + self.stats.blastR;
+    FX.boom(p.x, p.z, r);
+    E.onSound?.("boom");
+    return blast(p.x, p.z, r, K.dmg);
+  }, true);
+  // Flashpoint: everyone who burns bursts, and lights who is near.
+  const flashpoint = asMe(() => {
+    const K = kit.extra.find((k) => k.kind === "ignite"), lit = E.list().filter((e) => e.alive && e.burnT > 0 && dist(e) <= K.range);
+    let landed = 0;
+    for (const e of lit) {
+      FX.boom(e.x, e.z, K.radius);
+      landed = Math.max(landed, strike(e, K.dmg + self.stats.flashMore, E, FX, true));
+      for (const o of others(e, K.radius)) landed = Math.max(landed, strike(o, K.near, E, FX, true));
     }
-    return blast(x, z, r, K.dmg);
+    if (lit.length) E.onSound?.("boom"); else FX.smoke(self.x, self.z);
+    return landed;
   }, true);
   // The Binding Arrow meets something (e, or null for a wall): it and the nearest round it are tied together and held.
   const bind = asMe((e, p) => {
@@ -979,14 +1172,6 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     for (const q of foes) { E.hold?.(q, K.hold); landed = Math.max(landed, strike(q, K.dmg, E, FX)); }
     tie = foes.length > 1 ? { K, foes, t: K.time, show: 0 } : null;
     return landed;
-  }, true);
-  // The Flash Grenade bursts: a white flash, and whoever is near stands stunned.
-  const flash = asMe((_, p) => {
-    const K = kit.extra.find((k) => k.kind === "grenade");
-    FX.zap(p.x, p.z, K.radius); FX.boom(p.x, p.z, 1);
-    E.onSound?.("boom");
-    for (const e of E.list()) if (e.alive && Math.hypot(e.x - p.x, e.z - p.z) <= K.radius + e.radius) E.hold?.(e, K.hold);
-    return blast(p.x, p.z, K.radius, K.dmg);
   }, true);
   // The leap to the thrown spear, one frame: each enemy within width is hit once; then the blow where the spear stood.
   function charge(dt, room, enemies, fx) {
@@ -1034,8 +1219,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     const a = anim, k = 1 - Math.exp(-12 * dt);
     a.kit = kit.id;
     a.t += dt;
-    const up = moon ? (beastT > 0 ? 1 : 0) : kit.id === "spear" ? (lance ? 1 : 0) : kit.melee?.iai ? (sheathed ? 0 : 1) : kit.shot && (swingT > 0 || sinceSwing < 0.6) ? 1 : 0; // a ranged hero keeps the weapon up between shots, the Samurai drawn until sheathed; the Spear: thrown, the hands are empty
-    a.ready += (up - a.ready) * Math.min(1, dt * (kit.id === "spear" || moon ? 40 : up ? 14 : 6));
+    const up = moon ? (beastT > 0 ? 1 : 0) : kit.id === "parasite" ? (tendrils ? 1 : 0) : kit.id === "spear" ? (lance ? 1 : 0) : kit.melee?.iai ? (sheathed ? 0 : 1) : kit.shot && (swingT > 0 || sinceSwing < 0.6) ? 1 : 0; // a ranged hero keeps the weapon up between shots, the Samurai drawn until sheathed; the Spear: thrown, the hands are empty
+    a.ready += (up - a.ready) * Math.min(1, dt * (kit.id === "spear" || kit.id === "parasite" || moon ? 40 : up ? 14 : 6));
     a.air += ((self.airborne ? 1 : 0) - a.air) * Math.min(1, dt * 14);
     a.vy = vy / JUMP.v;
     a.landT += dt;
@@ -1061,7 +1246,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     a.dashP = dashT > 0 ? 1 - dashT / HERO.dashTime : -1; // dash progress even while a swing owns the pose
     if (a.cut > 0) a.cut -= dt; // the Samurai's answer out of the stance
     if (body?.K.kind === "maul") { a.action = body.near && body.n ? "swing" : "skill"; a.p = body.near ? 1 - Math.max(0, body.next) / body.K.every : 0.4; a.combo = body.near ? body.n % 2 : 0; a.hitFrac = 0.4; } // stretched out flat, then claw after claw
-    else if (body?.K.kind === "leap") { a.action = "swing"; a.p = Math.min(0.7, 0.2 + body.t); a.combo = 2; a.hitFrac = 0.72; } // the blade up over the head, down as it lands
+    else if (body?.K.kind === "leap") { a.action = "swing"; a.p = Math.min(0.7, 0.2 + body.t); a.combo = kit.id === "monk" ? 5 : 2; a.hitFrac = 0.72; } // the blade up over the head, down as it lands
     else if (skillT > 0) { a.action = "skill"; a.p = 1 - skillT / skillDur; a.combo = skillC; }
     else if (a.cut > 0) { a.action = "skill"; a.p = 1 - a.cut / 0.3; a.combo = 1; }
     else if (swingT > 0) { a.action = airSwing ? "airslash" : "swing"; a.p = 1 - swingT / swingDur; a.combo = airSwing ? 0 : iai ? 3 : combo; a.hitFrac = 1 - hitAt / swingDur; } // a swing under a dash keeps its pose and trail

@@ -1,4 +1,4 @@
-import { kitOf } from "./combat.js";
+import { kitOf, perHit } from "./combat.js";
 import { HEART } from "./hearts.js";
 export const BASE_STATS = {
   maxHp: 100, moveSpeed: 5, damageMul: 1, attackSpeedMul: 1, rangeMul: 1,
@@ -8,16 +8,17 @@ export const BASE_STATS = {
   meteorDmg: 0, reaperDmg: 0, overcharge: false, thunder: false, // the newer boons
   // One hero's own (perks and boons with a kit)
   waveDmg: 0, spinR: 0, spinAgain: false, splitShots: 0, rainAgain: 0, ricochet: false, flurryHits: 0, backCd: 0, firstBlood: false,
-  throwMore: 0, tipMul: 0, aftershock: false, flowMax: 0, juggleMul: 0, unbroken: false, farMul: 0, blastR: 0, cluster: false,
+  throwMore: 0, tipMul: 0, aftershock: false, flowMax: 0, juggleMul: 0, unbroken: false, farMul: 0, blastR: 0, moreRounds: 0, doubleTap: false,
   iaiSooner: 0, iaiMul: 0, mirrorSoul: false, frostT: 0, sparkJumps: 0, prism: false,
   clockMore: 0, voltMore: 0, twinBeam: false, rageMul: 0, moonMore: 0, moonborn: false,
+  lashHaste: 0, tendrilMore: 0, manyMouths: false, poolMore: 0, flashMore: 0, wildfire: false, mineMore: 0, bounce: false,
 };
 
 const MOVE = BASE_STATS.moveSpeed; // moveSpeed bonuses are additive in one bracket: base * (1 + sum)
 
 export const PERKS = [
   { id: 'whetstone', name: 'Whetstone Sigil', rarity: 'common', text: '+15% damage per stack.', apply: (s, n) => { s.damageMul += 0.15 * n; } },
-  { id: 'ember', name: 'Ember Rune', rarity: 'rare', text: '+20% chance to burn per stack.', apply: (s, n) => { s.burnChance += 0.2 * n; } },
+  { id: 'ember', name: 'Ember Rune', rarity: 'rare', text: '+20% chance to burn per stack.', fits: (k) => !k.shot?.stream, apply: (s, n) => { s.burnChance += 0.2 * n; } },
   { id: 'quickstep', name: 'Quickstep Charm', rarity: 'common', text: '+10% move speed per stack.', apply: (s, n) => { s.moveSpeed += MOVE * 0.1 * n; } },
   { id: 'ward', name: 'Ward Locket', rarity: 'common', text: '+1 heart per stack.', apply: (s, n) => { s.maxHp += HEART * n; } },
   { id: 'chain', name: 'Chain Spark', rarity: 'rare', text: '+8% chance to arc to more foes per stack.', apply: (s, n) => { s.arcChance += 0.08 * n; s.arcTargets = 1 + n; } },
@@ -27,7 +28,7 @@ export const PERKS = [
   { id: 'trail', name: 'Trail', rarity: 'rare', text: 'Dashing leaves a damaging trail.', apply: (s) => { s.dashTrail = true; } },
   { id: 'thick', name: 'Thick', rarity: 'common', unique: true, text: 'Hits that cost a whole heart or more cost half a heart less. Once only.', apply: (s) => { s.thick = true; } },
   { id: 'second_wind', name: 'Second Wind', rarity: 'common', text: 'Heal 1 heart now.', apply: () => {} }, // heal is applied by the run
-  { id: 'reach', name: 'Reach', rarity: 'rare', text: '+20% attack range.', apply: (s, n) => { s.rangeMul += 0.2 * n; } },
+  { id: 'reach', name: 'Reach', rarity: 'rare', text: '+20% attack range.', fits: (k) => !!k.melee && perHit(k.melee.range, 0) < 3, apply: (s, n) => { s.rangeMul += 0.2 * n; } },
   { id: 'seer', name: "Seer's Lens", rarity: 'rare', unique: true, text: "See every enemy's health. Once only.", apply: (s) => { s.healthBars = true; } },
   { id: 'executioner', name: 'Executioner', rarity: 'rare', text: '+40% damage to enemies below 30% health, per stack.', apply: (s, n) => { s.execMul += 0.4 * n; } },
   { id: 'keen', name: 'Keen Edge', rarity: 'rare', text: '10% chance per stack to hit for double damage.', apply: (s, n) => { s.critChance += 0.1 * n; } },
@@ -47,7 +48,7 @@ export const PERKS = [
   { id: 'deep_breath', kit: 'monk', name: 'Deep Breath', rarity: 'rare', text: 'Flow builds 2 higher per stack.', apply: (s, n) => { s.flowMax += 2 * n; } },
   { id: 'skyhook', kit: 'monk', name: 'Skyhook', rarity: 'common', text: 'Enemies in the air take 25% more from you per stack.', apply: (s, n) => { s.juggleMul += 0.25 * n; } },
   { id: 'long_barrel', kit: 'marksman', name: 'Long Barrel', rarity: 'rare', text: '+15% damage past 8 m per stack.', apply: (s, n) => { s.farMul += 0.15 * n; } },
-  { id: 'payload', kit: 'marksman', name: 'Big Payload', rarity: 'common', text: 'Rockets blow up 0.7 m wider per stack.', apply: (s, n) => { s.blastR += 0.7 * n; } },
+  { id: 'spare_rounds', kit: 'marksman', name: 'Spare Rounds', rarity: 'common', text: 'Deadeye fires 1 more shot per stack.', apply: (s, n) => { s.moreRounds += n; } },
   { id: 'patience', kit: 'samurai', name: 'Patience', rarity: 'common', text: 'Your blade is sheathed 0.3 s sooner per stack.', apply: (s, n) => { s.iaiSooner += 0.3 * n; } },
   { id: 'sharp_focus', kit: 'samurai', name: 'Sharp Focus', rarity: 'rare', text: 'The draw cut deals 35% more per stack.', apply: (s, n) => { s.iaiMul += 0.35 * n; } },
   { id: 'deep_frost', kit: 'mage', name: 'Deep Frost', rarity: 'common', text: 'Frost slows for 1 s longer per stack.', apply: (s, n) => { s.frostT += n; } },
@@ -56,8 +57,15 @@ export const PERKS = [
   { id: 'live_wire', kit: 'cyborg', name: 'Live Wire', rarity: 'rare', text: 'Your last cut jumps to 1 more enemy per stack, 3 harder.', apply: (s, n) => { s.voltMore += n; } },
   { id: 'bloodlust', kit: 'wolf', name: 'Bloodlust', rarity: 'common', text: 'Rage builds 25% faster per stack.', apply: (s, n) => { s.rageMul += 0.25 * n; } },
   { id: 'long_moon', kit: 'wolf', name: 'Long Moon', rarity: 'rare', text: 'You stay the beast 2 s longer per stack.', apply: (s, n) => { s.moonMore += 2 * n; } },
+  { id: 'restless', kit: 'parasite', name: 'Restless Arm', rarity: 'common', text: 'Your arm lashes out by itself 25% more often per stack.', apply: (s, n) => { s.lashHaste += 0.25 * n; } },
+  { id: 'more_limbs', kit: 'parasite', name: 'More Limbs', rarity: 'rare', text: 'Your tendrils stab 1 more enemy per stack, 2 harder.', apply: (s, n) => { s.tendrilMore += n; } },
+  { id: 'big_bottle', kit: 'arsonist', name: 'Big Bottle', rarity: 'common', text: 'Molotov leaves a pool 0.5 m wider that burns 1 s longer per stack.', apply: (s, n) => { s.poolMore += n; } },
+  { id: 'accelerant', kit: 'arsonist', name: 'Accelerant', rarity: 'rare', text: 'Flashpoint bursts for 10 more per stack.', apply: (s, n) => { s.flashMore += 10 * n; } },
+  { id: 'big_bang', kit: 'bomber', name: 'Big Bang', rarity: 'common', text: 'Everything you blow up reaches 0.3 m further per stack.', apply: (s, n) => { s.blastR += 0.3 * n; } },
+  { id: 'spare_mines', kit: 'bomber', name: 'Spare Mines', rarity: 'rare', text: 'Minefield lays 2 more mines per stack.', apply: (s, n) => { s.mineMore += 2 * n; } },
 ];
-export const perksFor = (kit) => PERKS.filter((p) => !p.kit || p.kit === kit); // what a hero can be offered
+// What a hero can be offered. fits: not for a hero it would do nothing for (Reach only helps those who fight close).
+export const perksFor = (kit) => PERKS.filter((p) => (!p.kit || p.kit === kit) && (!p.fits || p.fits(kitOf(kit))));
 
 const BOON_STATS = {
   twin_step: (s) => { s.dashCharges = 2; },
@@ -73,7 +81,8 @@ const BOON_STATS = {
 };
 // Each hero's own boon (meta.js BOONS with a kit) is one switch.
 const KIT_BOONS = { riftstorm: ["wanderer", "spinAgain"], ricochet: ["archer", "ricochet"], first_blood: ["rogue", "firstBlood"], twin_charge: ["spear", "aftershock"],
-  unbroken: ["monk", "unbroken"], cluster: ["marksman", "cluster"], mirror_soul: ["samurai", "mirrorSoul"], prism: ["mage", "prism"], twin_beam: ["cyborg", "twinBeam"], moonborn: ["wolf", "moonborn"] };
+  unbroken: ["monk", "unbroken"], double_tap: ["marksman", "doubleTap"], mirror_soul: ["samurai", "mirrorSoul"], prism: ["mage", "prism"], twin_beam: ["cyborg", "twinBeam"], moonborn: ["wolf", "moonborn"],
+  many_mouths: ["parasite", "manyMouths"], wildfire: ["arsonist", "wildfire"], bouncing: ["bomber", "bounce"] };
 
 export function computeStats(perks = {}, boons = [], kit = "wanderer") {
   const k = kitOf(kit), s = { ...BASE_STATS, maxHp: k.hp, moveSpeed: BASE_STATS.moveSpeed * k.move }; // the hero's own base

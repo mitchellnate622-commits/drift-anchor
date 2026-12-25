@@ -3,7 +3,7 @@ import { toonMaterial } from "../render/toon.js";
 
 // The bodies modelled in Blender (tools/blender), packed into assets/ (the layout: tools/blender/build.py) and read once,
 // before anything is built. v: written by build.py, so a browser never pairs this code with an older file.
-const FILES = ["props.bin?v=f9bc6478", "enemies.bin?v=dce48ced", "heroes.bin?v=91bf1ab8"];
+const FILES = ["props.bin?v=f9bc6478", "enemies.bin?v=dce48ced", "heroes.bin?v=7e89d0c9"];
 async function read(file) {
   const url = new URL(`../../assets/${file}`, import.meta.url);
   for (let tries = 0; ; tries++) {

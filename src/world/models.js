@@ -112,6 +112,7 @@ export function makeHero(kind = "wanderer", color = 0, ghosts = true) {
   // A second whole body (the Werewolf's beast): each joint carries both, "m_" and "b_"; applyHeroPose shows one.
   const forms = B.beast ? BEAST.map((n) => [J("m_" + n, joints[n], 0, 0, 0), J("b_" + n, joints[n], 0, 0, 0)]) : null;
   if (forms) for (const [, b] of forms) { b.scale.setScalar(OFF); b.visible = false; }
+  if (B.back) J("back", spine, 0, 0, 0).scale.setScalar(OFF); // the Parasite's tendrils: applyHeroPose lets them out
   if (B.alt) { J("main", joints.blade, 0, 0, 0); J("alt", joints.blade, 0, 0, 0).scale.setScalar(OFF); } // two weapons in one hand: applyHeroPose shows one
 
   const { tip, tipJoint, gripAt, rest, haloAt, bow: bowAt } = B.at, big = [];
@@ -381,6 +382,7 @@ export function applyHeroPose(hero, pose) {
     if (pose.grab > 0) reachFor(j, "r", bow.nock, STRING_POLE, pose.grab);
   }
   if (j.alt) { j.alt.scale.setScalar(pose.alt > 0.5 ? 1 : OFF); j.main.scale.setScalar(pose.alt > 0.5 ? OFF : 1); }
+  if (j.back) { j.back.scale.setScalar(pose.alt > 0.02 ? pose.alt : OFF); j.back.rotation.set(0.1 * Math.sin(pose.scarf.z * 13) + pose.scarf.x * 0.12, pose.scarf.z * 0.7, pose.coat.z * 0.6); }
   const { forms } = hero.userData;
   if (forms) { // the man, or the beast a head taller
     const beast = pose.alt > 0.5;
@@ -402,7 +404,7 @@ export function applyHeroPose(hero, pose) {
     b[ax] = Math.abs(slope) < 0.05 ? a : a + Math.max(-1, Math.min(1, (TIP_MIN - y) / slope));
     y = tipY(j.blade, tip);
   }
-  if (!(hero.userData.kind === "spear" && pose.alt > 0.5)) gripLeft(hero); // a thrown spear leaves both hands free
+  if (!(hero.userData.kind === "spear" && pose.alt > 0.5) && !(hero.userData.kind === "arsonist" && pose.grab > 0.5)) gripLeft(hero); // a thrown spear leaves both hands free, a bottle needs the left one
 }
 
 // Both hands on a two-handed weapon: the left arm reaches (core/reach twoBone, in the spine's frame) so its fist lands
@@ -554,7 +556,7 @@ const BODIES = {
     at: { tip: [0, -FORE, 0.02], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.03, 0.21] },
   },
   // A long coat, a wide-brim hat and goggles with one glowing lens; a rifle with a glowing coil.
-  marksman: { fp: [0.04, 0.14, -0.16], glow: "#ff7a4d", mask: "#ffc0a8", edge: "#ffd0bf", scale: 1, alt: true,
+  marksman: { fp: [0.04, 0.14, -0.16], glow: "#ff7a4d", mask: "#ffc0a8", edge: "#ffd0bf", scale: 1,
     at: { tip: [0, 0.01, 0.92], tipJoint: "blade", gripAt: [0, -0.02, 0.28], rest: ID, haloAt: ["head", 0, 0.27, 0.21] },
   },
   // Lacquered red shoulder and chest plates over an indigo robe, wide hakama trousers, a horned helmet; a long katana
@@ -575,5 +577,18 @@ const BODIES = {
   // A lean man with a wolf's ears, tail and claws in torn clothes; the beast is a head taller, all fur, muzzle and mane.
   wolf: { fp: [0, 0.32, -0.55], glow: "#ff4034", mask: "#ffd8a8", edge: "#fff0e0", scale: 1.02, beast: true,
     at: { tip: [0, -FORE - 0.12, 0.05], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.29, 0.24] },
+  },
+  // A pale youth in a hooded jacket whose right forearm is another creature: flesh, an eye and three long blades. back:
+  // four tendrils that grow out of it when it feeds.
+  parasite: { fp: [0, 0.3, -0.5], glow: "#ff3d4f", mask: "#ffd6d0", edge: "#ffc2c0", scale: 1, back: true,
+    at: { tip: [0, -1.02, 0.06], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.3, 0.22] },
+  },
+  // A fireproof coat, a gas mask with round lit lenses, two fuel tanks on the back and a hose to the flamethrower.
+  arsonist: { fp: [0.04, 0.2, -0.2], glow: "#ff8a2a", mask: "#ffe2a8", edge: "#ffd79a", scale: 1.04,
+    at: { tip: [0, 0.03, 0.8], tipJoint: "blade", gripAt: [0, -0.03, 0.3], rest: ID, haloAt: ["spine", 0, 0.08, 0.24] },
+  },
+  // Short and stout: a flier's cap and goggles, a padded waistcoat hung with dynamite, a pack full of bombs, one in the hand.
+  bomber: { fp: [0, 0.2, -0.3], glow: "#ffc23d", mask: "#ffefb8", edge: "#fff0c0", scale: 0.96, alt: true, // alt: thrown, the hand is empty
+    at: { tip: [0, -0.1, 0.02], tipJoint: "blade", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.3, 0.24] },
   },
 };

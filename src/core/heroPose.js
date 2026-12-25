@@ -105,7 +105,24 @@ function guard(kit, q, sw, ready) {
     q.lThigh.x -= 0.3 + 0.15 * b; q.rThigh.x -= 0.16 + 0.15 * b; q.lShin.x += 0.5 + 0.2 * b; q.rShin.x += 0.42 + 0.2 * b;
     q.rArm.x = -0.45 + sw * 0.5; q.lArm.x = -0.5 - sw * 0.5; q.rArm.z = -0.28 - 0.2 * b; q.lArm.z = 0.28 + 0.2 * b; q.rFore.x = q.lFore.x = -0.75; q.blade.x = 0;
     q.coat.x += 0.15; q.coat.z = 0.16 * Math.sin(q.scarf.z * 8); // the tail sways
+  } else if (kit === "parasite") { // slouched, the living arm held away from the body as if it were someone else's; ready: the tendrils out
+    q.alt = ready > 0.5 ? 1 : 0; q.lean += 0.1 + 0.12 * q.alt; q.spine.x += 0.1; q.head.x -= 0.14; q.head.z = 0.1; q.y -= 0.03 + 0.05 * q.alt;
+    turnTo(q, -0.25 + q.spine.y * 0.5); q.rArm.x = -0.35 + sw * 0.15 + 0.1 * Math.sin(q.scarf.z * 6); q.rArm.z = -0.42; q.rFore.x = -0.95 + 0.18 * Math.sin(q.scarf.z * 9); q.lArm.x = -0.05 - sw * 0.5; q.lArm.z = 0.12; q.lFore.x = -0.3; q.blade.x = 0;
+    q.lThigh.x -= 0.1; q.lShin.x += 0.18; q.rShin.x += 0.12;
+  } else if (kit === "arsonist") { // the thrower low across the body, the tank on the back; ready: levelled from the hip
+    turnTo(q, -0.25 + q.spine.y * 0.5); fist(q, "r", -0.2, 0.04 - sw * 0.03, 0.24); aim(q, -0.1, 0.6);
+    if (ready > 0) { nozzle(alt, 0); mixUpper(q, alt, ready); }
+  } else if (kit === "bomber") { // bouncing on the toes, a bomb weighed in the right hand
+    q.rArm.x = -0.5 + sw * 0.25; q.rArm.z = 0.05; q.rFore.x = -1.35; q.lArm.x = -0.15 - sw * 0.6; q.lArm.z = 0.2; q.lFore.x = -0.6; q.blade.x = 0; q.spine.y -= 0.12;
+    if (ready > 0) { q.rArm.x = lerp(q.rArm.x, -1.9, ready); q.rArm.z = lerp(q.rArm.z, -0.4, ready); q.rFore.x = lerp(q.rFore.x, -1.7, ready); q.lArm.x = lerp(q.lArm.x, -1.1, ready); q.lFore.x = lerp(q.lFore.x, -0.25, ready); }
   }
+}
+// The flamethrower levelled at the target, both hands on it; k: the shake of the jet.
+function nozzle(q, k) { turnTo(q, -0.42); q.spine.x = 0.06 - 0.04 * k; q.head.x = q.pull = q.grab = q.slide = q.alt = 0; fist(q, "r", -0.1, 0.12 + 0.012 * k, 0.24 - 0.02 * k); aim(q, -0.02 - 0.03 * k, 0.02 * k); }
+// Something flung overarm with the right hand: far back over the shoulder, then through.
+function fling(q, v, high = 0) {
+  q.rArm.x = lerp(-3.0, -0.85, v); q.rArm.y = lerp(-0.35, 0.45, v); q.rArm.z = 0; q.rFore.x = lerp(-1.5, -0.08, v); q.lArm.x = lerp(-1.5, 0.45, v); q.lArm.y = 0; q.lArm.z = 0.3; q.lFore.x = -0.4;
+  turnTo(q, lerp(-0.75, 0.55, v)); q.spine.x = lerp(-0.3 - high, 0.2, v); q.lean = 0.28 * v; q.lThigh.x = lerp(-0.7, -0.5, v); q.lShin.x = 0.45; q.rThigh.x = lerp(0.1, 0.55, v); q.y = lerp(0.03, -0.09, v);
 }
 const speedLean = (q) => q.lean * 2;
 const katana = (q, x, y, z, ax, ay) => { fist(q, "r", x, y, z); aim(q, ax, ay); q.spine.x = q.head.x = q.pull = q.grab = q.slide = q.alt = 0; };
@@ -161,15 +178,13 @@ function kitAction(kit, q, action, p, c, h) {
   }
   if (kit === "marksman") {
     if (action === "swing") rifleAim(q, kick(p, h));
-    else if (action === "skill" && c === 2) { // Flash Grenade: the left arm back over the shoulder, then through
-      const v = smooth(p / 0.55);
-      rifleAim(q, 0); turnTo(q, lerp(-0.8, 0.4, v)); fist(q, "r", -0.2, 0.05, 0.25); aim(q, -0.8, 0);
-      q.lArm.x = lerp(-2.9, -0.7, v); q.lArm.y = 0; q.lArm.z = 0.3; q.lFore.x = lerp(-1.5, -0.1, v); q.lean = 0.25 * v; q.lThigh.x = -0.5; q.rThigh.x = 0.4;
+    else if (action === "skill" && c === 2) { // Point Blank: from the hip, and the kick lifts him off his feet
+      const r = 1 - smooth(p / 0.7);
+      rifleAim(q, 0); turnTo(q, -0.5); fist(q, "r", -0.16, 0.1 + 0.12 * r, 0.3 - 0.16 * r); aim(q, -0.5 * r, 0); q.lean = -0.55 * r; q.head.x = 0.3 * r; q.lThigh.x = -0.9 * r - 0.1; q.lShin.x = 0.5 * r; q.rThigh.x = -0.5 * r + 0.2; q.rShin.x = 0.9 * r; q.coat.x = -0.5 * r;
     }
-    else if (action === "skill") { // the launcher up on the shoulder, braced; the rocket leaves about a third of the way in
-      const up = smooth(p / 0.25), r = 1.6 * kick(p, 0.36);
-      rifleAim(q, r); fist(q, "r", lerp(-0.1, -0.08, up), lerp(0.1, 0.4, up) + 0.03 * r, lerp(0.3, 0.3, up) - 0.08 * r); aim(q, lerp(-0.9, 0, up) - 0.25 * r, 0);
-      q.alt = 1; q.lThigh.x = -0.55; q.rThigh.x = 0.5; q.rShin.x = 0.2; q.lShin.x = 0.3; q.y = -0.12; q.lean = 0.1 - 0.12 * r;
+    else if (action === "skill") { // Deadeye: down on one knee's bend, dead still, then shot upon shot
+      const g = smooth(p / 0.2), shot = p > 0.31 && p < 0.8 ? Math.max(0, 1 - 2.2 * ((p * 8.6) % 1)) : 0;
+      rifleAim(q, 0.8 * shot); q.y = -0.2 * g; q.lThigh.x = -0.95 * g; q.lShin.x = 1.05 * g; q.rThigh.x = 0.35 * g; q.rShin.x = 0.75 * g; q.lean = 0.08 * g; q.scarf.x = 0.6;
     }
     else return action === "dash" && crouchDash(q, p);
     return true;
@@ -301,6 +316,49 @@ function kitAction(kit, q, action, p, c, h) {
     } else return false;
     return true;
   }
+  if (kit === "parasite") { // the arm does the work; the rest of him is dragged after it
+    if (action === "dash") return crouchDash(q, p);
+    const w = (u + 0.3) / 1.3;
+    q.lean = 0.2 + 0.14 * f; q.lThigh.x = -0.55 * f - 0.1; q.rThigh.x = 0.5 * f; q.lShin.x = 0.4; q.rShin.x = 0.2; q.y = -0.07; q.lArm.x = 0.35; q.lArm.z = 0.35; q.lFore.x = -0.7;
+    if (action === "swing" && c < 2) { // thrown out wide across, there and back
+      const v = c ? 1 - w : w;
+      q.rArm.x = -1.45; q.rArm.y = lerp(-1.35, 1.0, v); q.rArm.z = 0; q.rFore.x = lerp(-0.8, -0.05, f); q.spine.y = lerp(-0.6, 0.6, v); q.head.y = -q.spine.y;
+    } else if (action === "swing" && c === 2) { // a lunge, the arm driven out straight
+      q.rArm.x = lerp(-0.2, -1.55, w); q.rArm.y = 0.15; q.rArm.z = 0; q.rFore.x = lerp(-2.1, 0, w); q.spine.y = lerp(-0.7, 0.45, w); q.head.y = -q.spine.y; q.lean = 0.3 + 0.15 * f; q.lThigh.x = -0.95 * f;
+    } else if (action === "swing" || action === "airslash") { // the whole body swung round behind it
+      q.hips.y = lerp(-0.5, 0.9, w); q.rArm.x = -1.5; q.rArm.y = lerp(-1.4, 1.1, w); q.rArm.z = 0; q.rFore.x = -0.05; q.spine.y = lerp(-0.5, 0.6, w); q.head.y = -(q.spine.y + q.hips.y) * 0.8;
+      if (action === "airslash") tuck(q);
+    } else if (action === "skill" && c === 0) { // Devour: the arm shot out, hauled back, and the bite
+      const out = smooth(p / 0.18), back = smooth((p - 0.3) / 0.22), snap = Math.sin(Math.PI * clamp((p - 0.5) / 0.35, 0, 1));
+      turnTo(q, lerp(-0.4, 0.4, out) - 0.7 * back + 0.6 * snap); q.rArm.x = lerp(-0.6, -1.55, out) + 0.5 * back - 0.6 * snap; q.rArm.y = 0.1; q.rArm.z = 0; q.rFore.x = lerp(-1.4, 0, out) - 1.5 * back + 1.3 * snap; q.lean = 0.3 * out - 0.25 * back + 0.4 * snap;
+    } else if (action === "skill") { // Unfold: doubled over, then thrown open
+      const a = smooth(p / 0.3) * (1 - smooth((p - 0.3) / 0.15)), b = smooth((p - 0.35) / 0.15) * (1 - smooth((p - 0.8) / 0.2));
+      turnTo(q, 0); q.spine.x = 0.7 * a - 0.35 * b; q.head.x = 0.3 * a - 0.5 * b; q.rArm.x = q.lArm.x = -0.5 * a - 0.2 * b; q.rArm.z = 0.3 * a - 0.8 * b; q.lArm.z = -0.3 * a + 0.8 * b; q.rFore.x = q.lFore.x = -1.4 * a - 0.5; q.y = -0.12 * a;
+    } else return false;
+    return true;
+  }
+  if (kit === "arsonist") {
+    if (action === "swing") { nozzle(q, Math.sin(p * 25)); q.lean = -0.04; q.lThigh.x = -0.28; q.rThigh.x = 0.26; return true; }
+    if (action === "dash") return crouchDash(q, p);
+    if (action !== "skill") return false;
+    if (c === 0) { // Molotov: the thrower dropped to one hand, the bottle over the shoulder with the left
+      const v = smooth(p / 0.5);
+      nozzle(q, 0); turnTo(q, lerp(-0.7, 0.45, v)); fist(q, "r", -0.24, 0.02, 0.18); aim(q, 0.35, -0.2); q.slide = 0;
+      q.lArm.x = lerp(-3.0, -0.8, v); q.lArm.y = 0; q.lArm.z = 0.2; q.lFore.x = lerp(-1.5, -0.1, v); q.lean = 0.28 * v; q.lThigh.x = -0.45; q.rThigh.x = 0.4; q.grab = 1;
+    } else { // Flashpoint: a snap of the fingers, the thrower at rest
+      const k = Math.sin(Math.PI * clamp(p * 1.3, 0, 1));
+      nozzle(q, 0); turnTo(q, 0.2 * k); fist(q, "r", -0.24, 0.02, 0.18); aim(q, 0.35, -0.2); q.lArm.x = -2.3 * k; q.lArm.y = 0; q.lArm.z = 0.35 * k; q.lFore.x = -0.35; q.head.x = -0.15 * k; q.grab = 1;
+    }
+    return true;
+  }
+  if (kit === "bomber") {
+    if (action === "swing") { fling(q, smooth((p - h + 0.12) / 0.2)); q.alt = p > h ? 1 : 0; return true; } // let go at the hit: the hand is empty (alt)
+    if (action === "skill" && c === 0) { fling(q, smooth((p - 0.1) / 0.4), 0.15); q.alt = p > 0.3 ? 1 : 0; return true; }
+    if (action !== "skill") return false;
+    const k = Math.sin(Math.PI * smooth(p)); // Minefield: a turn on the heel, scattering them low
+    q.hips.y = TAU * smooth(p); q.head.y = 0; q.y = -0.3 * k; q.lean = 0.3 * k; q.rArm.x = q.lArm.x = -0.5; q.rArm.z = -1.1 * k; q.lArm.z = 1.1 * k; q.rFore.x = q.lFore.x = -0.3; q.lThigh.x = -0.8 * k; q.lShin.x = 1.2 * k; q.rThigh.x = -0.3 * k; q.rShin.x = 0.9 * k;
+    return true;
+  }
   if (kit === "mage") {
     if (action === "dash") return crouchDash(q, p);
     if (action === "swing") { staffAim(q, f); q.lean = 0.1 * f; q.lThigh.x = -0.2 * f; q.rThigh.x = 0.2 * f; return true; }
@@ -318,24 +376,29 @@ function kitAction(kit, q, action, p, c, h) {
     } else if (action === "swing" && c === 2) { // a hook, right to left at head height
       q.rArm.x = -1.5; q.rArm.z = 0; q.rArm.y = lerp(-1.3, 0.75, f); q.rFore.x = -0.95; q.spine.y = lerp(-0.5, 0.55, f); q.head.y = -q.spine.y; q.lean = 0.15; q.lThigh.x = -0.3; q.rThigh.x = 0.3;
     } else if (action === "swing" && c === 3) { q.rThigh.x = lerp(0.2, -1.65, u); q.rShin.x = lerp(1.4, 0.05, u); q.lThigh.x = 0.15; q.lShin.x = 0.15; q.lean = -0.22 * f; } // front kick
-    else if (action === "swing" || action === "airslash") { // the roundhouse: the leg out to the side, swung round by the hips
+    else if ((action === "swing" && c === 4) || action === "airslash") { // the roundhouse: the leg out to the side, swung round by the hips
       const w = (u + 0.3) / 1.3;
       q.hips.y = lerp(-0.7, 1.5, w); q.spine.y = lerp(0.4, -0.7, w); q.head.y = -(q.hips.y + q.spine.y); q.tilt = 0.3 * f; q.lean = 0;
       q.rThigh.z = -1.35 * f; q.rThigh.x = lerp(0, -0.35, f); q.rShin.x = lerp(1.7, 0.05, f); q.lThigh.x = 0.1; q.lShin.x = action === "airslash" ? 1.4 : 0.15;
-    } else if (action === "skill" && c === 0) { // Reaping Sweep: down on the left leg, the right swung round low, twice
-      const k = smooth(p / 0.15) * (1 - smooth((p - 0.85) / 0.15));
-      q.hips.y = TAU * 2 * smooth(p); q.head.y = 0; q.y = -0.4 * k; q.lean = 0.35 * k;
-      q.lThigh.x = -1.35 * k; q.lShin.x = 1.9 * k; q.rThigh.x = -0.9 * k; q.rThigh.z = -0.9 * k; q.rShin.x = 0.05; q.lArm.x = -0.4; q.lArm.z = 0.9 * k; q.rArm.x = -0.4; q.rArm.z = -0.9 * k; q.rFore.x = q.lFore.x = -0.5;
+    } else if (action === "swing") { // the Falling Star: the right leg up past the head, then the heel straight down
+      const v = smooth((p - 0.45) / 0.3);
+      q.rThigh.x = lerp(-2.7, -0.75, v); q.rShin.x = lerp(0.1, 0.05, v); q.lThigh.x = lerp(0.2, -0.5, v); q.lShin.x = lerp(1.1, 1.3, v); q.lean = lerp(-0.45, 0.3, v); q.spine.x = lerp(-0.2, 0.35, v);
+      q.rArm.x = q.lArm.x = lerp(-0.4, 0.7, v); q.rArm.z = -0.9; q.lArm.z = 0.9; q.rFore.x = q.lFore.x = -0.4; q.coat.x += 0.6;
+    } else if (action === "skill" && c === 0) { // Dragon Kick: laid out flat in the air behind the right heel
+      const k = smooth(p / 0.12) * (1 - smooth((p - 0.72) / 0.28));
+      q.hips.y = -0.9 * k; q.spine.y = 0.5 * k; q.head.y = 0.4 * k; q.lean = -0.75 * k; q.y = 0.22 * k;
+      q.rThigh.x = -1.0 * k; q.rThigh.z = -0.5 * k; q.rShin.x = 0.04; q.lThigh.x = -0.9 * k; q.lShin.x = 2.0 * k; q.rArm.x = 0.6 * k; q.rArm.z = -0.5; q.rFore.x = -0.5; q.lArm.x = -0.9; q.lArm.z = 0.5 * k; q.lFore.x = -1.5; q.scarf.x = 1.5 * k;
     } else if (action === "skill" && c === 1) { // the uppercut: from the knee straight up past the head, off the floor
       const w = smooth(p / 0.35), down = smooth((p - 0.7) / 0.3);
       q.y = lerp(-0.34, 0.24, w) * (1 - down); q.lean = lerp(0.5, -0.18, w) * (1 - down); q.spine.y = lerp(-0.6, 0.6, w); q.head.y = -q.spine.y; q.head.x = -0.25 * w;
       q.rArm.x = lerp(0.5, -2.95, w); q.rArm.y = 0; q.rArm.z = 0.1; q.rFore.x = lerp(-1.6, -0.25, w); q.lArm.x = lerp(-0.9, 0.3, w); q.lFore.x = -1.5;
       q.lThigh.x = lerp(-1.1, 0.1, w); q.lShin.x = lerp(1.4, 0.2, w); q.rThigh.x = lerp(0.3, -1.1, w); q.rShin.x = lerp(1.1, 1.5, w);
-    } else if (action === "skill") { // Heaven Breaker: the fist drawn all the way back, then straight through
-      const hit = 0.56, v = p < hit ? 0 : smooth((p - hit) / 0.08), g = smooth(p / 0.3);
-      q.spine.y = lerp(-0.95 * g, 0.75, v); q.head.y = -q.spine.y; q.y = lerp(-0.26 * g, -0.12, v); q.lean = lerp(0.05, 0.42, v);
-      fist(q, "r", lerp(-0.3, 0.06, v), lerp(0.22, 0.42, v), lerp(-0.16, 0.66, v)); fist(q, "l", lerp(0.08, 0.2, v), lerp(0.42, 0.1, v), lerp(0.44, 0.05, v));
-      q.lThigh.x = lerp(-0.7, -1.0, v); q.lShin.x = lerp(0.9, 0.8, v); q.rThigh.x = lerp(0.35, 0.85, v); q.rShin.x = 0.35; q.scarf.x = 1.2 * v;
+    } else if (action === "skill") { // Hundred Fists: fists too quick to follow, then one straight through
+      const end = 0.8, v = smooth((p - end) / 0.06), beat = p * 34, one = 0.5 + 0.5 * Math.sin(beat), two = 1 - one, g = smooth(p / 0.08);
+      q.y = -0.18 * g; q.lean = lerp(0.24, 0.42, v); q.spine.y = lerp((one - 0.5) * 0.8, 0.7, v); q.head.y = -q.spine.y;
+      fist(q, "r", lerp(-0.18, -0.04, one), lerp(0.3, 0.44 + 0.1 * Math.sin(beat * 0.37), lerp(one, 1, v)), lerp(0.12, 0.6, lerp(one, 1, v)));
+      fist(q, "l", lerp(0.18, 0.04, two), lerp(0.3, 0.4 - 0.1 * Math.sin(beat * 0.53), lerp(two, 0, v)), lerp(0.12, 0.6, lerp(two, 0, v)));
+      q.lThigh.x = lerp(-0.6, -0.95, v); q.lShin.x = 0.8; q.rThigh.x = lerp(0.4, 0.8, v); q.rShin.x = 0.3; q.scarf.x = 1;
     } else return false;
     return true;
   }

@@ -26,10 +26,16 @@ The game streams the MP3s in the browser from `https://sfxmint.com/dl/<name>.mp3
 | skill (archer) | [bow-draw-10](https://sfxmint.com/sounds/bow-draw-10) |
 | skill (rogue) | [cartoon-poof-05](https://sfxmint.com/sounds/cartoon-poof-05) |
 | skill (spear) | [transition-whoosh-80](https://sfxmint.com/sounds/transition-whoosh-80) |
+| swing (parasite) | [whip-swing](https://sfxmint.com/sounds/whip-swing) |
+| swing (arsonist) | [flamethrower-01](https://sfxmint.com/sounds/flamethrower-01) |
+| swing (bomber) | [throw-whoosh-05](https://sfxmint.com/sounds/throw-whoosh-05) |
+| skill (parasite) | [monster-bite-03](https://sfxmint.com/sounds/monster-bite-03) |
+| skill (arsonist) | [glass-shatter-47](https://sfxmint.com/sounds/glass-shatter-47) |
+| skill (bomber) | [fire-electric-fuse-17](https://sfxmint.com/sounds/fire-electric-fuse-17) |
 | skill (monk) | [impact-punch-77](https://sfxmint.com/sounds/impact-punch-77) |
 | skill (samurai) | [impact-sword-draw-02](https://sfxmint.com/sounds/impact-sword-draw-02) |
 | skill (mage) | [magic-debuff-09](https://sfxmint.com/sounds/magic-debuff-09) |
-| rocket | [rocket-launcher-02](https://sfxmint.com/sounds/rocket-launcher-02) |
+| skill (marksman) | [rocket-launcher-02](https://sfxmint.com/sounds/rocket-launcher-02) |
 | boom | [impact-explosion-08](https://sfxmint.com/sounds/impact-explosion-08) |
 | parry | [katana-01](https://sfxmint.com/sounds/katana-01) |
 | block | [shield-block-09](https://sfxmint.com/sounds/shield-block-09) |

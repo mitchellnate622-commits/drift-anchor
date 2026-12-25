@@ -8,12 +8,12 @@ const { createHero } = await import("../src/game/hero.js");
 
 // The skills beyond each hero's first (combat.js extra), played in node with fake enemies.
 const fx = new Proxy({}, { get: (o, k) => o[k] ?? (() => {}) }), room = { solids: [], doors: [] }, cam = { yaw: Math.PI, firstPerson: false };
-function setup(kind, foes) {
+function setup(kind, foes, mortal = false) {
   const hits = [], shots = [], held = [], ghosts = [];
   const list = foes.map(([x, z, more]) => ({ x, z, y: 0, facing: 0, radius: 0.5, hp: 500, maxHp: 500, alive: true, immune: false, ...more }));
-  const enemies = { list: () => list, shove() {}, slow() {}, stagger() {}, launch(e) { e.up = 1; }, hold(e, t) { held.push([list.indexOf(e), t]); }, damage(e, n, burn) { hits.push([list.indexOf(e), n, !!burn]); } };
+  const enemies = { list: () => list, shove() {}, slow() {}, stagger() {}, launch(e) { e.up = 1; }, puppet: false, hold(e, t) { held.push([list.indexOf(e), t]); }, damage(e, n, burn) { hits.push([list.indexOf(e), n, !!burn]); if (mortal && (e.hp -= n) <= 0) e.alive = false; } };
   const h = createHero({ add() {}, remove() {} }, computeStats({}, [], kind), { next: () => 0.99 }, kind);
-  h.projectiles = { fire(o) { shots.push(o); return true; } };
+  h.projectiles = { fire(o) { shots.push(o); return o; } };
   h.onEcho = (...a) => ghosts.push(a);
   h.place(0, 0, 0); // facing +z
   const run = (t, pressed = [], on = [], move = { x: 0, y: 0 }) => { for (let i = 0; i < Math.round(t * 60); i++) h.update(1 / 60, { move, held: new Set(on), pressed: new Set(i ? [] : pressed) }, cam, room, enemies, fx); };
@@ -22,7 +22,7 @@ function setup(kind, foes) {
 
 test("heroes have as many skills as fit them: the Samurai one, the Rogue and the Mage three", () => {
   assert.deepEqual(Object.fromEntries(Object.values(KITS).map((k) => [k.id, 1 + k.extra.length])),
-    { wanderer: 2, archer: 2, rogue: 3, spear: 2, monk: 2, marksman: 2, samurai: 1, mage: 3, cyborg: 3, wolf: 2 });
+    { wanderer: 2, archer: 2, rogue: 3, spear: 2, monk: 2, marksman: 2, samurai: 1, mage: 3, cyborg: 3, wolf: 2, parasite: 2, arsonist: 2, bomber: 3 });
   const s = setup("samurai", [[0, 1.5]]);
   s.run(1, ["skill2", "skill3"]); // no such skills
   assert.equal(s.hits.length, 0);
@@ -80,38 +80,167 @@ test("Spinning Wall cuts all round while the Spear walks, and turns shots back",
   assert.ok(list.every((e) => e.up || Math.hypot(e.x - h.x, e.z - h.z) > 3), "the last cut throws them up");
 });
 
-test("Heaven Breaker winds up, untouchable, then lands one great blow, harder for the Flow it spends", () => {
-  const K = KITS.monk.extra[0], { h, hits, run } = setup("monk", [[0, 3]]);
-  run(0.3, ["skill2"]); h.hit(30);
-  assert.deepEqual([h.hp, hits.length], [h.stats.maxHp, 0]);
-  run(0.6);
-  assert.deepEqual(hits.map((x) => x[1]), [K.dmg]);
+test("Dragon Kick flies into an enemy and throws it up; pressed again, the Martial Artist slams down on it", () => {
+  const K = KITS.monk.skill, { h, hits, list, run } = setup("monk", [[0, 7], [0.8, 7.3], [0, -7]]);
+  run(0.1, ["skill"]); h.hit(30);
+  assert.deepEqual([h.hp, hits.length], [h.stats.maxHp, 0], "nothing hits him on the way");
+  run(0.4);
+  assert.ok(h.z > 4.5);
+  assert.deepEqual(hits.map((x) => x.slice(0, 2)), [[0, K.dmg], [1, K.dmg]]);
+  assert.ok(list[0].up && h.flow === 1);
+  assert.equal(h.cooldowns[0], 0, "ready for the second");
+  run(0.7, ["skill"]);
+  assert.deepEqual(hits.slice(2).map((x) => x[1]), [K.star.dmg, K.star.dmg]);
+  assert.ok(h.cooldowns[0] > 4);
+  const late = setup("monk", [[0, 5]]);
+  late.run(2.2, ["skill"]); late.run(1, ["skill"]);
+  assert.equal(late.hits.length, 1, "too late");
+});
+
+test("Hundred Fists: ten blows and one for each Flow it spends, all held fast, then the one that sends them flying", () => {
+  const K = KITS.monk.extra[0], { h, hits, held, run } = setup("monk", [[0, 2], [0.5, 2], [0, -2]]);
+  run(1.5, ["skill2"]);
+  const on = (i) => hits.filter((x) => x[0] === i).map((x) => x[1]);
+  assert.deepEqual(on(0), [...Array(K.n).fill(K.dmg), K.last]);
+  assert.deepEqual([on(1).length, on(2).length, held.length], [K.n + 1, 0, 2 * K.n]);
   const f = setup("monk", [[0, 1.3]]);
   f.run(1.2, [], ["attack"]); f.run(0.3);
   const flow = f.h.flow, n = f.hits.length;
-  f.run(0.9, ["skill2"]);
+  f.run(2, ["skill2"]);
   assert.ok(flow >= 3);
-  assert.equal(f.hits[n][1], K.dmg + K.per * flow);
+  assert.deepEqual([f.hits.length - n, f.h.flow], [K.n + 1 + flow, 0]);
+  assert.ok(h.z < 2.5);
 });
 
-test("Reaping Sweep: two kicks all round, and whatever they catch is tripped", () => {
-  const { hits, held, run } = setup("monk", [[0, 2], [0, -2], [0, 6]]);
-  run(0.6, ["skill"]);
-  assert.deepEqual(hits.map((x) => x[1]), [14, 14, 14, 14]);
-  assert.deepEqual([...new Set(held.map((x) => x[0]))].sort(), [0, 1]);
+test("Point Blank flings back what is ahead and throws the Marksman the other way", () => {
+  const { h, hits, held, run } = setup("marksman", [[0, 3], [0, -3], [0, 8]]);
+  run(0.5, ["skill2"]);
+  assert.deepEqual([hits.map((x) => x.slice(0, 2)), held], [[[0, 30]], [[0, 0.8]]]);
+  assert.ok(h.z < -3.5, `${h.z}`);
 });
 
-test("a Flash Grenade comes down on the target and stuns round it", () => {
-  const { hits, held, shots, run } = setup("marksman", [[0, 6], [1, 7], [0, -8]]);
+test("the Parasite's arm strikes by itself, even on the run; its tendrils stab three at a time", () => {
+  const M = KITS.parasite.melee.lash, { hits, run } = setup("parasite", [[0, 3], [0, 9]]);
+  run(1.5, [], [], { x: 0.1, y: 0 });
+  assert.deepEqual(hits, [[0, M.dmg, false], [0, M.dmg, false]]);
+  const t = setup("parasite", [[3, 0], [-3, 0], [0, -3], [0, 4], [0, 9]]);
+  t.run(0.5, ["skill2"]);
+  assert.equal(t.hits.filter((x) => x[0] < 3 && x[1] === 7).length >= 3, true);
+  assert.ok(!t.hits.some((x) => x[0] === 4));
+  t.run(6);
+  const n = t.hits.filter((x) => x[0] === 1).length;
+  t.run(1);
+  assert.ok(t.hits.filter((x) => x[0] === 1).length <= n, "gone after 5 s");
+});
+
+test("Devour drags its prey in and bites, three times as hard when it is nearly dead; a kill feeds the Parasite", () => {
+  const K = KITS.parasite.skill, bites = (s) => s.hits.filter((x) => x[1] >= K.dmg).map((x) => x.slice(0, 2));
+  const a = setup("parasite", [[0, 6], [0.5, 6]]);
+  a.run(0.6, ["skill"]);
+  assert.deepEqual(bites(a), [[0, K.dmg]]);
+  assert.ok(a.list[0].z < 2.5 && a.list[1].z === 6);
+  const low = setup("parasite", [[0, 6, { hp: 100 }]]);
+  low.h.hp = 50;
+  low.run(0.6, ["skill"]);
+  assert.deepEqual([bites(low), low.h.hp], [[[0, K.dmg * 3]], 50], "it lives: no meal");
+  const boss = setup("parasite", [[0, 5, { kind: "golem" }]]);
+  boss.run(0.6, ["skill"]);
+  assert.ok(boss.h.z > 2 && boss.list[0].z === 5, "too heavy: he goes to it");
+  const many = setup("parasite", [[0, 6], [0.5, 6], [-0.5, 6]]);
+  many.h.setStats(computeStats({}, ["many_mouths"], "parasite"));
+  many.run(0.6, ["skill"]);
+  assert.equal(bites(many).length, 3);
+});
+
+test("a kill by the bite gives half a heart back", () => {
+  const s = setup("parasite", [[0, 4, { hp: 10 }]], true);
+  s.h.hp = 50;
+  s.run(0.6, ["skill"]);
+  assert.deepEqual([s.list[0].alive, s.h.hp], [false, 60]);
+});
+
+test("the Arsonist's jet burns everything in its cone, not behind a wall", () => {
+  const S = KITS.arsonist.shot, foes = [[0, 3], [1, 4], [0, 7], [0, -2]], { hits, run } = setup("arsonist", foes);
+  run(1, [], ["attack"]);
+  assert.ok(hits.length >= 8 && hits.every((x) => x[0] < 2 && x[1] === S.dmg && x[2]), JSON.stringify(hits));
+  room.solids.push({ x0: -2, x1: 2, z0: 1, z1: 1.5 });
+  try { const w = setup("arsonist", foes); w.run(1, [], ["attack"]); assert.equal(w.hits.length, 0); } finally { room.solids.length = 0; }
+});
+
+test("a Molotov leaves a pool that burns for 5 s; Flashpoint bursts whoever is alight", () => {
+  const K = KITS.arsonist.skill, { hits, run } = setup("arsonist", [[0, 5], [1.5, 5], [0, -5], [0, 5, { flying: true, y: 2 }]]);
+  run(0.4, ["skill"]);
+  assert.equal(hits.length, 0, "still in the air");
+  run(0.2);
+  assert.deepEqual(hits.map((x) => x.slice(1)), [[14, true], [14, true], [14, true]]);
+  hits.length = 0;
+  run(7);
+  assert.deepEqual([hits.filter((x) => x[0] === 0).length, hits.some((x) => x[0] > 1)], [K.time / K.every, false], "nothing on the wing, nothing outside");
+  const f = setup("arsonist", [[0, 5, { burnT: 2 }], [1, 5], [0, 9]]);
+  f.run(0.5, ["skill2"]);
+  assert.deepEqual(f.hits, [[0, 30, true], [1, 12, true]]);
+});
+
+test("Wildfire: what dies burning sets its neighbours alight", () => {
+  const { h, hits, run } = setup("arsonist", [[0, 5], [0, 12]]);
+  h.setStats(computeStats({}, ["wildfire"], "arsonist"));
+  run(0.05);
+  h.slain({ x: 0, z: 3, burning: false }); assert.equal(hits.length, 0);
+  h.slain({ x: 0, z: 3, burning: true });
+  assert.deepEqual(hits, [[0, 5, true]]);
+});
+
+test("the Bomber's bombs land on the enemy ahead and burst round it, twice with Bouncing Bombs", () => {
+  const S = KITS.bomber.shot;
+  for (const boons of [[], ["bouncing"]]) {
+    const { h, hits, shots, run } = setup("bomber", [[0, 6], [1.2, 6], [0, -3]]);
+    h.setStats(computeStats({}, boons, "bomber"));
+    run(0.6, [], ["attack"]);
+    const b = shots[0], d = Math.hypot(b.dx, b.dz);
+    assert.ok(Math.abs(d - 6) < 0.2 && b.g > 0);
+    b.land({ x: 0, z: 6, dx: 0, dz: 1 });
+    run(0.5);
+    assert.deepEqual(hits.map((x) => x[1]).sort((a, b) => b - a), boons.length ? [S.dmg, S.dmg, S.dmg / 2, S.dmg / 2] : [S.dmg, S.dmg]);
+  }
+});
+
+test("a Satchel Charge goes off when pressed again, and throws the Bomber up unhurt", () => {
+  const K = KITS.bomber.skill, far = setup("bomber", [[0, 6], [2, 6]]);
+  far.run(1, ["skill"]);
+  assert.equal(far.hits.length, 0);
+  assert.equal(far.h.cooldowns[0], 0);
+  far.run(0.1, ["skill"]);
+  assert.deepEqual([far.hits.map((x) => x[1]), far.h.y], [[K.dmg, K.dmg], 0]);
+  const near = setup("bomber", []);
+  near.run(0.6, ["skill"]); near.run(0.4, ["skill"]);
+  assert.ok(near.h.y > 1.5 && near.h.hp === near.h.stats.maxHp);
+  const left = setup("bomber", [[0, 6]]);
+  left.run(6, ["skill"]);
+  assert.equal(left.hits.length, 1, "left alone it goes off by itself");
+});
+
+test("Minefield lays five that burst under the first to touch them; the Big One takes its time", () => {
+  const { hits, shots, list, run } = setup("bomber", [[0, 2.4], [0, 7]]);
   run(0.1, ["skill2"]);
-  const g = shots[0], S = g.speed, d = Math.hypot(g.dx, g.dz);
-  assert.equal(g.kind, "grenade");
-  assert.ok(Math.hypot(g.dx + g.x, g.dz + g.z - 6) < 1.5, "aimed at an enemy");
-  const T = d / S, y = g.y + g.slope * d - 0.5 * g.g * T * T;
-  assert.ok(Math.abs(y) < 0.05, `on the floor at the target (${y})`);
-  g.land({ x: 0, z: 6, dx: 0, dz: 1 });
-  assert.deepEqual(held.map((x) => x[0]).sort(), [0, 1]);
-  assert.equal(hits.length, 2);
+  assert.equal(shots.length, 5);
+  assert.ok(shots.every((m) => m.kind === "mine" && m.speed === 0 && !m.pierce && Math.abs(Math.hypot(m.x, m.z) - 2.3) < 0.01));
+  shots[0].hit(list[0], { x: 0, z: 2.3, dx: 0, dz: 1 });
+  assert.deepEqual(hits, [[0, 24, false]]);
+  const big = setup("bomber", [[0, 6], [3.5, 6]]);
+  big.run(1.7, ["skill3"]); assert.equal(big.hits.length, 0);
+  big.run(0.4); assert.deepEqual(big.hits.map((x) => x[1]), [80, 80]);
+});
+
+test("after the beast comes a rest, longer the longer it was out, however many Long Moons", () => {
+  const share = (perks, boons) => { // of a minute of nothing but fighting, how much as the beast
+    const { h, run } = setup("wolf", [[0, 1.5, { hp: 1e9, maxHp: 1e9 }]]);
+    h.setStats(computeStats(perks, boons, "wolf"));
+    let beast = 0;
+    for (let i = 0; i < 600; i++) { run(0.1, h.rage >= 100 ? ["skill2"] : [], ["attack"]); if (h.beastT > 0) beast++; }
+    return beast / 600;
+  };
+  const plain = share({}, []), all = share({ long_moon: 5, bloodlust: 5 }, ["moonborn"]);
+  assert.ok(all > plain && all < 0.65, `${plain} ${all}`);
 });
 
 test("Flame Step burns what it passes through; again, it swaps back and both ends burst", () => {
