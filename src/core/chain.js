@@ -7,12 +7,11 @@ export function worldOrder(ids, first = null) {
   return ids.includes(first) ? [first, ...rest] : rest;
 }
 
-// World index w (0-based): +w enemies per fight room (4 at most), +25% health and +15% Motes per world after the first.
-// Health grows by a fixed step, as the perks' damage does: compounding, bosses outgrew any build. Past the fourth world
-// (Endless only) that step is +40%, and enemies deal 15% more a world.
+// World index w is zero-based. Damage and Motes rise 15% per step, including in Endless.
+// Health rises linearly with perk damage, by 25% per step and 40% past the fourth world.
 export function worldScale(w) {
-  const deep = Math.max(0, w - 3);
-  return { extra: Math.min(4, w), hpMul: 1 + 0.25 * w + 0.15 * deep, dmgMul: 1 + 0.15 * deep, motes: 1 + 0.15 * w };
+  const mul = 1 + 0.15 * w;
+  return { extra: Math.min(4, w), hpMul: 1 + 0.25 * w + 0.15 * Math.max(0, w - 3), dmgMul: mul, motes: mul };
 }
 
 export function runTokensChain({ rooms, bosses, won }) {

@@ -117,12 +117,13 @@ export function createFx(scene, caps, ghost = null) {
   const dGeom = new THREE.BufferGeometry(), N = attrs(dGeom, caps.numbers * 4, [["position", 3], ["color", 3], ["size", 1], ["digit", 1], ["offset", 1], ["alpha", 1]]);
   const digits = new THREE.Points(dGeom, digitMat());
   digits.renderOrder = 10;
+  const ringCap = caps.effects * 2 + 12; // also fit six cave-in warnings when the pool is full
   const rings = new THREE.InstancedMesh(
     new THREE.RingGeometry(0.9, 1, 40).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }),
-    caps.effects * 2,
+    ringCap,
   );
-  rings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(caps.effects * 6), 3);
+  rings.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(ringCap * 3), 3);
   rings.count = 0;
   // Lanes: a lit strip on the floor along an enemy's coming dash or beam, filling as it nears; laser: the beam itself, two
   // crossed quads. Drawn for one frame, from the enemy's pose (so a co-op guest draws the same).
@@ -268,6 +269,7 @@ export function createFx(scene, caps, ghost = null) {
     P.size[np++] = s;
   };
   const ring = (x, z, s, k, r = DANGER[0], g = DANGER[1], b = DANGER[2]) => {
+    if (nr >= ringCap) return;
     rings.setMatrixAt(nr, m4.makeScale(s, 1, s).setPosition(x, 0.04, z));
     rings.setColorAt(nr++, tmp.setRGB(r * k, g * k, b * k));
   };
@@ -398,7 +400,7 @@ export function createFx(scene, caps, ghost = null) {
       for (const m of ghosts) m.visible = false;
       tCount = 0; tFade = 0;
       trailDraw();
-      rings.count = 0;
+      rings.count = lanes.count = nr = nLane = np = 0;
       flush(pGeom, 0); flush(lGeom, 0); flush(dGeom, 0);
     },
     damageNumber(x, z, n, grey = false) { num(x, z, n, grey ? "grey" : false); }, // grey: a hit the target's armour mostly turned
@@ -412,6 +414,20 @@ export function createFx(scene, caps, ghost = null) {
     arc(from, to) {
       const f = add(ARC, 0.22, from.x, from.z);
       if (f) { f.x1 = to.x; f.z1 = to.z; }
+    },
+    // Like lanes, these last one frame. Write them first so even a full spark pool can't hide a warning.
+    elite(x, z, r, color) {
+      tmp.set(color);
+      ring(x, z, r, 1, tmp.r, tmp.g, tmp.b);
+    },
+    boundary(r) {
+      // The ring's inner edge is the safe radius. Shade the dangerous side out to the corners.
+      for (let s = r; s < 11; s /= 0.9) ring(0, 0, s / 0.9, s === r ? 0.85 : 0.13);
+    },
+    warning(x, z, r, p, falling = false) {
+      ring(x, z, r, 0.9);
+      ring(x, z, Math.max(0.05, r * p), 0.45 + 0.4 * p);
+      if (falling) put(x, 0.2 + 5 * (1 - p * p), z, 1, 0.65, 0.35, 1.3);
     },
     lane(x, z, f, len, w, p) {
       const [r, g, b] = DANGER;
@@ -447,7 +463,7 @@ export function createFx(scene, caps, ghost = null) {
     // dt: real time, for the visuals. enemies: the enemies system (fire strips hurt through enemies.damage).
     // simDt: simulation time (0 in a freeze-frame), for fire-strip damage and the blade trail.
     update(dt, enemies, simDt = dt) {
-      np = nl = nr = 0;
+      nl = 0;
       clock += dt;
       trailUpdate(simDt);
       for (let i = live.length - 1; i >= 0; i--) {
@@ -590,8 +606,7 @@ export function createFx(scene, caps, ghost = null) {
             put(f.x + Math.sin(a) * sp * u, 1.0 + 2.2 * p - 2.6 * p * p, f.z + Math.cos(a) * sp * u, 0.62 * k, 0.91 * k, 1 * k, 0.3);
           }
         } else if (f.kind === RING) {
-          ring(f.x, f.z, f.r, 0.9);
-          ring(f.x, f.z, Math.max(0.05, f.r * p), 0.45 + 0.4 * p);
+          self.warning(f.x, f.z, f.r, p);
         } else if (f.kind === ARC) {
           // A jagged bolt at chest height; glow points on its joints, since lines are one pixel wide.
           let px = f.x, pz = f.z, py = 1.0;
@@ -649,7 +664,7 @@ export function createFx(scene, caps, ghost = null) {
       flush(pGeom, np); flush(lGeom, nl); flush(dGeom, nd);
       lanes.count = nLane; nLane = 0;
       lanes.instanceMatrix.needsUpdate = lanes.instanceColor.needsUpdate = true;
-      rings.count = nr;
+      rings.count = nr; nr = np = 0;
       rings.instanceMatrix.needsUpdate = true;
       rings.instanceColor.needsUpdate = true;
     },

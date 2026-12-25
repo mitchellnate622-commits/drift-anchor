@@ -139,27 +139,51 @@ export const ENEMIES = {
 };
 // Too heavy to be launched, dragged or knocked back.
 export const heavy = (kind) => kind === "golem" || kind === "riot";
+export const ELITE = {
+  hp: 1.7, damage: 1.2, size: 1.2, motes: 3, cap: 2,
+  colors: { volatile: "#ff7a2a", warded: "#4fa8ff", swift: "#ffe14d", splitting: "#6fe06a" },
+  text: { volatile: "Volatile: it bursts after it falls", warded: "Warded: shields enemies near it", swift: "Swift: quicker than its kind", splitting: "Splitting: two more come out of it" }, // said the first time one shows up
+  volatile: { warn: 0.9, radius: 2.6, dmg: 16 }, warded: { radius: 4, take: 0.5 },
+  swift: { speed: 1.35, cooldown: 1.25 }, splitting: { hp: 0.4, size: 0.8 },
+};
+const twists = Object.keys(ELITE.colors);
+// One roll per enemy in a combat room, sharing the cap even when a teammate joins late.
+export function eliteRoll(rng, w) {
+  const chance = Math.min(40, 10 + 5 * w) / 100;
+  let left = ELITE.cap;
+  return (kind) => {
+    if (!left || !ENEMIES[kind] || ["bat", "beetle", "drone"].includes(kind) || rng.next() >= chance) return null;
+    left--;
+    return rng.pick(twists);
+  };
+}
+
+const BOSS_HP = 1.4;
+export const BOSS_GAP = 0.8; // time between moves, never a tell or a daze
 // Each world's boss. At summonAt of its health a boss calls `summon` slots of summonKind (a bat slot is 3 bats).
 // The Deep Maw: burrows (chase s), erupts under a hero after a ring (warn s), stays up (up s) and spits 5 gems from
 // its crystal crown at each time in spit.at (each after a `tell` s rear-back), then dives in an arc and sends a
 // shockwave ring along the floor (jump it), and is stuck head-down in the floor for `stuck` s. Up, the crown takes
 // only `crown` of each hit; stuck, the crown is cracked and it takes full damage.
 export const BOSSES = {
-  hollow_regent: { id: "hollow_regent", name: "The Hollow Regent", hp: 600, slam: { dmg: 20, radius: 3.5, cd: 4 }, sweep: { dmg: 15, range: 5, cd: 6 }, summonAt: 0.5, summon: 2, summonKind: "knight", moveCd: 3.5,
+  hollow_regent: { id: "hollow_regent", name: "The Hollow Regent", hp: Math.round(600 * BOSS_HP), slam: { dmg: 20, radius: 3.5, cd: 4 * BOSS_GAP }, sweep: { dmg: 15, range: 5, cd: 6 * BOSS_GAP }, summonAt: 0.5, summon: 2, summonKind: "knight", moveCd: 3.5 * BOSS_GAP,
+    arena: { warn: 1, every: 0.8, dmg: 5, start: 8, end: 4.5, shrink: 12 },
     moves: {
       chain: [{ a: "sweep", t: 0.65, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "sweep", t: 0.5, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "slam", t: 0.85, blade: { dmg: 18, range: 4.6, arc: 60 }, rec: 1.1 }],
       lunge: [{ a: "slam", t: 0.95, rush: 0.26, speed: 17, blade: { dmg: 16, range: 3, arc: 110 }, rec: 0.9 }],
       leap: [{ a: "slam", t: 1.05, leap: 3, ground: { dmg: 18, radius: 3 }, rec: 0.9 }],
       blades: [{ a: "slam", t: 0.8, rain: { n: 6, every: 0.4, dmg: 12, radius: 1.5, warn: 0.9 }, rec: 0.5 }],
     } },
-  deep_maw: { id: "deep_maw", name: "The Deep Maw", hp: 450, chase: 2.2, speed: 5, erupt: { dmg: 22, radius: 1.6, warn: 1.2 }, up: 4,
+  deep_maw: { id: "deep_maw", name: "The Deep Maw", hp: Math.round(450 * BOSS_HP), chase: 2.2 * BOSS_GAP, speed: 5, erupt: { dmg: 22, radius: 1.6, warn: 1.2 }, up: 4,
     spit: { n: 5, spread: 40, dmg: 8, speed: 10, tell: 0.8, at: [0.8, 2.4] }, crown: 0.25, dive: { time: 1.3, height: 4, dmg: 18, ring: 6, speed: 7 }, stuck: 3, summonAt: 0.5, summon: 2, summonKind: "bat",
-    bite: { dmg: 16, range: 3.4, arc: 90, windup: 0.7, cd: 2.2 }, rain: { n: 5, every: 0.35, dmg: 10, radius: 1.4, warn: 0.9 } },
+    arena: { warn: 1.2, every: 3.2, dmg: 14, radius: 1.4, extra: 2, x: 7.5, z: 4.5 },
+    bite: { dmg: 16, range: 3.4, arc: 90, windup: 0.7, cd: 2.2 * BOSS_GAP }, rain: { n: 5, every: 0.35, dmg: 10, radius: 1.4, warn: 0.9 } },
   // The Goblin King: quick on his feet, hopping back out of swings. Two cleavers up close, bombs from afar (three at once
   // after he calls his goblins), and his moves: a flurry, a dizzying spin that comes after you, a pounce, a mad rush and
   // a vanishing trick that brings him out behind you.
-  goblin_king: { id: "goblin_king", name: "Gnash, the Goblin King", hp: 620, speed: 3.6, hop: 4, summonAt: 0.5, summon: 2, summonKind: "goblin", moveCd: 3.6,
-    cutCd: 1.8, bombCd: 3.6, bombs: { dmg: 14, radius: 1.6, flight: 0.95 },
+  goblin_king: { id: "goblin_king", name: "Gnash, the Goblin King", hp: Math.round(620 * BOSS_HP), speed: 3.6, hop: 4 * BOSS_GAP, summonAt: 0.5, summon: 2, summonKind: "goblin", moveCd: 3.6 * BOSS_GAP,
+    arena: { warn: 1.3, every: 4, dmg: 13, len: 14, w: 1, offset: 0.5 },
+    cutCd: 1.8 * BOSS_GAP, bombCd: 3.6 * BOSS_GAP, bombs: { dmg: 14, radius: 1.6, flight: 0.95 },
     moves: {
       cuts: [{ a: "windup", t: 0.5, blade: { dmg: 11, range: 2.7, arc: 130 } }, { a: "sweep", t: 0.36, blade: { dmg: 11, range: 2.7, arc: 150 }, rec: 0.55, back: true }],
       bomb: [{ a: "draw", t: 0.5, bombs: 1, rec: 0.35 }],
@@ -172,7 +196,8 @@ export const BOSSES = {
     } },
   // Zero-Day: a blade for one arm, a cannon for the other. Cuts up close; its moves: a combo, three flash steps along lit
   // lines, a laser that sweeps the street (jump it; it overheats after, and is dazed), missiles and a shock landing.
-  zero_day: { id: "zero_day", name: "Zero-Day, the Last Upgrade", hp: 700, speed: 3.4, summonAt: 0.5, summon: 1, summonKind: "drone", moveCd: 4.5, cutCd: 2,
+  zero_day: { id: "zero_day", name: "Zero-Day, the Last Upgrade", hp: Math.round(700 * BOSS_HP), speed: 3.4, summonAt: 0.5, summon: 1, summonKind: "drone", moveCd: 4.5 * BOSS_GAP, cutCd: 2 * BOSS_GAP,
+    arena: { warn: 1.3, every: 3.6, dmg: 14, n: 6, len: 12, w: 3 },
     lane: { len: 9, w: 1.3 }, laser: { len: 17, w: 0.7, dmg: 16, arc: 150, tell: 0.7 },
     moves: {
       cuts: [{ a: "windup", t: 0.5, blade: { dmg: 12, range: 3, arc: 130 } }, { a: "sweep", t: 0.4, blade: { dmg: 12, range: 3, arc: 150 }, rec: 0.7 }],

@@ -3,7 +3,7 @@ import { createRng } from "../core/rng.js";
 import { computeStats } from "../core/loot.js";
 import { ROOM_CLEAR_MOTES, ALTAR, OFFERS, LUCKY_FREE, cacheMotes, moteDrop, perkPrice, copiesOf, rerollCost, rollOffers } from "../core/meta.js";
 import { PERKS, perksFor } from "../core/loot.js";
-import { BOSSES, isBoss } from "../core/combat.js";
+import { BOSSES, ELITE, isBoss, eliteRoll } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
 import { coopScale, reviveStep, REVIVE } from "../core/coop.js";
 import { worldScale, runTokensChain } from "../core/chain.js";
@@ -19,7 +19,7 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // the kits (as many as players) and shows only the kit of the host's room; a sim closes when its last player leaves.
 // A sim's state: "fight" (doors shut until the last enemy falls) | "clear" | "boss". The run's own state is that of the
 // host's room, or "choose" (the solo Blood altar dialog is open, the simulation pauses) | "victory" | "dead".
-// Events: "room" (room def: the host changed room), "end" ({ won, motesEarned, tokens }), "kill" (the kind),
+// Events: "room" (room def: the host changed room), "elite" (what the elites new to this run do, room id), "end" ({ won, motesEarned, tokens }), "kill" (the kind),
 // "sound" (name: "door" | "pickup" | "boss", room id), "altar" (player id: co-op), "waiting" (player id, ids of
 // players not yet in the boss room).
 // Motes (motesEarned) are the run's wallet: drops, room clears, the Mote cache and the altar fill it, the shop spends it.
@@ -36,7 +36,8 @@ const INSET = 1.5, REACH = 0.9, R = 0.4, W = 9, D = 6, GAP_HALF = 1.2;
 // Endless: the worlds go round again and again, harder each time, until the players fall.
 export function createRun({ seed, def, worlds = [def], hero, kits, quality, boons = [], guests = [], endless = false, fxFor = (id, kit) => kit.fx }) {
   const rng = createRng(seed);
-  let w = 0, rooms, startId, bossId, depth, visited, cleared, bossDown;
+  const told = new Set(); // elite twists the players have been told about
+  let w = 0, fights = 0, rooms, startId, bossId, depth, visited, cleared, bossDown;
   // World w's floor: the first comes from the run rng (as before chaining), later ones from their own seed.
   const loadFloor = () => {
     ({ rooms, startId, bossId } = generateFloor(w === 0 ? rng : createRng(seed + w * 104729)));
@@ -194,7 +195,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
         if (players.every((p) => p.hero.dead)) return end(false);
       } else if (hero.dead) return end(false);
       for (const sim of sims.values()) {
-        if (sim.state !== "fight" || sim.kit.enemies.list().length) continue; // after the last death animation
+        if (sim.state !== "fight" || sim.kit.enemies.list().length || sim.kit.enemies.bursts.length) continue; // after the last death animation
         cleared.add(sim.id);
         for (const d of sim.room.doors) d.open();
         for (const p of players) pay(p, ROOM_CLEAR_MOTES * worldScale(w).motes);
@@ -224,7 +225,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       const kind = k.kind; // k is reused by enemies.js: read it now
       const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
       self.kills++;
-      for (const q of isBoss(kind) ? players : [p]) pay(q, moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes)); // a boss pays everyone
+      for (const q of isBoss(kind) ? players : [p]) pay(q, moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes * k.motes)); // a boss pays everyone
       const R = p.hero.stats.reaperDmg;
       if (R && !isBoss(kind)) { // Reaper: the slain burst into their neighbours; a burst that kills bursts again
         const x = k.x, z = k.z;
@@ -346,7 +347,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
   // at health for the players inside; whoever joins later adds one more and raises everyone's health.
   const spawnFar = (sim, n, from) => {
     const pts = sim.room.spawnPoints, far = pts.filter((q) => Math.hypot(q.x - from.x, q.z - from.z) >= 5), use = far.length >= n ? far : pts;
-    for (let i = 0; i < n; i++) sim.kit.enemies.spawnSlot(rng.pick(def.enemies), use[i % use.length].x, use[i % use.length].z); // a bat slot is 3 bats
+    for (let i = 0; i < n; i++) sim.kit.enemies.spawnSlot(rng.pick(def.enemies), use[i % use.length].x, use[i % use.length].z, sim.rollElite); // a bat slot is 3 bats
   };
   const hpFor = (n) => coopScale(n).hpMul * worldScale(w).hpMul;
   function join(sim, p) {
@@ -376,7 +377,11 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     else if (cur.type === "combat" && !cleared.has(id)) {
       for (const d of sim.room.doors) d.close();
       sim.kit.enemies.hpMul = hpFor(1);
+      if (fights++ > 0) sim.rollElite = eliteRoll(rng, w); // spare the first fight, including late joins
       spawnFar(sim, Math.min(2 + depth.get(id), quality === "low" ? 5 : 7) + worldScale(w).extra, p.hero);
+      const fresh = [...new Set(sim.kit.enemies.list().map((e) => e.elite))].filter((t) => t && !told.has(t));
+      for (const t of fresh) told.add(t);
+      if (fresh.length) emit("elite", fresh.map((t) => ELITE.text[t]).join(". "), id);
       sim.state = "fight";
     } else if (cur.type === "boss") {
       for (const d of sim.room.doors) d.close(); // one way: out only through the rift
@@ -398,7 +403,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
   for (const p of players) {
     p.hero.onEcho = (x, z, f) => p.sim?.kit.decoys?.spawn(x, z, f); // Echo Step: any player's dash leaves a ghost
     restat(p);
-    p.hero.harm = 1;
+    p.hero.harm = worldScale(w).dmgMul;
     p.hero.anchor = p.boons.includes("second_anchor") ? 1 : 0;
   }
   // The host's wallet and shop stay readable on the run itself (HUD, shop, tests).

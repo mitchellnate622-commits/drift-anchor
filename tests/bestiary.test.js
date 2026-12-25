@@ -29,7 +29,7 @@ test("the save keeps a clean bestiary", () => {
 test("sheet health is the real number, with plain blade hits", () => {
   assert.deepEqual([mobHp("knight"), mobHits("knight")], [40, 4]);
   assert.deepEqual([mobHp("bat"), mobHits("bat")], [8, 1]);
-  assert.deepEqual([mobHp("deep_maw"), mobHits("deep_maw")], [450, 38]);
+  assert.deepEqual([mobHp("deep_maw"), mobHits("deep_maw")], [630, 53]);
 });
 
 test("Mob Info hits count the picked hero's first hit", async () => {

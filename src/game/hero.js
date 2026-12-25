@@ -66,7 +66,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     onDash: null, // (x, z, facing) when a dash starts
     onSwing: null, // (combo) when a swing starts
     onClash: null, // () when a blow is met blade on blade
-    harm: 1, // what enemies deal is multiplied by this (Endless, further in)
+    harm: 1, // worldScale sets this for every world
     onAnchor: null, // () when Second Anchor saves the hero
     anchor: 0, // Second Anchor saves left (the run sets it from its boons)
     anim, pose,
