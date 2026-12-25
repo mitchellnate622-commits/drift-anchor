@@ -5,13 +5,13 @@ import { KIT_IDS } from '../src/core/combat.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !~ ${b}`);
 
-test('39 distinct perks: 19 for everyone, 2 for each hero, no two doing the same thing (Seer\'s Lens and Iron Skin once-only)', () => {
+test('39 distinct perks: 19 for everyone, 2 for each hero, no two doing the same thing (Seer\'s Lens, Iron Skin and Thick once-only)', () => {
   const all = PERKS.filter((p) => !p.kit);
   assert.equal(all.length, 19);
   for (const k of KIT_IDS) assert.deepEqual([PERKS.filter((p) => p.kit === k).length, perksFor(k).length], [2, 21], k);
   for (const x of PERKS) assert.ok(x.id && x.name && x.text && typeof x.apply === 'function');
   assert.equal(new Set(PERKS.map((p) => p.id)).size, 39);
-  assert.deepEqual(PERKS.filter((p) => p.unique).map((p) => p.id).sort(), ['iron_skin', 'seer']);
+  assert.deepEqual(PERKS.filter((p) => p.unique).map((p) => p.id).sort(), ['iron_skin', 'seer', 'thick']);
   const rarity = (r) => all.filter((p) => p.rarity === r).map((p) => p.id).sort();
   assert.deepEqual(rarity('common'), ['last_stand', 'magnet', 'quickstep', 'second_wind', 'spite', 'thick', 'thread', 'ward', 'whetstone']);
   assert.deepEqual(rarity('rare'), ['chain', 'coil', 'ember', 'executioner', 'iron_skin', 'keen', 'lens', 'reach', 'seer', 'trail']);
@@ -32,12 +32,12 @@ test('Quickstep is +10% move speed a stack, additive', () => close(computeStats(
 test('chain, thread, ward, coil', () => {
   const s = computeStats({ chain: 2, thread: 3, ward: 2, coil: 2 });
   close(s.arcChance, 0.16); assert.equal(s.arcTargets, 3);
-  assert.equal(s.healOnHit, 3); assert.equal(s.maxHp, 140); close(s.attackSpeedMul, 1.2);
+  assert.equal(s.leechKills, 6); assert.equal(s.maxHp, 140); close(s.attackSpeedMul, 1.2);
   assert.equal(computeStats({ chain: 20 }).arcChance, 1);
 });
 test('perks stack and compound', () => {
   const s = computeStats({ lens: 2, thick: 2, whetstone: 2, reach: 1, ember: 1, trail: 1, second_wind: 4 });
-  close(s.skillCdMul, 0.85 ** 2); close(s.damageTakenMul, 0.81); close(s.damageMul, 1.3);
+  close(s.skillCdMul, 0.85 ** 2); assert.equal(s.thick, true); close(s.damageMul, 1.3);
   close(s.rangeMul, 1.2); close(s.burnChance, 0.2); assert.equal(s.dashTrail, true);
   assert.equal(s.maxHp, 100);
 });
@@ -65,7 +65,7 @@ test('the new perks, per stack', () => {
 test('the new boons', () => {
   const g = computeStats({ ward: 1, whetstone: 1 }, ['glass_cannon']);
   close(g.damageMul, 2.3); // double what the perks add too
-  assert.equal(g.maxHp, 70);
+  assert.equal(g.maxHp, 80); // half of 5, rounded up, and 1
   const o = computeStats({ lens: 1 }, ['overcharge']);
   close(o.skillCdMul, 0.7 * 0.85); assert.equal(o.overcharge, true);
   assert.equal(computeStats({}, ['meteor_fall']).meteorDmg, 20);
@@ -73,10 +73,10 @@ test('the new boons', () => {
 });
 
 test('each hero sets its own base health and speed; perks and boons apply on top', () => {
-  assert.equal(computeStats({}, [], 'archer').maxHp, 85);
+  assert.equal(computeStats({}, [], 'archer').maxHp, 80);
   close(computeStats({}, [], 'rogue').moveSpeed, 5.75);
-  assert.equal(computeStats({}, [], 'spear').maxHp, 115);
-  assert.equal(computeStats({}, ['glass_cannon'], 'spear').maxHp, 58); // half the hero's own health
+  assert.equal(computeStats({}, [], 'spear').maxHp, 120);
+  assert.equal(computeStats({}, ['glass_cannon'], 'spear').maxHp, 60); // half the hero's own health
   assert.equal(computeStats({ ward: 1 }, [], 'rogue').maxHp, 100);
   close(computeStats({ quickstep: 1 }, [], 'rogue').moveSpeed, 6.25);
   assert.deepEqual(computeStats({}, [], 'nobody'), BASE_STATS); // an unknown hero is the Wanderer

@@ -172,9 +172,11 @@ test("the Werewolf rushes from enemy to enemy; a full Rage meter lets the beast 
   hits.length = 0; h.hp = 50;
   run(1.2, [], ["attack"]);
   assert.ok(hits.length && hits.every((x) => x[1] === 11 || x[1] === 21), JSON.stringify(hits)); // half again as hard
-  assert.ok(h.hp > 50, "a heal a hit");
-  const hp = h.hp; h.hit(20);
-  assert.equal(Math.round(hp - h.hp), 12);
+  assert.equal(h.hp, 50);
+  h.slain();
+  assert.equal(h.hp, 60, "it feeds on what it defeats");
+  h.hit(20);
+  assert.equal(h.hp, 50, "a big hit costs it half");
   run(10);
   assert.equal(h.beastT, 0);
   h.reset(computeStats({}, [], "wolf"));
@@ -185,7 +187,7 @@ test("Maul: a low rush, untouchable on the way; five bites and a throw; when the
   const { h, hits, run } = setup("wolf", [[0, 5.5]]);
   run(0.1, ["skill"]);
   h.hit(30);
-  assert.ok(h.hp === 105 && h.y === 0 && h.z > 1.5, "along the ground, no leap");
+  assert.ok(h.hp === 100 && h.y === 0 && h.z > 1.5, "along the ground, no leap");
   run(1.2);
   assert.deepEqual(hits.map((x) => x[1]), [6, 6, 6, 6, 6, 14]);
   assert.equal(h.rage, 10);

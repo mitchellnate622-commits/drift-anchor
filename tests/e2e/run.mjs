@@ -270,33 +270,27 @@ const scenarios = {
     await g(() => window.__game.killAll());
     await page.waitForFunction(() => window.__game.run.riftOpen(), null, { timeout: 5000 });
   },
-  // The newer perks and boons in play, and the Rift Wings: Leech Thread heals per enemy hit, Iron Skin takes the
+  // The newer perks and boons in play, and the Rift Wings: Leech Thread feeds on the defeated, Iron Skin takes the
   // first hit of a room, Spite and Meteor Fall burst around the hero, Reaper chains a kill, Overcharge holds a second charge.
   async perks2(page, h) {
     await h.waitReady();
     const g = (f, a) => page.evaluate(f, a), me = () => g(() => window.__game.hero());
     const hpOf = () => g(() => window.__game.enemies().filter((e) => e.hp > 0).map((e) => e.hp));
-    const base = { healOnHit: 0, healMax: 0, ironSkin: false, spiteDmg: 0, meteorDmg: 0, reaperDmg: 0, overcharge: false, jumps: 1 };
+    const base = { leechKills: 0, ironSkin: false, spiteDmg: 0, meteorDmg: 0, reaperDmg: 0, overcharge: false, jumps: 1 };
     const fresh = (stats) => g((st) => { const G = window.__game; G.clearAll(); G.godMode(false); for (const [k, v] of Object.entries(st)) G.setStat(k, v); G.placeHero(0, 0, 0); }, { ...base, ...stats });
     const swing = async () => { await page.mouse.down(); await page.waitForTimeout(120); await page.mouse.up(); await page.waitForTimeout(450); };
     await page.mouse.move(448, 120);
 
-    // Leech Thread: one sweep through 3 knights heals 3.
-    await fresh({ healOnHit: 1, healMax: 4 });
-    await g(() => { const G = window.__game; G.hurt(30); for (const x of [-0.7, 0, 0.7]) G.spawnAt("knight", x, 1.2); });
-    await page.waitForTimeout(1000); // room for a second's worth of healing
+    // Leech Thread: every 3rd enemy defeated here gives back half a heart.
+    await fresh({ leechKills: 3 });
+    await g(() => { const G = window.__game; G.hurt(30); for (const x of [-0.7, 0, 0.7]) G.spawnAt("knight", x, 1.2); G.setEnemyHp("knight", 5); });
     const hp0 = (await me()).hp;
     await swing();
-    const hp1 = (await me()).hp, hit = (await hpOf()).filter((v) => v < 40).length;
-    assert(hit === 3 && hp1 === hp0 + 3, `Leech heals 1 per enemy hit (${hit} hit: ${hp0} -> ${hp1})`);
-    await h.shot("perks-leech");
-    // No healing off a hit that does nothing: a Burrower underground is immune.
-    await fresh({ healOnHit: 3, healMax: 9 });
-    await g(() => { const G = window.__game; G.hurt(30); G.spawnAt("burrower", 0, 1.2); });
     await page.waitForTimeout(200);
-    const b0 = (await me()).hp;
-    await swing(); await swing();
-    assert((await me()).hp === b0, `no Leech off an immune enemy (${b0} -> ${(await me()).hp})`);
+    const hp1 = (await me()).hp;
+    assert(hp1 === hp0 + 10, `Leech Thread gives half a heart back (${hp0} -> ${hp1})`);
+    await h.shot("perks-leech");
+    await page.waitForTimeout(800); // the last hit's mercy
 
     // Iron Skin: the first hit in a room does nothing, the second lands; a new room brings it back.
     await fresh({ ironSkin: true });
@@ -305,6 +299,7 @@ const scenarios = {
     const i1 = (await me()).hp;
     await g(() => window.__game.hurt(10));
     const i2 = (await me()).hp;
+    await page.waitForTimeout(800);
     await g(() => { window.__game.placeHero(0, 0, 0); window.__game.hurt(10); });
     const i3 = (await me()).hp;
     assert(i1 === i0 && i2 === i0 - 10 && i3 === i2, `Iron Skin once per room (${i0} ${i1} ${i2} ${i3})`);

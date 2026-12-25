@@ -1,4 +1,4 @@
-import { heartQuarters } from "./core/hearts.js";
+import { HEART, heartHalves, heartText } from "./core/hearts.js";
 import { BINDABLE, keyLabel } from "./core/keys.js";
 import { PERKS } from "./core/loot.js";
 import { BOONS, MAX_BOONS, FAVOR, boonsFor } from "./core/meta.js";
@@ -21,7 +21,7 @@ const hud = document.getElementById("hud");
 const overlay = document.getElementById("overlay");
 const menuEl = document.getElementById("menu");
 const corner = el("div", "hud-tl run-only");
-const hpBar = el("div", "hearts"); // one .heart per 20 health, filled by quarters (core/hearts.js)
+const hpBar = el("div", "hearts"); // filled by halves (core/hearts.js)
 hpBar.setAttribute("role", "img");
 const motesEl = el("div", "motes"), itemsEl = el("div", "items");
 const meterEl = el("div", "meter"), meterFill = el("i"); // the Werewolf's Rage
@@ -66,11 +66,12 @@ export function updateHud({ hero, keys, motes, perks, perksRev, shopOk, note = "
   const hpI = Math.ceil(hp);
   if (hpBar._hp !== hpI || hpBar._max !== maxHp) { // only when health changes: no per-frame work
     hpBar._hp = hpI; hpBar._max = maxHp;
-    const q = heartQuarters(hpI, maxHp);
+    const q = heartHalves(hpI, maxHp);
     while (hpBar.children.length < q.length) hpBar.append(el("span", "heart"));
     while (hpBar.children.length > q.length) hpBar.lastChild.remove();
-    for (let i = 0; i < q.length; i++) if (hpBar.children[i].dataset.q !== String(q[i])) hpBar.children[i].dataset.q = q[i];
-    hpBar.setAttribute("aria-label", `Health ${Math.max(0, hpI)} of ${maxHp}`);
+    for (let i = 0; i < q.length; i++) if (hpBar.children[i].dataset.q !== String(q[i])) { const h = hpBar.children[i]; h.classList.toggle("lost", h.dataset.q > q[i]); h.dataset.q = q[i]; }
+    hpBar.classList.toggle("last", hpI > 0 && hpI <= HEART);
+    hpBar.setAttribute("aria-label", `${hpI > 0 ? heartText(hpI) : "No hearts"} of ${maxHp / HEART}`);
   }
   const m = hero.meter;
   if (meterEl.hidden !== !m) meterEl.hidden = !m;
@@ -279,9 +280,9 @@ function dialog(kind, title, lines, choices, opts) {
   return p;
 }
 
-// The Blood altar. can: the hero has more than 20 health; otherwise the offer shows disabled. Resolves "pay" or null.
-export const showAltar = ({ can }) => dialog("altar", "Blood altar", ["Offer 20 health for 15 Motes.", ...(can ? [] : ["You need more than 20 health."])], [
-  { label: "Offer 20 health", text: "+15 Motes", value: "pay", disabled: !can },
+// The Blood altar. can: the hero has more than one heart; otherwise the offer shows disabled. Resolves "pay" or null.
+export const showAltar = ({ can }) => dialog("altar", "Blood altar", ["Offer 1 heart for 15 Motes.", ...(can ? [] : ["You need more than one heart."])], [
+  { label: "Offer 1 heart", text: "+15 Motes", value: "pay", disabled: !can },
   { label: "Leave", value: null },
 ]);
 
@@ -438,7 +439,7 @@ export function showHeroes(current, onPick, colors, onColor) {
     });
     art.replaceChildren(spin(`hero:${shown}:${colors[shown] ?? 0}`, 150, 170), dots, el("small", "", COLORS[shown][colors[shown] ?? 0].name));
     info.replaceChildren(el("h2", "", k.name));
-    for (const [label, v] of [["Health", String(k.hp)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text], ...k.extra.map((s, i) => [`Skill ${i + 2}`, s.text])]) {
+    for (const [label, v] of [["Hearts", String(k.hp / HEART)], ["Speed", SPEED(k.move)], ["Attack", k.text], ["Skill", k.skill.text], ...k.extra.map((s, i) => [`Skill ${i + 2}`, s.text])]) {
       const r = el("div", "stat");
       r.append(el("span", "", label), el("b", "", v));
       info.append(r);

@@ -1,3 +1,4 @@
+import { hitCost } from "./hearts.js";
 export const HERO = { dashDist: 4, dashTime: 0.18, iframes: 0.25, dashCd: 2 };
 // at: blades clash when a hero's swing and an enemy's blow land together: the share of a swing on each side of its hit that
 // meets it. glance: the share of a blow that gets through the Spear's spin.
@@ -32,7 +33,7 @@ export const RIFT_BLADE = { combo: [12, 12, 20], swing: 0.45, comboWindow: 0.65,
 export const KITS = {
   wanderer: { id: "wanderer", name: "The Wanderer", role: "Balanced blade", weapon: "Rift Blade", hp: 100, move: 1, melee: RIFT_BLADE,
     skill: { kind: "spin", ...RIFT_BLADE.skill, text: "Spin slash: 25 to everything within 3 m." }, text: "Three heavy two-handed slashes, the last one hardest." },
-  archer: { id: "archer", name: "The Archer", role: "Ranged, keep moving", weapon: "bow", hp: 85, move: 1,
+  archer: { id: "archer", name: "The Archer", role: "Ranged, keep moving", weapon: "bow", hp: 80, move: 1,
     shot: { dmg: 8, every: 0.35, range: 14, speed: 26, pierceEvery: 3 },
     skill: { kind: "rain", name: "Arrow Rain", dmg: 30, radius: 3, delay: 0.35, range: 14, cd: 7, text: "Arrow Rain: 30 to everything in a 3 m circle at your target." },
     text: "An arrow at your target every 0.35 s, up to 14 m away. Every third one goes through." },
@@ -42,40 +43,40 @@ export const KITS = {
     text: "A quick four-hit dagger combo. Hits from behind deal double." },
   // tip: a thrust that lands with its last stretch (more than `from` m off) deals `mul` as much. The spear itself can be
   // thrown (kind lance): it sticks for `stay` s, then flies back; pressed again, the hero leaps to it.
-  spear: { id: "spear", name: "The Spear", role: "Long reach, throw and leap", weapon: "spear", hp: 115, move: 1,
+  spear: { id: "spear", name: "The Spear", role: "Long reach, throw and leap", weapon: "spear", hp: 120, move: 1,
     melee: { combo: [12, 12, 16, 26], swing: 0.46, comboWindow: 0.7, range: [3.2, 3.2, 2.8, 3.4], arcDeg: [40, 40, 200, 60], tip: { from: 2.1, mul: 1.4 } },
     skill: { kind: "lance", name: "Spear Throw", dmg: 28, dist: 9, speed: 26, stay: 2.5, back: 20, rush: 24, radius: 2.6, land: 24, width: 1.1, cd: 10,
       text: "Spear Throw: 28 to everything in its path. Then press Skill again to leap to it (24 on the way, 24 where you land), or attack to call it back for 20." },
     text: "Two thrusts, a wide sweep, then an overhead blow. Hits with the tip, over 2 m away, deal 40% more." },
   // step: each blow steps in up to so far. rising: Attack out of a dash is an uppercut that launches; tapped, not held, it
   // is the lightning one. juggle: what is in the air takes `mul`, and each blow keeps it up (v m/s, `max` times).
-  monk: { id: "monk", name: "The Martial Artist", role: "Launch, juggle, finish", weapon: "fists", hp: 115, move: 1.08,
+  monk: { id: "monk", name: "The Martial Artist", role: "Launch, juggle, finish", weapon: "fists", hp: 120, move: 1.08,
     melee: { combo: [8, 8, 9, 10, 20], swing: 0.28, comboWindow: 0.55, range: 1.9, arcDeg: 110, step: 1.4, flow: { per: 0.05, max: 5 },
       rising: { after: 0.35, dmg: 20, zap: 34, range: 2.4, arcDeg: 100, v: 8.2, jump: 8, n: 2, solid: 1.4 }, juggle: { mul: 1.5, v: 4.2, max: 7 } },
     skill: { kind: "sweep", name: "Reaping Sweep", dmg: 14, radius: 2.7, hold: 1.2, cd: 5, text: "Reaping Sweep: two low spinning kicks, 14 each within 2.7 m. Whatever they catch is tripped for 1.2 s." },
     text: "Dash, then attack: an uppercut that launches (20). Tap Attack instead of holding it and it strikes with lightning (34). Enemies in the air take 50% more. Each hit adds Flow: +5% speed, up to 5, halved when you're hit." },
-  marksman: { id: "marksman", name: "The Marksman", role: "Slow, heavy shots", weapon: "rifle", hp: 90, move: 0.95,
+  marksman: { id: "marksman", name: "The Marksman", role: "Slow, heavy shots", weapon: "rifle", hp: 80, move: 0.95,
     shot: { dmg: 24, every: 0.9, range: 18, hitscan: true, far: { dist: 8, mul: 1.25 } },
     skill: { kind: "rocket", name: "Rocket Launcher", dmg: 70, radius: 3, speed: 17, delay: 0.25, pose: 0.7, kick: 0.5, cd: 8, text: "Rocket Launcher: a rocket that blows up for 70 in a 3 m blast on the first thing it meets." },
     text: "A heavy shot every 0.9 s that goes through every enemy in a line. +25% damage past 8 m." },
   // iai: a blade left alone for `after` s is sheathed, and its next cut is the draw: one long heavy slash with a step in.
-  samurai: { id: "samurai", name: "The Samurai", role: "Patience, then one cut", weapon: "katana", hp: 95, move: 1,
+  samurai: { id: "samurai", name: "The Samurai", role: "Patience, then one cut", weapon: "katana", hp: 100, move: 1,
     melee: { combo: [11, 11, 18], swing: 0.4, comboWindow: 0.6, range: 2.3, arcDeg: 110, iai: { after: 1.2, dmg: 34, range: 3.6, arcDeg: 150, lunge: 9 } },
     skill: { kind: "guard", name: "Still Water", dmg: 45, radius: 4, miss: 20, missRadius: 3, time: 0.9, cd: 8, text: "Still Water: a 0.9 s stance. A blow that lands on it is turned aside and answered with 45 to everything within 4 m; if none comes, a lighter cut of 20." },
     text: "Three quick cuts. Hold back for 1.2 s and the blade is sheathed: your next cut is a long draw for 34." },
   // spells: the shots take turns. fire burns, frost slows for `slow` s, spark jumps to another enemy for `jump`.
-  mage: { id: "mage", name: "The Mage", role: "Three elements in turn", weapon: "staff", hp: 75, move: 1,
+  mage: { id: "mage", name: "The Mage", role: "Three elements in turn", weapon: "staff", hp: 80, move: 1,
     shot: { dmg: 10, every: 0.5, range: 12, speed: 16, spells: ["fire", "frost", "spark"], slow: 2, jump: 8 },
     skill: { kind: "well", name: "Gravity Well", dmg: 40, radius: 4.5, blast: 3, time: 1.1, pull: 4.5, range: 10, cd: 9, text: "Gravity Well: drags enemies within 4.5 m together, then bursts for 40." },
     text: "Orbs that take turns: fire burns, frost slows, spark jumps to another enemy." },
   // volt: the combo's last blow jumps on as lightning to `n` more. Overclock: `haste` faster, everyone else slowed.
-  cyborg: { id: "cyborg", name: "The Cyborg", role: "Steel over flesh", weapon: "arm blades", hp: 105, move: 1.04,
+  cyborg: { id: "cyborg", name: "The Cyborg", role: "Steel over flesh", weapon: "arm blades", hp: 100, move: 1.04,
     melee: { combo: [9, 9, 10, 18], swing: 0.32, comboWindow: 0.55, range: 2.1, arcDeg: 120, volt: { dmg: 9, n: 2 } },
     skill: { kind: "clock", name: "Overclock", dmg: 12, radius: 3, time: 3, range: 14, haste: 0.4, cd: 11, text: "Overclock: a pulse for 12, then for 3 s every enemy within 14 m moves at half speed while you move and strike 40% faster." },
     text: "Blades that fold out of both arms, four quick cuts. The last one jumps on as lightning to 2 more enemies for 9." },
   // A rush: each claw strike leaps up to `step` m (at `stepV` m/s) onto an enemy up to `pull` m away; the third gives back a
   // dash. rage: how much of the meter (to 100) a strike, the third one and being hurt fill; it quickens him up to `per`.
-  wolf: { id: "wolf", name: "The Werewolf", role: "Rush in, tear apart", weapon: "claws", hp: 105, move: 1.1,
+  wolf: { id: "wolf", name: "The Werewolf", role: "Rush in, tear apart", weapon: "claws", hp: 100, move: 1.1,
     melee: { combo: [7, 7, 14], swing: 0.3, comboWindow: 0.6, range: 1.8, arcDeg: 120, step: 3.4, stepV: 26, pull: 5.2, hunt: true, rage: { hit: 2, end: 4, hurt: 8, per: 0.12 } },
     skill: { kind: "maul", name: "Maul", dmg: 6, bites: 5, every: 0.12, fling: 14, radius: 2, range: 8, speed: 26, rage: 2, cd: 6,
       text: "Maul: rush low along the ground at an enemy up to 8 m away, seize it, tear it 5 times for 6, then hurl it down for 14 to everything within 2 m. If it dies, you go for the next." },
@@ -97,8 +98,8 @@ extra("mage", { kind: "blink", label: "Blink", name: "Flame Step", dmg: 20, widt
 extra("mage", { kind: "ball", label: "Storm", name: "Ball Lightning", dmg: 7, speed: 2.6, time: 3, every: 0.3, range: 4, n: 2, cd: 12, text: "a slow ball of lightning that strikes the 2 nearest enemies within 4 m for 7, ten times." });
 extra("cyborg", { kind: "beam", label: "Cannon", name: "Arm Cannon", dmg: 42, range: 16, width: 0.7, wind: 0.3, kick: 0.8, cd: 8, text: "your arm opens and burns a line 16 m long, through everything, for 42." });
 extra("cyborg", { kind: "wire", label: "Wire", name: "Hook Wire", dmg: 14, range: 8, arcDeg: 80, n: 3, hold: 0.8, zip: 5, cd: 7, text: "hooks up to 3 enemies ahead within 8 m and reels them in for 14. What's too heavy to pull reels you in instead." });
-// rage: needs the full meter in place of a cooldown. The beast: `time` s, `mul` x the damage, `take` x the hurt, faster, a heal a hit.
-extra("wolf", { kind: "moon", label: "Unleash", name: "Blood Moon", rage: true, dmg: 20, radius: 4.5, hold: 0.8, time: 10, mul: 1.5, take: 0.6, haste: 0.25, heal: 1, cd: 1, text: "with a full Rage meter, let the beast out: a howl for 20 that stuns, then 10 s of 50% more damage, 25% more speed, 40% less damage taken, 1 health a hit and Maul twice as often." });
+// rage: needs the full meter in place of a cooldown. The beast: `time` s, `mul` x the damage, `take` x the hurt, faster, and `heal` half hearts for each enemy it defeats.
+extra("wolf", { kind: "moon", label: "Unleash", name: "Blood Moon", rage: true, dmg: 20, radius: 4.5, hold: 0.8, time: 10, mul: 1.5, take: 0.5, haste: 0.25, heal: 1, cd: 1, text: "with a full Rage meter, let the beast out: a howl for 20 that stuns, then 10 s of 50% more damage, 25% more speed, big hits cost you half, each enemy you defeat gives back half a heart, and Maul comes twice as often." });
 export const KIT_IDS = Object.keys(KITS);
 export const kitOf = (id) => KITS[id] ?? KITS.wanderer;
 export const perHit = (v, i) => (Array.isArray(v) ? v[i] : v); // a melee number for combo hit i
@@ -167,7 +168,7 @@ export const BOSS_GAP = 0.8; // time between moves, never a tell or a daze
 // only `crown` of each hit; stuck, the crown is cracked and it takes full damage.
 export const BOSSES = {
   hollow_regent: { id: "hollow_regent", name: "The Hollow Regent", hp: Math.round(600 * BOSS_HP), slam: { dmg: 20, radius: 3.5, cd: 4 * BOSS_GAP }, sweep: { dmg: 15, range: 5, cd: 6 * BOSS_GAP }, summonAt: 0.5, summon: 2, summonKind: "knight", moveCd: 3.5 * BOSS_GAP,
-    arena: { warn: 1, every: 0.8, dmg: 5, start: 8, end: 4.5, shrink: 12 },
+    arena: { warn: 1, every: 1.4, dmg: 5, start: 8, end: 4.5, shrink: 12, text: "The fire closes in: stay inside the ring!" },
     moves: {
       chain: [{ a: "sweep", t: 0.65, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "sweep", t: 0.5, blade: { dmg: 12, range: 4.2, arc: 160 } }, { a: "slam", t: 0.85, blade: { dmg: 18, range: 4.6, arc: 60 }, rec: 1.1 }],
       lunge: [{ a: "slam", t: 0.95, rush: 0.26, speed: 17, blade: { dmg: 16, range: 3, arc: 110 }, rec: 0.9 }],
@@ -176,13 +177,13 @@ export const BOSSES = {
     } },
   deep_maw: { id: "deep_maw", name: "The Deep Maw", hp: Math.round(450 * BOSS_HP), chase: 2.2 * BOSS_GAP, speed: 5, erupt: { dmg: 22, radius: 1.6, warn: 1.2 }, up: 4,
     spit: { n: 5, spread: 40, dmg: 8, speed: 10, tell: 0.8, at: [0.8, 2.4] }, crown: 0.25, dive: { time: 1.3, height: 4, dmg: 18, ring: 6, speed: 7 }, stuck: 3, summonAt: 0.5, summon: 2, summonKind: "bat",
-    arena: { warn: 1.2, every: 3.2, dmg: 14, radius: 1.4, extra: 2, x: 7.5, z: 4.5 },
+    arena: { warn: 1.2, every: 3.2, dmg: 14, radius: 1.4, extra: 2, x: 7.5, z: 4.5, text: "The roof is coming down: leave the rings!" },
     bite: { dmg: 16, range: 3.4, arc: 90, windup: 0.7, cd: 2.2 * BOSS_GAP }, rain: { n: 5, every: 0.35, dmg: 10, radius: 1.4, warn: 0.9 } },
   // The Goblin King: quick on his feet, hopping back out of swings. Two cleavers up close, bombs from afar (three at once
   // after he calls his goblins), and his moves: a flurry, a dizzying spin that comes after you, a pounce, a mad rush and
   // a vanishing trick that brings him out behind you.
   goblin_king: { id: "goblin_king", name: "Gnash, the Goblin King", hp: Math.round(620 * BOSS_HP), speed: 3.6, hop: 4 * BOSS_GAP, summonAt: 0.5, summon: 2, summonKind: "goblin", moveCd: 3.6 * BOSS_GAP,
-    arena: { warn: 1.3, every: 4, dmg: 13, len: 14, w: 1, offset: 0.5 },
+    arena: { warn: 1.3, every: 4, dmg: 13, len: 14, w: 1, offset: 0.5, text: "Burning lines cross the room: step off them!" },
     cutCd: 1.8 * BOSS_GAP, bombCd: 3.6 * BOSS_GAP, bombs: { dmg: 14, radius: 1.6, flight: 0.95 },
     moves: {
       cuts: [{ a: "windup", t: 0.5, blade: { dmg: 11, range: 2.7, arc: 130 } }, { a: "sweep", t: 0.36, blade: { dmg: 11, range: 2.7, arc: 150 }, rec: 0.55, back: true }],
@@ -197,7 +198,7 @@ export const BOSSES = {
   // Zero-Day: a blade for one arm, a cannon for the other. Cuts up close; its moves: a combo, three flash steps along lit
   // lines, a laser that sweeps the street (jump it; it overheats after, and is dazed), missiles and a shock landing.
   zero_day: { id: "zero_day", name: "Zero-Day, the Last Upgrade", hp: Math.round(700 * BOSS_HP), speed: 3.4, summonAt: 0.5, summon: 1, summonKind: "drone", moveCd: 4.5 * BOSS_GAP, cutCd: 2 * BOSS_GAP,
-    arena: { warn: 1.3, every: 3.6, dmg: 14, n: 6, len: 12, w: 3 },
+    arena: { warn: 1.3, every: 3.6, dmg: 14, n: 6, len: 12, w: 3, text: "The street lights up in strips: step off them, or jump!" },
     lane: { len: 9, w: 1.3 }, laser: { len: 17, w: 0.7, dmg: 16, arc: 150, tell: 0.7 },
     moves: {
       cuts: [{ a: "windup", t: 0.5, blade: { dmg: 12, range: 3, arc: 130 } }, { a: "sweep", t: 0.4, blade: { dmg: 12, range: 3, arc: 150 }, rec: 0.7 }],
@@ -222,13 +223,14 @@ export const isBoss = (kind) => kind in BOSSES;
 export const launches = (e) => !e.flying && !isBoss(e.kind) && !heavy(e.kind); // can be knocked into the air
 export const aloft = (e) => !e.flying && e.y > 0.3; // in the air, and not on wings
 
-// ctx: the target's and the hero's health fractions, for Executioner and Last Stand (both in the damageMul bracket).
+// ctx: the target's health fraction and whether the hero is on the last heart, for Executioner and Last Stand (both in the
+// damageMul bracket).
 // The blade's height band: a flier hovering more than 0.5 m above the hero's feet is over a ground swing (it comes
 // down when it swoops); an air slash reaches 1 m above the feet. Ground enemies are always in reach.
 export const reachY = (e, heroY, air) => !e.flying || e.y - heroY <= (air ? 1 : 0.5);
 
 export function hitDamage(base, stats, rng, ctx = {}) {
-  const mul = stats.damageMul + (ctx.targetFrac < 0.3 ? stats.execMul ?? 0 : 0) + (ctx.heroFrac < 0.3 ? stats.lastStandMul ?? 0 : 0);
+  const mul = stats.damageMul + (ctx.targetFrac < 0.3 ? stats.execMul ?? 0 : 0) + (ctx.last ? stats.lastStandMul ?? 0 : 0);
   const burn = rng.next() < stats.burnChance; // both rolls always consumed
   const arc = rng.next() < stats.arcChance;
   const crit = stats.critChance > 0 && rng.next() < stats.critChance; // Keen Edge's roll only with Keen Edge
@@ -237,7 +239,7 @@ export function hitDamage(base, stats, rng, ctx = {}) {
 
 export function takeDamage(hp, dmg, stats, invulnerable) {
   if (invulnerable) return hp;
-  return Math.max(0, hp - Math.round(dmg * stats.damageTakenMul));
+  return Math.max(0, hp - hitCost(dmg, stats.thick));
 }
 
 export function inSwing(hero, target, range, arcDeg) {

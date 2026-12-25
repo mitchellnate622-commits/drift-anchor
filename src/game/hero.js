@@ -1,4 +1,5 @@
 import { makeHero, applyHeroPose, poseWings } from "../world/models.js";
+import { HEART, HALF, MERCY, halvesUp } from "../core/hearts.js";
 import { createPose, heroPose, copyPose, crossfade, strideStep, createSway, sway } from "../core/heroPose.js";
 import { HERO, JUMP, CLASH, kitOf, perHit, behind, hitDamage, takeDamage, inSwing, reachY, isBoss, heavy, launches, aloft } from "../core/combat.js";
 import { pickTarget, rayToWall, rayHits } from "../core/aim.js";
@@ -25,8 +26,8 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
   // Jump: vertical speed, feet on the floor or a block, jumps left in the air (Rift Wings), air slashes left this airtime.
   let vy = 0, onGround = true, airJumps = 0, airSwing = false, airSlashes = 1, lungeT = 0;
   let shieldCd = 0; // Bulwark: ready at <= 0
-  // Newer perks and boons: Iron Skin's hit this room; Leech, Spite and Meteor Fall wait for the enemy list in update.
-  let ironReady = true, leech = 0, sip = 0, sipLeft = 0, // sip: Leech Thread's heal, sipLeft: how much of it there is room for (healMax a second)
+  // Newer perks and boons: Iron Skin's hit this room; Spite and Meteor Fall wait for the enemy list in update.
+  let ironReady = true, fed = 0, mercyT = 0, // fed: enemies defeated toward Leech Thread's next half heart; mercyT: s left that nothing hurts (after a hit)
     spite = 0, meteor = false;
   // Kit state: the Rogue's sure backstab and Shadow Flurry ({ n: cuts left, t, seen: enemies cut this round }), the
   // Martial Artist's Flow, the Spear's leap to its thrown spear (chargeT), the Archer's and Mage's shot count, the
@@ -120,7 +121,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       charges = self.stats.dashCharges;
       swingT = swingDur = hitAt = 0; hitDone = true; combo = 0; sinceSwing = 9;
       backNext = iai = sheathed = false; flow = chargeT = shots = 0;
-      spite = leech = sip = 0; meteor = false; // nothing queued from the last run's final frame
+      spite = fed = mercyT = 0; meteor = false; // nothing queued from the last run's final frame
       extraCd.fill(0); beastT = 0; rage = self.stats.moonborn ? 50 : 0;
       skillCd = rushT = dashT = iT = hurtT = shieldCd = 0;
       for (let i = 0; i < mats.length; i++) mats[i].emissive.copy(emissive0[i]); // no hurt tint left from a death
@@ -131,6 +132,14 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       animate(0); // back to the idle pose, blade in hand
     },
     heal(n) { if (!self.dead) self.hp = Math.min(self.stats.maxHp, self.hp + n); },
+    // An enemy this hero defeated: Leech Thread counts it, the beast feeds on it.
+    slain() {
+      let halves = beastT > 0 ? moon.heal : 0;
+      if (self.stats.leechKills && ++fed >= self.stats.leechKills) { fed = 0; halves++; }
+      if (!halves || self.dead || self.hp >= self.stats.maxHp) return;
+      self.heal(halves * HALF);
+      FX?.healNumber?.(self.x, self.z);
+    },
     // Co-op: back up from downed with hp and a moment of i-frames.
     revive(hp) { letGo(); self.dead = false; self.hp = hp; anim.deathP = -1; iT = 1; },
     // Enemies call this. I-frames (dash) and god mode ignore it.
@@ -154,6 +163,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
         if (from.from === "enemy") { sendBack(from); return true; }
         dmg = Math.max(1, dmg * CLASH.glance);
       } else if (from && iT <= 0 && clash(from)) return;
+      if (mercyT > 0) return;
       if (self.bulwarkReady && !(iT > 0 || self.god)) { // Bulwark takes any one hit, before Second Anchor
         shieldCd = 10;
         self.onBulwark?.();
@@ -166,12 +176,12 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       if (!self.stats.unbroken) flow >>= 1; // half the Martial Artist's Flow is lost
       spite += self.stats.spiteDmg; // Spite: bursts around the hero in update, where the enemies are
       self.onHeroHit?.(self.hp - hp);
-      hurtT = HURT;
+      hurtT = HURT; mercyT = MERCY;
       anim.hurtT = 0;
       self.onSound?.("hurt");
       if (hp <= 0 && self.anchor > 0) { // Second Anchor: the killing blow leaves half health instead, once
         self.anchor = 0;
-        self.hp = Math.round(self.stats.maxHp / 2);
+        self.hp = halvesUp(self.stats.maxHp / 2);
         iT = ANCHOR_IFRAMES;
         self.onAnchor?.();
         return;
@@ -181,7 +191,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     },
     update(dt, input, cam, room, enemies, fx) {
       const s = self.stats;
-      iT -= dt; skillCd -= beastT > 0 ? 2 * dt : dt; extraCd[0] -= dt; extraCd[1] -= dt; backT -= dt; castAge += dt; rushT -= dt; dashAge += dt; sinceSwing += dt; shieldCd -= dt;
+      iT -= dt; mercyT -= dt; skillCd -= beastT > 0 ? 2 * dt : dt; extraCd[0] -= dt; extraCd[1] -= dt; backT -= dt; castAge += dt; rushT -= dt; dashAge += dt; sinceSwing += dt; shieldCd -= dt;
       charges = Math.min(s.dashCharges, charges + dt / HERO.dashCd);
       fall(dt, room); // first, so a hero downed in the air still drops
       if (self.dead || anim.victoryP >= 0) { obj.position.y = self.y; return animate(dt); } // pose only: death and victory play under the end dialog
@@ -412,10 +422,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       if (clockT > 0 || beastT > 0) tick(dt, list);
       if (lance) stepLance(dt, input);
 
-      // Leech Thread's heal, then Spite's and Meteor Fall's bursts (3 m and 2.5 m around the hero).
-      sipLeft = Math.min(self.stats.healMax, sipLeft + self.stats.healMax * dt);
-      if (sip) { const n = Math.min(sip, Math.floor(sipLeft)); sipLeft -= n; leech += n; sip = 0; }
-      if (leech) { self.heal(leech); fx.healNumber(self.x, self.z, leech); leech = 0; }
+      // Spite's and Meteor Fall's bursts (3 m and 2.5 m around the hero).
       const burst = (dmg, r, ground = false) => { // ground: a shockwave along the floor, flying enemies are above it
         const list = enemies.list();
         for (let j = list.length - 1; j >= 0; j--) { const e = list[j]; if (e.alive && !(ground && e.flying) && Math.hypot(e.x - self.x, e.z - self.z) <= r + e.radius) enemies.damage(e, dmg); }
@@ -1045,6 +1052,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     hurtT -= dt; // the red hurt tint, here so it also fades on the death screen
     for (let i = 0; i < mats.length; i++) {
       if (hurtT > 0) mats[i].emissive.setRGB(0.9, 0.12, 0.1);
+      else if (a.hurtT < MERCY && a.deathP < 0 && (a.hurtT * 7) % 1 < 0.5) mats[i].emissive.setRGB(0.45, 0.42, 0.5); // blinking: nothing can hurt it yet
       else mats[i].emissive.copy(emissive0[i]);
     }
     skillT -= dt;
@@ -1107,16 +1115,15 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
 
   // One hit with item procs: burn from hitDamage, and an arc of 6 to up to arcTargets foes within 5 m.
   function strike(e, base, enemies, fx, burn = false) {
-    if (e.immune || e.y < -0.5) return 0; // underground: enemies.damage would ignore it, so no procs and no Leech
+    if (e.immune || e.y < -0.5) return 0; // underground: enemies.damage would ignore it, so no procs
     const J = kit.melee?.juggle;
     if (J && aloft(e)) { base *= J.mul + self.stats.juggleMul; E.launch?.(e, J.v, J.max); } // kept up in the air
-    if (beastT > 0) { base *= moon.mul; leech += moon.heal; }
+    if (beastT > 0) base *= moon.mul;
     if (perfectT) { base *= 1.5; perfectT = 0; } // the hit after a perfect dodge
-    const r = hitDamage(base, self.stats, rng, { targetFrac: e.hp / e.maxHp, heroFrac: self.hp / self.stats.maxHp });
+    const r = hitDamage(base, self.stats, rng, { targetFrac: e.hp / e.maxHp, last: self.hp <= HEART });
     enemies.damage(e, r.dmg, r.burn || burn);
     enemies.shove?.(e, e.x - pushAt.x, e.z - pushAt.z, r.dmg);
     if (tie?.foes.includes(e)) for (const o of tie.foes) if (o !== e && o.alive) { enemies.damage(o, Math.max(1, Math.round(r.dmg * tie.K.share))); if (!o.alive) killed = true; } // the Archer's ropes
-    sip += self.stats.healOnHit; // Leech Thread: per enemy hit, healed once per frame
     if (!e.alive) killed = true;
     if (!r.arc) return r.dmg;
     const list = enemies.list();

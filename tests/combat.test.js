@@ -24,9 +24,10 @@ test("burn rolls on burnChance", () => {
     assert.equal(hitDamage(10, S({ arcChance: 1 }), r).arc, true);
   }
 });
-test("takeDamage respects invulnerable and damageTakenMul, and floors at 0", () => {
+test("takeDamage: whole halves of a heart, none while invulnerable, never below 0", () => {
   assert.equal(takeDamage(50, 10, S(), true), 50);
-  assert.equal(takeDamage(50, 10, S({ damageTakenMul: 0.5 }), false), 45);
+  assert.deepEqual([5, 12, 14.9, 15, 22, 25].map((d) => 50 - takeDamage(50, d, S(), false)), [10, 10, 10, 20, 20, 30]);
+  assert.equal(takeDamage(50, 25, S({ thick: true }), false), 30);
   assert.equal(takeDamage(5, 100, S(), false), 0);
 });
 test("inSwing", () => {
@@ -92,14 +93,14 @@ test("the Deep Maw is hard but fair: a crowned 5-gem fan twice while up, then a 
   assert.ok((W.up + W.stuck) / cycle >= 0.4, `hittable ${((W.up + W.stuck) / cycle).toFixed(2)} of the cycle`);
 });
 
-test("hitDamage: Executioner below 30% target health, Last Stand below 30% own health, Keen Edge doubles", async () => {
+test("hitDamage: Executioner below 30% target health, Last Stand on the last heart, Keen Edge doubles", async () => {
   const { computeStats } = await import("../src/core/loot.js");
   const rng = (...v) => ({ next: () => v.shift() ?? 0.99 });
   const ex = computeStats({ executioner: 1 }), ls = computeStats({ last_stand: 1 }), kn = computeStats({ keen: 1 });
   assert.equal(hitDamage(10, ex, rng(), { targetFrac: 0.29 }).dmg, 14);
   assert.equal(hitDamage(10, ex, rng(), { targetFrac: 0.31 }).dmg, 10);
-  assert.equal(hitDamage(10, ls, rng(), { heroFrac: 0.29 }).dmg, 13);
-  assert.equal(hitDamage(10, ls, rng(), { heroFrac: 0.5 }).dmg, 10);
+  assert.equal(hitDamage(10, ls, rng(), { last: true }).dmg, 13);
+  assert.equal(hitDamage(10, ls, rng(), { last: false }).dmg, 10);
   const c = hitDamage(10, kn, rng(0.99, 0.99, 0.05));
   assert.equal(c.dmg, 20); assert.equal(c.crit, true);
   assert.equal(hitDamage(10, kn, rng(0.99, 0.99, 0.5)).crit, false);

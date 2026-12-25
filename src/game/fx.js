@@ -53,16 +53,16 @@ const glowMat = () => new THREE.ShaderMaterial({
 
 function digitAtlas() {
   const c = document.createElement("canvas");
-  c.width = 704; c.height = 64; // 0-9, then "+" (heals)
+  c.width = 768; c.height = 64; // 0-9, then "+" and a heart (heals)
   const g = c.getContext("2d");
   g.font = "bold 54px system-ui, sans-serif";
   g.textAlign = "center"; g.textBaseline = "middle";
   g.lineWidth = 8; g.strokeStyle = "#1a0f14"; g.fillStyle = "#ffffff";
-  for (let i = 0; i < 11; i++) { const t = i < 10 ? i : "+"; g.strokeText(t, i * 64 + 32, 34); g.fillText(t, i * 64 + 32, 34); }
+  for (let i = 0; i < 12; i++) { const t = i < 10 ? i : "+\u2665"[i - 10]; g.strokeText(t, i * 64 + 32, 34); g.fillText(t, i * 64 + 32, 34); }
   return new THREE.CanvasTexture(c);
 }
 
-// Damage digits as points into a 0-9 (and "+") atlas, always drawn on top.
+// Damage digits as points into the atlas, always drawn on top.
 const digitMat = () => new THREE.ShaderMaterial({
   uniforms: { halfH: pointScale, atlas: { value: digitAtlas() } },
   vertexShader: `
@@ -80,7 +80,7 @@ const digitMat = () => new THREE.ShaderMaterial({
     uniform sampler2D atlas;
     varying vec3 vColor; varying float vDigit, vAlpha;
     void main() {
-      vec4 t = texture2D(atlas, vec2((vDigit + gl_PointCoord.x) / 11.0, 1.0 - gl_PointCoord.y));
+      vec4 t = texture2D(atlas, vec2((vDigit + gl_PointCoord.x) / 12.0, 1.0 - gl_PointCoord.y));
       if (t.a < 0.05) discard;
       gl_FragColor = vec4(t.rgb * vColor, t.a * vAlpha);
     }`,
@@ -438,7 +438,7 @@ export function createFx(scene, caps, ghost = null) {
       flush(pGeom, 0); cards.end(); flush(dGeom, 0);
     },
     damageNumber(x, z, n, grey = false) { num(x, z, n, grey ? "grey" : false); }, // grey: a hit the target's armour mostly turned
-    healNumber(x, z, n) { num(x, z, n, true); }, // a green "+N" over the hero (Leech Thread)
+    healNumber(x, z) { num(x, z, 0, true); }, // a plus and a heart over the hero (Leech Thread)
     shared(k, ...a) { return this[k](...a); }, // co-op: the relay sends these to every player, the owner too
     burn(enemy) {
       if (enemy.burnFx && enemy.burnFx.e === enemy) { enemy.burnFx.t = 0; return; } // refresh, don't stack
@@ -455,8 +455,13 @@ export function createFx(scene, caps, ghost = null) {
       ring(x, z, r, 1, tmp.r, tmp.g, tmp.b);
     },
     boundary(r) {
-      // The ring's inner edge is the safe radius. Shade the dangerous side out to the corners.
-      for (let s = r; s < 11; s /= 0.9) ring(0, 0, s / 0.9, s === r ? 0.85 : 0.13);
+      // A wall of flames along the safe radius, the floor behind it glowing out to the corners.
+      for (let s = r; s < 11; s /= 0.9) ring(0, 0, s / 0.9, s === r ? 0.4 : 0.16);
+      const n = Math.round(r * 14);
+      for (let j = 0; j < n; j++) {
+        const a = (j / n) * Math.PI * 2, d = r + 0.12 + 0.3 * (j % 3), x = Math.sin(a) * d, z = Math.cos(a) * d;
+        if (Math.abs(x) < 8.8 && Math.abs(z) < 5.8) card(FIRE, x, 0, z, x, 0.75 + 0.3 * ((j * 7) % 5) / 4, z, 0.3, 1, 0.09, 0.005, 1, (j * 0.37) % 7);
+      }
     },
     warning(x, z, r, p, falling = false) {
       ring(x, z, r, 0.9);
@@ -686,12 +691,12 @@ export function createFx(scene, caps, ghost = null) {
           continue;
         }
         const digitsN = d.n >= 100 ? 3 : d.n >= 10 ? 2 : 1, count = digitsN + (d.heal === true ? 1 : 0), a = Math.min(1, (0.8 - d.t) * 4);
-        for (let j = 0, v = d.n; j < count; j++, v = Math.floor(v / 10)) { // right to left; a heal ends with its "+"
+        for (let j = 0, v = d.n; j < count; j++, v = Math.floor(v / 10)) { // right to left; a heal is a plus and a heart
           N.position[nd * 3] = d.x; N.position[nd * 3 + 1] = 1.9 + d.t * 1.2; N.position[nd * 3 + 2] = d.z;
-          if (d.heal === true) { N.color[nd * 3] = 0.45; N.color[nd * 3 + 1] = 1; N.color[nd * 3 + 2] = 0.55; }
+          if (d.heal === true) { N.color[nd * 3] = 1; N.color[nd * 3 + 1] = 0.22; N.color[nd * 3 + 2] = 0.28; }
           else if (d.heal) { N.color[nd * 3] = N.color[nd * 3 + 1] = N.color[nd * 3 + 2] = 0.6; }
           else { N.color[nd * 3] = 1; N.color[nd * 3 + 1] = 0.92; N.color[nd * 3 + 2] = 0.6; }
-          N.size[nd] = 0.55; N.digit[nd] = j < digitsN ? v % 10 : 10; N.offset[nd] = (count - 1) / 2 - j; N.alpha[nd++] = a;
+          N.size[nd] = 0.55; N.digit[nd] = d.heal === true ? 11 - j : v % 10; N.offset[nd] = (count - 1) / 2 - j; N.alpha[nd++] = a;
         }
       }
 

@@ -17,21 +17,34 @@ function setup(kind, perks, boons, foes) {
   const run = (t, press = () => [], on = ["attack"]) => { for (let i = 0; i < Math.round(t * 60); i++) h.update(1 / 60, { move: { x: 0, y: 0 }, held: new Set(on), pressed: new Set(press(i / 60)) }, cam, room, enemies, fx); };
   return { h, run, shots };
 }
-// Health won back in 3 s of Ball Lightning among three enemies.
-function healed(stacks) {
-  const { h, run } = setup("mage", { thread: stacks }, [], [[0, 2], [1, 2], [-1, 2]]);
-  let sum = 0;
-  const heal = h.heal;
-  h.heal = (n) => { sum += n; heal(n); };
-  h.hp = 1;
-  run(3, (t) => (t === 0 ? ["skill3"] : []));
-  return sum;
-}
 
-test("Leech Thread: many small hits can't outheal a fight, and more stacks still help", () => {
-  const one = healed(1), five = healed(5);
-  assert.ok(one >= 2 && one <= 7, `1 stack: ${one}`);
-  assert.ok(five > one && five <= 14, `5 stacks: ${five}`);
+test("Leech Thread: half a heart for every 8th enemy defeated, sooner with more stacks, never for a full row", () => {
+  const { h } = setup("rogue", { thread: 1 }, [], []);
+  h.hp = 40;
+  for (let i = 0; i < 7; i++) h.slain();
+  assert.equal(h.hp, 40);
+  h.slain();
+  assert.equal(h.hp, 50);
+  h.setStats(computeStats({ thread: 3 }, [], "rogue"));
+  for (let i = 0; i < 6; i++) h.slain();
+  assert.equal(h.hp, 60);
+  assert.equal(computeStats({ thread: 40 }).leechKills, 3);
+  h.hp = h.stats.maxHp;
+  for (let i = 0; i < 6; i++) h.slain();
+  assert.equal(h.hp, 80);
+});
+
+test("a hit costs whole halves and buys a moment's mercy", () => {
+  const { h, run } = setup("wanderer", {}, [], []);
+  h.hit(6); assert.equal(h.hp, 90, "never less than half a heart");
+  h.hit(20); assert.equal(h.hp, 90, "nothing hurts right after");
+  run(0.75, () => [], []);
+  h.hit(20); assert.equal(h.hp, 70);
+  run(0.75, () => [], []);
+  h.setStats(computeStats({ thick: 1 }));
+  h.hit(20); assert.equal(h.hp, 60, "Thick: a big hit costs half a heart less");
+  run(0.75, () => [], []);
+  h.hit(12); assert.equal(h.hp, 50, "and a small one what it always does");
 });
 
 test("the Spear's throw waits as long as Spinning Wall, Aftershock or not, however fast it is pressed", () => {

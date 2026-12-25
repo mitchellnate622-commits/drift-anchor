@@ -158,7 +158,7 @@ export function createEnemies(scene, quality = "low") {
       worm.body.castShadow = on;
       blobs.mesh.visible = !on;
     },
-    onKill: null,
+    onKill: null, onArena: null,
     onBossDead: null,
     onSound: null,
     hpMul: 1, by: null, puppet: false,
@@ -339,7 +339,10 @@ export function createEnemies(scene, quality = "low") {
         const e = list[i];
         if (e.alive && e.elite) fx?.elite(e.x, e.z, e.radius * 1.9, ELITE.colors[e.elite]);
         if (e.arena && !self.puppet && heroes.every((h) => h.dead)) e.arena = null;
-        if (e.alive && e.arena) drawArena(e, fx);
+        if (e.alive && e.arena) {
+          if (!e.told) { e.told = true; self.onArena?.(BOSSES[e.kind].arena.text); }
+          drawArena(e, fx);
+        }
         if (e.pose) for (let k = 0; k < 4; k++) out[k] = e.pose[k]; // puppet: the host's pose
         else enemyPose(e, simT, out);
         if (e.pose) { // and its flinch, from the flash the host sent

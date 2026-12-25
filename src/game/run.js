@@ -6,6 +6,7 @@ import { PERKS, perksFor } from "../core/loot.js";
 import { BOSSES, ELITE, isBoss, eliteRoll } from "../core/combat.js";
 import { buildRoom } from "../world/room.js";
 import { coopScale, reviveStep, REVIVE } from "../core/coop.js";
+import { HEART, halvesUp } from "../core/hearts.js";
 import { worldScale, runTokensChain } from "../core/chain.js";
 import { makeRift } from "../world/models.js";
 import * as ui from "../ui.js";
@@ -99,7 +100,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       else p.motesEarned -= price;
       p.perksBought++;
       self.grant(id, 1, p);
-      if (id === "second_wind") p.hero.heal(20);
+      if (id === "second_wind") p.hero.heal(HEART);
       if (p === me) emit("sound", "pickup", me.sim.id);
       p.offers = roll(p, p.nOffers, p.offers.map((x, i) => (i === slot ? null : x)));
       return free ? "free" : true;
@@ -126,7 +127,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       if (!p?.reward?.includes(id)) return false;
       p.reward = null;
       self.grant(id, 1, p);
-      if (id === "second_wind") p.hero.heal(20);
+      if (id === "second_wind") p.hero.heal(HEART);
       emit("sound", "pickup", p.sim.id);
       return true;
     },
@@ -138,7 +139,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       p.favor[id] = (p.favor[id] ?? 0) + 1;
       return true;
     },
-    // A player pays the Blood altar of the room they are in: once each, and only with more than 20 health.
+    // A player pays the Blood altar of the room they are in: once each, and only with more than one heart.
     altarPay(p) {
       if (p.sim.cur.type !== "shrine" || p.altarUsed === altarKey(p) || p.hero.dead || p.hero.hp <= ALTAR.hp) return false;
       p.altarUsed = altarKey(p);
@@ -190,7 +191,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
         for (const p of players) {
           if (!p.hero.dead) continue;
           p.revT = reviveStep(p.revT, dt, p.hero, p.sim.players.map((q) => q.hero));
-          if (p.revT >= REVIVE.time) { p.revT = 0; p.hero.revive(Math.round(p.hero.stats.maxHp * REVIVE.hp)); }
+          if (p.revT >= REVIVE.time) { p.revT = 0; p.hero.revive(halvesUp(p.hero.stats.maxHp * REVIVE.hp)); }
         }
         if (players.every((p) => p.hero.dead)) return end(false);
       } else if (hero.dead) return end(false);
@@ -225,6 +226,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       const kind = k.kind; // k is reused by enemies.js: read it now
       const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
       self.kills++;
+      p.hero.slain?.();
       for (const q of isBoss(kind) ? players : [p]) pay(q, moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes * k.motes)); // a boss pays everyone
       const R = p.hero.stats.reaperDmg;
       if (R && !isBoss(kind)) { // Reaper: the slain burst into their neighbours; a burst that kills bursts again

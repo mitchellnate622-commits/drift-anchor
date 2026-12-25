@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { fpHand, FP_REST } from "../core/fpHand.js";
 import { COLORS } from "../core/colors.js";
 import { heroMaterial, heroOutline, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
@@ -180,48 +179,27 @@ export function makeHero(kind = "wanderer", color = 0, ghosts = true) {
   const ghost = ghosts ? mergeGeometries(big) : null; // the big pieces in the rest pose
   for (const g of big) g.dispose();
 
-  // First-person hand in camera space (-z forward): sleeve, glove, the Rift Blade's guard and blade tilted forward,
-  // and the left fist on the grip below, its sleeve coming in from the lower left.
+  // First person: the same arms and weapon again, drawn from the eye (poseHero copies each piece's place from the body's).
   const hand = new THREE.Group();
-  if (B.fp) { for (const [c, g] of B.fp()) hand.add(new THREE.Mesh(g, typeof c === "string" ? heroMaterial(paint(c)) : c === 1 ? blade : mask)); // 1: the weapon's glow
-  if (B.fpAlt) { // the second weapon, shown in the first's place (poseHero)
-    hand.userData.main = [...hand.children];
-    hand.userData.alt = B.fpAlt().map(([c, g]) => new THREE.Mesh(g, c === 1 ? blade : heroMaterial(paint(c))));
-    hand.add(...hand.userData.alt);
-  }
-  } else {
-  const fpCoat = heroMaterial(paint("#2e3a4c")), fpDark = heroMaterial(paint("#1b1a22")), fpMetal = heroMaterial("#7c8798"), fpLeather = heroMaterial("#4a3426");
-  const AX = new THREE.Vector3(0, Math.cos(0.8), -Math.sin(0.8)); // the blade's axis, tilted forward away from the eye
-  const left = new THREE.Vector3(0, -0.08, -0.08).addScaledVector(AX, -0.16); // the left fist, down the grip
-  const sleeve = new THREE.Vector3(-0.5, -0.5, 0).normalize(); // down and out to the left (the slam's wind-up still sweeps it past the centre)
-  for (const [m, g] of [
-    [fpCoat, place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, Math.PI / 2)],
-    [fpDark, place(Box(0.09, 0.1, 0.11), 0, 0, -0.08)],
-    [fpLeather, place(Cyl(0.022, 0.022, 0.24, 6), 0, -0.08, -0.08, -0.8).translate(...AX.clone().multiplyScalar(-0.1).toArray())],
-    [fpDark, place(Ico(0.055), left.x, left.y, left.z, 0, 0, 0, 1, 1.2, 1.1)],
-    [fpCoat, Cyl(0.05, 0.06, 0.28, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sleeve)).translate(...left.clone().addScaledVector(sleeve, 0.17).toArray())],
-    [fpMetal, place(Box(0.2, 0.03, 0.05), 0, 0.06, -0.09, -0.8)],
-    [blade, place(Box(0.035, 0.7, 0.012), 0, 0.3, -0.34, -0.8)],
-  ]) hand.add(new THREE.Mesh(g, m));
-  }
-  let fpBow = null;
-  if (bow) { // the first-person bow's own string, arrow and string hand, drawn with the body's (poseHero)
-    const frame = new THREE.Group();
-    frame.applyMatrix4(FP_BOW);
-    hand.add(frame);
-    fpBow = makeBow(frame, { grip: FP_GRIP, side: 0.12 }, blade, skin);
-    fpBow.hand = new THREE.Group();
-    for (const [c, g] of B.fpString()) fpBow.hand.add(new THREE.Mesh(g, heroMaterial(paint(c))));
-    fpBow.nock.add(fpBow.hand);
-  }
-  hand.rotation.set(0, 0.15, -0.15);
-  hand.updateMatrix();
-  hand.userData.rest = hand.matrix.clone();
-  hand.matrixAutoUpdate = false;
   hand.visible = false;
+  body.traverse((m) => {
+    if (!m.isMesh || m.material.side === THREE.BackSide || (m.userData.fx && m !== bow?.arrow) || !inArm(m, joints)) return;
+    const c = new THREE.Mesh(m.geometry, m.material);
+    c.matrixAutoUpdate = false;
+    c.userData.of = m;
+    hand.add(c);
+    if (m.material !== skin) return;
+    c.add(heroOutline(c, 0.0035)); // a finer line: it is right before the eye
+    const side = [joints.lFore, joints.rFore].findIndex((o) => o === m.parent || (forms && o === m.parent.parent));
+    if (side < 0) return; // a weapon
+    const s = upperSleeve(m.geometry, skin);
+    s.userData = { of: m, side: side ? 1 : -1 };
+    s.add(heroOutline(s, 0.0035));
+    hand.add(s);
+  });
   hero.add(hand);
 
-  hero.userData = { kind, forms, cape: B.cape, scale: B.scale, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, fpBow, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
+  hero.userData = { kind, forms, cape: B.cape, scale: B.scale, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, fp: B.fp ?? FP_SHIFT, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
   return hero;
 }
 
@@ -459,33 +437,52 @@ function tipY(blade, tip) {
   return tip.matrixWorld.elements[13];
 }
 
-const inv = new THREE.Matrix4(), swing = new THREE.Matrix4(), swingE = new THREE.Euler(0, 0, 0, "YXZ");
-const fp = [0, 0, 0, 0, 0, 0];
-// First person hides the body and holds the hand in front of the camera. The hand follows the pose's
-// arm swing relative to the idle arm (rArm -0.2, rFore -0.5, blade 0.6), mirrored into camera space (-z forward).
-// The raise is halved so the blade stays in view (the wind-up would otherwise go over the eye).
-// anim (hero.anim) drives the first-person hand's own swing poses (src/core/fpHand.js).
-export function poseHero(hero, camera, firstPerson, anim) {
-  const { body, hand } = hero.userData;
+// From the elbow down: a shoulder's armour would fill the view.
+const inArm = (m, { lFore, rFore }) => { for (let o = m.parent; o; o = o.parent) if (o === lFore || o === rFore) return true; return false; };
+// Where the eye sits over the spine joint, and how far the arms are moved in its view (m: right, up, back) so that a low
+// guard still shows.
+const EYE_AT = new THREE.Vector3(0, 0.66, 0.02), FP_SHIFT = [0, 0.24, -0.18];
+// First person's upper arm: a plain sleeve from the elbow (its colour and width) to a shoulder under the view. 1 m long, along +y.
+function upperSleeve(fore, mat) {
+  const at = fore.attributes.position, col = fore.attributes.color, sum = [0, 0, 0];
+  let n = 0, r = 0;
+  for (let i = 0; i < at.count; i++) if (at.getY(i) > -0.07) { sum[0] += col.getX(i); sum[1] += col.getY(i); sum[2] += col.getZ(i); n++; r += Math.hypot(at.getX(i), at.getZ(i)); }
+  const g = new THREE.CylinderGeometry(0.075, (r / n) * 0.95, 1, 12, 1).translate(0, 0.5, 0), rgb = new Float32Array(g.attributes.position.count * 3);
+  for (let i = 0; i < rgb.length; i++) rgb[i] = sum[i % 3] / n;
+  g.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+  const m = new THREE.Mesh(g, mat);
+  m.matrixAutoUpdate = false;
+  return m;
+}
+const elbow = new THREE.Vector3(), under = new THREE.Vector3(), sq = new THREE.Quaternion(), sv = new THREE.Vector3();
+const toEye = new THREE.Matrix4(), from = new THREE.Matrix4(), shift = new THREE.Matrix4(), toView = new THREE.Matrix4(), eye = new THREE.Vector3(), turned = new THREE.Matrix4().makeRotationY(Math.PI);
+// First person hides the body and shows its arms from where its eyes are, turned with the camera: every pose, weapon and
+// skill looks as it is.
+export function poseHero(hero, camera, firstPerson) {
+  const { body, hand, joints, fp } = hero.userData;
   body.visible = !firstPerson;
-  hand.visible = firstPerson && !(hero.userData.kind === "spear" && anim?.ready > 0.5); // thrown
+  hand.visible = firstPerson;
   if (!firstPerson) return;
   hero.updateMatrixWorld();
   camera.updateMatrixWorld();
-  const { bow, fpBow } = hero.userData;
-  if (fpBow) {
-    drawBow(fpBow, bow.pull * 0.6, bow.arrow.visible ? 1 : 0); // a shorter draw: a full one would reach past the eye
-    fpBow.hand.visible = fpBow.arrow.visible; // on the string only while drawing
+  toEye.copy(hero.matrixWorld).invert();
+  eye.copy(EYE_AT).applyMatrix4(joints.spine.matrixWorld).applyMatrix4(toEye);
+  // hero space -> about the eye -> turned to look along the camera's -z -> the world -> back into hero space
+  from.makeTranslation(-eye.x, -eye.y, -eye.z).multiply(toEye);
+  toEye.multiply(camera.matrixWorld);
+  const at = toView.copy(toEye).multiply(shift.makeTranslation(...fp)).multiply(turned).multiply(from);
+  for (const c of hand.children) {
+    const m = c.userData.of;
+    c.visible = m.visible && m.parent.visible;
+    c.matrix.multiplyMatrices(at, m.matrixWorld);
+    if (!c.userData.side) continue;
+    elbow.setFromMatrixPosition(c.matrix);
+    under.set(c.userData.side * 0.3, -0.5, 0.05).applyMatrix4(toEye).sub(elbow);
+    const long = under.length();
+    c.matrix.compose(elbow, sq.setFromUnitVectors(UP, under.divideScalar(long)), sv.set(1, long, 1));
   }
-  if (hand.userData.alt) {
-    const k = hero.userData.kind, on = k === "wolf" ? anim?.ready > 0.5 : anim?.action === "skill" && (k !== "cyborg" || anim.combo === 2);
-    for (const m of hand.userData.alt) m.visible = on;
-    for (const m of hand.userData.main) m.visible = !on;
-  }
-  const f = anim ? fpHand(anim, fp) : FP_REST;
-  swing.makeRotationFromEuler(swingE.set(f[3], f[4], f[5])).setPosition(f[0], f[1], f[2]);
-  hand.matrix.multiplyMatrices(inv.copy(hero.matrixWorld).invert(), camera.matrixWorld).multiply(swing).multiply(hand.userData.rest);
 }
+
 
 const SCALE = { hollow_regent: 1.65, bat: 1.4, deep_maw: 1.5, golem: 1.25, goblin_king: 1.5, drone: 1.2, zero_day: 1.5 };
 const BLOB = { knight: 0.5, gargoyle: 0.55, archer: 0.42, burrower: 0.55, shardling: 0.4, bat: 0.25, hollow_regent: 0.75, deep_maw: 0.9,
@@ -526,93 +523,52 @@ export function enemyTemplate(kind) {
 }
 
 // ---- What each hero's body (tools/blender/heroes.py) needs known here: its glow, size, where its weapon's tip, two-handed
-// grip and gear halo are, and its first-person hands.
+// grip and gear halo are, and how far its arms are moved in first person (fp: m right, up and back).
 const PI = Math.PI, ID = new THREE.Matrix4(), BEAST = ["spine", "head", "coat", "lArm", "lFore", "rArm", "rFore", "lThigh", "lShin", "rThigh", "rShin"];
 
 // The Archer's bow, gripped at y = g on an axis pointing back at the archer (+y), its tips up and down z: the grip and
 // two limbs bent back. BOW_UP: how far behind the grip the tips are; BOW_HALF: how far apart from the middle.
 const LIMB = 0.52, BOW_UP = Math.cos(PI / 2 - 0.3) * LIMB, BOW_HALF = Math.sin(PI / 2 - 0.3) * LIMB;
-const bowLimbs = (g) => [place(Cyl(0.025, 0.025, 0.14, 6), 0, g, 0, PI / 2),
-  ...[1, -1].map((s) => place(Cyl(0.012, 0.02, LIMB, 5), 0, g + BOW_UP / 2, s * BOW_HALF / 2, s * (PI / 2 - 0.3)))];
-// First person holds the same bow upright: the string side (+y) toward the eye (+z), the tips (z) up and down.
-const FP_GRIP = -0.12, FP_BOW = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
-// First-person sleeve and glove (camera space, the hand group's own frame).
-const fpArm = (sleeve, glove) => [[sleeve, place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, PI / 2)], [glove, place(Box(0.09, 0.1, 0.11), 0, 0, -0.08)]];
-
 const BODIES = {
   wanderer: { glow: CYAN, scale: 1, at: { tip: [0, 0, BLADE_LEN], tipJoint: "blade", gripAt: [0, 0, GRIP_Z], rest: BLADE_REST, haloAt: ["spine", 0, 0.3, 0.24] } },
   // Tall and lean: grey-green hooded cloak and half cape, a cloth mask, amber eyes, a quiver; the bow in the left hand.
-  archer: { cape: true, glow: "#ffb347", mask: "#ffd9a0", edge: "#ffe2b0", scale: 1.06,
+  archer: { fp: [-0.1, -0.04, -0.34], cape: true, glow: "#ffb347", mask: "#ffd9a0", edge: "#ffe2b0", scale: 1.06,
     at: { tip: [0, -FORE + BOW_UP, BOW_HALF], tipJoint: "lFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.3, 0.21],
       bow: { grip: -FORE, side: -0.3 } }, // side: the string comes back this much to its right per metre drawn, to the cheek
-    fp: () => { // the left arm, up from the lower left of the view
-      const d = new THREE.Vector3(-0.22, -0.42, 0.75).normalize();
-      return [["#2a2622", place(Box(0.07, 0.1, 0.09), 0, 0, -0.1)], ["#4d5a4a", Cyl(0.065, 0.042, 0.8, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)).translate(d.x * 0.42, d.y * 0.42, d.z * 0.42 - 0.1)],
-        ...bowLimbs(FP_GRIP).map((g) => ["#6b4a2b", g.applyMatrix4(FP_BOW)])];
-    },
-    fpString: () => { // the string hand, its sleeve going back, down and out to the right
-      const d = new THREE.Vector3(-0.75, 0.35, -0.6).normalize();
-      return [["#2a2622", Ico(0.035)], ["#4d5a4a", Cyl(0.045, 0.03, 0.3, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)).translate(d.x * 0.17, d.y * 0.17, d.z * 0.17)]];
-    },
   },
   // Small and crouched: dark plum wraps, a torn short cape, a bone-white half mask, a dagger in each hand.
-  rogue: { glow: "#c77dff", mask: "#ece3d0", edge: "#f0e0ff", scale: 0.92,
+  rogue: { fp: [0, 0.36, -0.26], glow: "#c77dff", mask: "#ece3d0", edge: "#f0e0ff", scale: 0.92,
     at: { tip: [0, -0.34, 0], tipJoint: "blade", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.03, 0.18] },
-    fp: () => [...fpArm("#4a2c4f", "#1b1a22"), ["#cfd3e0", place(Box(0.03, 0.3, 0.012), 0, 0.17, -0.14, -0.45)], [1, place(Box(0.008, 0.24, 0.014), 0.016, 0.16, -0.15, -0.45)]],
   },
   // Broad and armoured: plated shoulders, a crested helmet, a long spear with a red banner under its head.
-  spear: { cape: true, glow: "#ffd25f", mask: "#fff0c0", edge: "#fff0c0", scale: 1.1, alt: true, // alt: thrown, the hand is empty
+  spear: { fp: [0.02, 0.3, -0.2], cape: true, glow: "#ffd25f", mask: "#fff0c0", edge: "#fff0c0", scale: 1.1, alt: true, // alt: thrown, the hand is empty
     at: { tip: [0, 0, 1.64], tipJoint: "blade", gripAt: [0, 0, 0.38], rest: ID, haloAt: ["spine", 0, 0.32, 0.26] },
-    fp: () => [...fpArm("#6b7486", "#2c2f3a"), ["#5a3d26", place(Cyl(0.02, 0.02, 1.4, 6), 0, 0.02, -0.55, PI / 2)],
-      ["#8d97a8", place(Cone(0.05, 0.28, 4), 0, 0.02, -1.38, -PI / 2, 0, 0, 1, 1, 0.35)], [1, place(Box(0.008, 0.012, 0.24), 0, 0.02, -1.36)]],
   },
   // Big and bare-armed: wrapped hands and shins, a sash, a topknot. No weapon: the fists are the weapon.
-  monk: { glow: "#7dffb2", mask: "#d8ffe8", scale: 1.1,
+  monk: { fp: [0, 0.12, -0.22], glow: "#7dffb2", mask: "#d8ffe8", scale: 1.1,
     at: { tip: [0, -FORE, 0.02], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.03, 0.21] },
-    fp: () => [...fpArm("#c08a62", "#e8dcc4"), ["#c08a62", place(Cyl(0.05, 0.06, 0.34, 6), -0.5, -0.06, 0.12, PI / 2)], ["#e8dcc4", place(Box(0.1, 0.11, 0.12), -0.5, -0.06, -0.08)]],
   },
   // A long coat, a wide-brim hat and goggles with one glowing lens; a rifle with a glowing coil.
-  marksman: { glow: "#ff7a4d", mask: "#ffc0a8", edge: "#ffd0bf", scale: 1, alt: true,
+  marksman: { fp: [0.04, 0.14, -0.16], glow: "#ff7a4d", mask: "#ffc0a8", edge: "#ffd0bf", scale: 1, alt: true,
     at: { tip: [0, 0.01, 0.92], tipJoint: "blade", gripAt: [0, -0.02, 0.28], rest: ID, haloAt: ["head", 0, 0.27, 0.21] },
-    fp: () => [...fpArm("#5a4632", "#2a2420"), ["#5c6470", place(Box(0.06, 0.08, 0.42), 0, 0.04, -0.2)],
-      ["#5c6470", place(Cyl(0.02, 0.02, 0.55, 6), 0, 0.05, -0.62, PI / 2)], [1, place(Torus(0.034, 0.01, 4, 10), 0, 0.05, -0.5)], [1, place(Torus(0.034, 0.01, 4, 10), 0, 0.05, -0.62)]],
-    fpAlt: () => launcher().map(([c, g]) => [c, g.rotateY(PI).translate(0, 0.12, -0.1)]),
   },
   // Lacquered red shoulder and chest plates over an indigo robe, wide hakama trousers, a horned helmet; a long katana
   // and its scabbard at the left hip.
-  samurai: { glow: "#ff6f91", mask: "#ffd3dd", edge: "#ffe3ea", scale: 1.02, alt: true, // alt: sheathed, the blade itself is out of sight
+  samurai: { fp: [0, 0.2, -0.42], glow: "#ff6f91", mask: "#ffd3dd", edge: "#ffe3ea", scale: 1.02, alt: true, // alt: sheathed, the blade itself is out of sight
     at: { tip: [0, 0.05, 1], tipJoint: "blade", gripAt: [0, 0, -0.2], rest: ID, haloAt: ["spine", 0, 0.29, 0.24] },
-    fp: () => [...fpArm("#2c3560", "#1d1a24"), ["#1d1a24", place(Cyl(0.02, 0.022, 0.3, 6), 0, -0.07, -0.05, -0.8)], ["#d9a94a", place(Cyl(0.06, 0.06, 0.016, 8), 0, 0.06, -0.18, -0.8)],
-      ["#dfe6ee", place(Box(0.036, 0.72, 0.012), 0, 0.31, -0.44, -0.8)], [1, place(Box(0.008, 0.7, 0.016), -0.018, 0.31, -0.44, -0.8)]],
   },
   // A long midnight robe with a star-trimmed hem, a tall bent hat with a wide brim, a silver beard; a staff whose head
   // holds a floating crystal.
-  mage: { cape: true, glow: "#6fb4ff", mask: "#e4f2ff", edge: "#cfe6ff", scale: 1.03,
+  mage: { fp: [0.04, 0.16, -0.34], cape: true, glow: "#6fb4ff", mask: "#e4f2ff", edge: "#cfe6ff", scale: 1.03,
     at: { tip: [0, 0, 1.02], tipJoint: "blade", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.06, 0.2] },
-    fp: () => [...fpArm("#2b2f6b", "#d9a988"), ["#6b4c33", place(Cyl(0.018, 0.022, 0.9, 6), 0, 0.12, -0.22, -0.5)],
-      ...[0, 1, 2].map((a) => ["#d8b860", place(Box(0.016, 0.2, 0.016), Math.sin(a * 2.09) * 0.06, 0.6, -0.48 + Math.cos(a * 2.09) * 0.06, -0.5)]), [1, place(new THREE.OctahedronGeometry(0.06), 0, 0.64, -0.5, -0.5, 0, 0, 1, 1.5, 1)]],
   },
   // More machine than not: plated chrome limbs with lit seams, a cropped jacket with a stiff collar over a dark chest, a
   // lit visor, a swept crest; a long blade out of each forearm. alt: the right arm opened into the Arm Cannon.
   cyborg: { glow: "#4dfff0", mask: "#d4fffb", edge: "#d4fffb", scale: 1.04, alt: true,
     at: { tip: [0, -0.56, 0.11], tipJoint: "blade", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.34, 0.215] },
-    fp: () => [...fpArm("#6d7787", "#1f222b"), ["#e2e9f0", place(Box(0.018, 0.62, 0.05), 0.02, 0.18, -0.34, -0.95)], [1, place(Box(0.022, 0.6, 0.01), 0.02, 0.2, -0.36, -0.95)]],
-    fpAlt: () => [["#6d7787", place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, PI / 2)], ["#1f222b", place(Cyl(0.085, 0.075, 0.34, 8), 0, 0.02, -0.18, -PI / 2)], [1, place(Cyl(0.06, 0.06, 0.02, 8), 0, 0.02, -0.355, PI / 2)], [1, place(Cyl(0.09, 0.09, 0.02, 8), 0, 0.02, -0.2, PI / 2)]],
   },
   // A lean man with a wolf's ears, tail and claws in torn clothes; the beast is a head taller, all fur, muzzle and mane.
-  wolf: { glow: "#ff4034", mask: "#ffd8a8", edge: "#fff0e0", scale: 1.02, beast: true,
+  wolf: { fp: [0, 0.32, -0.55], glow: "#ff4034", mask: "#ffd8a8", edge: "#fff0e0", scale: 1.02, beast: true,
     at: { tip: [0, -FORE - 0.12, 0.05], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.29, 0.24] },
-    fp: () => [-0.5, 0].flatMap((x) => [["#c08d6c", place(Cyl(0.045, 0.055, 0.34, 6), x, -0.02, 0.12, PI / 2)], ["#4b4645", place(Box(0.09, 0.09, 0.1), x, -0.02, -0.08)], ...[-1, 0, 1].map((k) => ["#efe6d2", place(Cone(0.014, 0.15, 4), x + k * 0.032, 0.03, -0.18, -1.2)])]),
-    fpAlt: () => [-0.52, 0].flatMap((x) => [["#6a6462", place(Cyl(0.075, 0.095, 0.36, 6), x, -0.03, 0.12, PI / 2)], ["#4b4645", place(Box(0.15, 0.13, 0.15), x, -0.02, -0.1)], ...[-1, 0, 1].map((k) => ["#efe6d2", place(Cone(0.024, 0.26, 4), x + k * 0.055, 0.04, -0.25, -1.2)])]),
   },
 };
-// The Marksman's Rocket Launcher, along +z from the right fist: a wide tube with a flared back, a sight, a glowing round.
-function launcher() {
-  const TUBE = "#59634f", DARK = "#2a2d33", BAND = "#c9a25a";
-  return [
-    [TUBE, place(Cyl(0.085, 0.085, 1.05, 9, true), 0, 0.09, 0.02, PI / 2)], [DARK, place(Cyl(0.1, 0.1, 0.09, 9, true), 0, 0.09, 0.53, PI / 2)],
-    [DARK, place(Cyl(0.085, 0.14, 0.18, 9, true), 0, 0.09, -0.58, PI / 2)], [BAND, place(Cyl(0.09, 0.09, 0.04, 9, true), 0, 0.09, 0.3, PI / 2)], [BAND, place(Cyl(0.09, 0.09, 0.04, 9, true), 0, 0.09, -0.32, PI / 2)],
-    [DARK, place(Box(0.035, 0.12, 0.05), 0, -0.02, 0)], [DARK, place(Box(0.035, 0.12, 0.05), 0, -0.02, 0.28)], [DARK, place(Box(0.04, 0.07, 0.16), 0.07, 0.2, 0.12)],
-    [1, place(Cone(0.07, 0.16, 8), 0, 0.09, 0.52, PI / 2)],
-  ];
-}

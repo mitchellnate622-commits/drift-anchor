@@ -58,14 +58,14 @@ test("boss health stacks with room scaling, summons stay ordinary, cooldowns shr
   assert.deepEqual([M.stuck, K.moves.spin.at(-1).dizzy, K.moves.rush.at(-1).ram.dazed, Z.moves.laser[0].dizzy], [3, 2, 2, 2.4]);
 });
 
-test("closing dark shows the safe edge every frame, waits a second and ticks outside it every 0.8 s", () => {
+test("closing dark shows the safe edge every frame, waits a second and ticks outside it every 1.4 s", () => {
   const { hero, heroes, run, seen } = arena("hollow_regent", [standing(8.2), standing(4.5), standing(0, 5)]);
   near(seen("boundary")[0][1], 8);
   run(0.98); assert.deepEqual(hero.taken, []);
   run(0.04); assert.deepEqual(hero.taken, [5]);
-  run(0.75); assert.deepEqual(hero.taken, [5]);
+  run(1.35); assert.deepEqual(hero.taken, [5]);
   run(0.05); assert.deepEqual(hero.taken, [5, 5]);
-  run(4.18); near(seen("boundary")[0][1], 6.25);
+  run(3.58); near(seen("boundary")[0][1], 6.25);
   run(6); near(seen("boundary")[0][1], 4.5);
   run(2); near(seen("boundary")[0][1], 4.5);
   assert.deepEqual(heroes[1].taken, []); assert.ok(heroes[2].taken.length);
@@ -123,8 +123,8 @@ test("arena hits respect a real dash, Iron Skin and world harm", () => {
   run(0.95); move(true); run(0.1);
   assert.equal(hero.hp, 100);
   for (let i = 0; i < 20; i++) move(false);
-  run(0.8); assert.equal(hero.hp, 100);
-  run(0.8); assert.equal(hero.hp, 93);
+  run(1.4); assert.equal(hero.hp, 100);
+  run(1.4); assert.equal(hero.hp, 90);
 });
 
 test("death, a room change or a wipe cancels every pending arena warning and hit", () => {

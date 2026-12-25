@@ -1,21 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HEART, heartQuarters } from "../src/core/hearts.js";
+import { heartHalves, heartText, hitCost, halvesUp } from "../src/core/hearts.js";
+import { KITS } from "../src/core/combat.js";
+import { computeStats } from "../src/core/loot.js";
 
-test("1 heart is 20 health; full health is all full hearts", () => {
-  assert.equal(HEART, 20);
-  assert.deepEqual(heartQuarters(100, 100), [4, 4, 4, 4, 4]);
+test("a row of hearts, full, half or empty; a living hero never shows an empty row", () => {
+  assert.deepEqual(heartHalves(100, 100), [2, 2, 2, 2, 2]);
+  assert.deepEqual(heartHalves(90, 100), [2, 2, 2, 2, 1]);
+  assert.deepEqual(heartHalves(1, 60), [1, 0, 0]);
+  assert.deepEqual(heartHalves(-5, 40), [0, 0]);
+  assert.deepEqual(heartHalves(70, 40), [2, 2]);
 });
 
-test("a part-full heart shows quarters, rounded up so a living hero never shows empty", () => {
-  assert.deepEqual(heartQuarters(90, 100), [4, 4, 4, 4, 2]);
-  assert.deepEqual(heartQuarters(1, 100), [1, 0, 0, 0, 0]);
-  assert.deepEqual(heartQuarters(0, 100), [0, 0, 0, 0, 0]);
-  assert.deepEqual(heartQuarters(130, 140), [4, 4, 4, 4, 4, 4, 2]);
+test("every hero has whole hearts, with Glass Cannon and Ward Locket too", () => {
+  for (const k in KITS) for (const [p, b] of [[{}, []], [{ ward: 1 }, []], [{}, ["glass_cannon"]]]) {
+    const { maxHp } = computeStats(p, b, k);
+    assert.ok(maxHp >= 40 && maxHp % 20 === 0, `${k}: ${maxHp}`);
+  }
 });
 
-test("max health off the 20 grid adds a last heart; out-of-range hp is clamped", () => {
-  assert.deepEqual(heartQuarters(110, 110), [4, 4, 4, 4, 4, 2]);
-  assert.deepEqual(heartQuarters(-5, 40), [0, 0]);
-  assert.deepEqual(heartQuarters(70, 40), [4, 4]);
+test("costs and words", () => {
+  assert.deepEqual([1, 14, 15, 24, 25].map((d) => hitCost(d)), [10, 10, 20, 20, 30]);
+  assert.deepEqual([10, 20, 30].map((d) => hitCost(d, true)), [10, 10, 20]);
+  assert.equal(halvesUp(36), 40);
+  assert.deepEqual([10, 20, 30, 40].map(heartText), ["half a heart", "1 heart", "1\u00bd hearts", "2 hearts"]);
 });

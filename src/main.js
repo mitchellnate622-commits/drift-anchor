@@ -134,6 +134,7 @@ function makeKit() {
     fx: createFx(group, caps, hero.obj.userData.ghost), decoys: createDecoys(heroGroup) };
   kit.enemies.onSound = (n) => { if (kit === curKit) audio.play(n); queueEvent("host", kit.room, "snd", n); };
   kit.enemies.onSlamLanded = () => { if (kit === curKit) feel.shake(1.5); };
+  kit.enemies.onArena = (text) => { if (kit === curKit) ui.toast(text); };
   kit.enemies.realShadows(r.dynamicShadows);
   kits.push(kit);
   return kit;
@@ -1139,7 +1140,7 @@ r.three.setAnimationLoop((t) => {
 function drawRun(rm, dt, t) {
   cam.update(hero.obj.position, rm.walls, dt);
   if (dt) cam.shakeOffset(shake.x, shake.y);
-  poseHero(hero.obj, camera, cam.firstPerson, hero.anim);
+  poseHero(hero.obj, camera, cam.firstPerson);
   const cp = camera.position;
   rm.ceiling.visible = cp.y < CEILING_Y - 0.25; // open from above (top-down view)
   rm.passages.visible = Math.abs(cp.x) < 9 && Math.abs(cp.z) < 6; // a camera behind a doorway would look into one

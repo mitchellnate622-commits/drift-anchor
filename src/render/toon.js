@@ -81,8 +81,8 @@ export function heroMaterial(color) {
 
 // The Wanderer's ink line: outlineFor's inflated back faces, also hidden behind the world (hero-depth discard).
 // Its own colour and thickness key, so no world outline shares the patched material.
-export function heroOutline(mesh) {
-  const o = outlineFor(mesh, { color: "#0d0a12", thickness: 0.012 });
+export function heroOutline(mesh, thickness = 0.012) {
+  const o = outlineFor(mesh, { color: "#0d0a12", thickness });
   if (o.material.customProgramCacheKey() !== "hero-ink-v1") withHeroDepth(o.material, "hero-ink-v1");
   return o;
 }

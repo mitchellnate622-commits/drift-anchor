@@ -8,7 +8,7 @@ export const MAX_BOONS = 2;
 
 // Every boon changes how a run plays or looks; each costs 10 Rift Tokens.
 export const BOONS = [
-  { id: "second_anchor", name: "Second Anchor", cost: 10, text: "Once, a killing blow leaves you at half health." },
+  { id: "second_anchor", name: "Second Anchor", cost: 10, text: "Once, a killing blow leaves you with half your hearts." },
   { id: "twin_step", name: "Twin Step", cost: 10, text: "Start with 2 dash charges." },
   { id: "thunder_rite", name: "Thunder Rite", cost: 10, text: "Every skill you use also calls lightning on the 3 nearest enemies: 20 each, and a 0.5 s stun." },
   { id: "lucky_coin", name: "Lucky Coin", cost: 10, text: "Each perk you buy has a 1 in 3 chance to be free. Your first reroll each visit is free." },
@@ -16,7 +16,7 @@ export const BOONS = [
   { id: "ember_blade", name: "Ember Weapon", cost: 10, text: "Your weapon burns: every hit sets the enemy alight." },
   { id: "echo_step", name: "Echo Step", cost: 10, text: "Each dash leaves a ghost that enemies chase for 2 s." },
   { id: "bulwark", name: "Bulwark", cost: 10, text: "A shimmer blocks one hit, and returns 10 s after it breaks." },
-  { id: "glass_cannon", name: "Glass Cannon", cost: 10, text: "Double damage, half max health." },
+  { id: "glass_cannon", name: "Glass Cannon", cost: 10, text: "Double damage, half your hearts." },
   { id: "meteor_fall", name: "Meteor Fall", cost: 10, text: "Landing from a jump deals 20 damage around you." },
   { id: "reaper", name: "Reaper", cost: 10, text: "Slain enemies burst for 10 damage around them. Kills can chain." },
   { id: "overcharge", name: "Overcharge", cost: 10, text: "Every skill holds 2 charges, and they come back 30% faster." },
