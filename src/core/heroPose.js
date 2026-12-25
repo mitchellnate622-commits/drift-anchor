@@ -22,7 +22,8 @@ function swingCurve(p, hitFrac) {
   const a = Math.max(hitFrac - 0.11, 0.05), b = hitFrac + 0.1;
   if (p < a) return -0.3 * smooth(p / a);
   if (p < b) return lerp(-0.3, 1, smooth((p - a) / (b - a)));
-  return 1 - smooth((p - b) / (1 - b));
+  const held = b + (1 - b) * 0.25; // a beat at the end of the cut, for its weight
+  return 1 - smooth((p - held) / (1 - held));
 }
 
 const act = createPose();
@@ -391,7 +392,9 @@ export function heroPose(s, out) {
         q.rArm.x = lerp(-2.6, -0.1, u); q.rFore.x = lerp(-0.6, 0, u); q.blade.x = lerp(-0.2, 1.4, u); // forearm still above the shoulder at the hit
         q.rArm.z = 0.35; // down the middle, so the left hand keeps the grip
         q.lArm.x = lerp(-2.4, -0.4, u); q.lArm.z = -0.3;
-        q.spine.x = lerp(-0.5, 0.45, u); q.hips.y = 0.1; q.lean = 0.35 * u;
+        q.spine.x = lerp(-0.12, 0.55, u); q.hips.y = 0.1; q.lean = 0.4 * u;
+        const low = Math.max(0, u); // up on the toes, then down into a deep lunge with it
+        q.y = 0.07 * (1 - low) - 0.32 * low; q.rThigh.x = -0.15 - 1.2 * low; q.rShin.x = 1.2 * low; q.lThigh.x = 0.15 + 0.6 * low; q.lShin.x = 0.1 + 0.55 * low; q.coat.x += 0.4 * low;
       }
     } else if (action === "airslash") { // a lunging sweep: body forward, blade flat right to left, knees tucked behind
       const u = swingCurve(p, hitFrac);
@@ -407,9 +410,11 @@ export function heroPose(s, out) {
       q.lThigh.x = k; q.rThigh.x = -0.8 * k; q.lShin.x = k;
       q.lArm.x = 0.8 * k; q.rArm.x = 0.8 * k; q.scarf.x += 0.8 * k; q.coat.x += 0.6 * k;
     } else if (action === "skill") {
-      q.hips.y += TAU * clamp(p, 0, 1);
-      q.rArm.z = -1.5; q.lArm.z = 1.5; q.rArm.x = -0.2; q.lArm.x = -0.2;
-      q.coat.z = 0.6; q.scarf.z = 0.8; q.lThigh.x = 0.2; q.rThigh.x = -0.2;
+      const left = 1 - clamp(p, 0, 1), low = Math.sin(Math.PI * Math.sqrt(1 - left)); // it hits at once, so it whips round at once and brakes
+      q.hips.y += TAU * (1 - left * left);
+      q.rArm.z = -1.35; q.rArm.x = -0.45; q.lArm.x = -0.7; q.lArm.z = 0.5; q.lFore.x = -1.3; // the blade far out, the other arm in
+      q.y = -0.16 * low; q.lean = 0.2 * low; q.lShin.x = 0.5 * low; q.rShin.x = 0.45 * low;
+      q.coat.z = 0.6; q.scarf.z = 0.8; q.lThigh.x = 0.2 - 0.5 * low; q.rThigh.x = -0.2 - 0.15 * low;
     }
     // envelope: action layer fades in/out over the run layer (slow enough to keep the strike the fastest segment)
     const w = smooth(p / 0.2) * smooth((1 - p) / 0.3);

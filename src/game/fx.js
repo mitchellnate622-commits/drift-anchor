@@ -14,10 +14,11 @@ export const CAPS = {
 const SPARK = 0, BURN = 1, ARC = 2, RING = 3, STRIP = 4, MOTES = 5, DUST = 6, SPIN = 7, GLINT = 8, BOW = 9, ZAP = 10;
 // The heroes' own: a rifle tracer, a backstab mark, a punch's shock ring, Arrow Rain's volley, a smoke puff.
 const TRACER = 11, MARK = 12, PUNCH = 13, RAIN = 14, SMOKE = 15, BOOM = 16, FROST = 17, WELL = 18, FLAME = 19, BEAM = 20, STEP = 21, ARRIVE = 22;
+const VITAL = new Set([RING, STRIP, RAIN, WELL, FLAME]); // they warn or hurt: with the pool full, one takes the place of a mere sparkle
 const MOTE_MAX = 12; // particles in one burst
-const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16, CARDS_PER = 7;
+const PTS_PER = 5, SEGS = 5, SLASHES = 4, SPIN_SPARKS = 16, CARDS_PER = 20; // 20: an explosion's
 // Blade trail: one ribbon of TRAIL_N segments; a sample lives TRAIL_LIFE s, the ribbon fades over TRAIL_FADE s after end().
-const TRAIL_N = 24, TRAIL_LIFE = 0.3, TRAIL_FADE = 0.15, GHOSTS = 3, GHOST_LIFE = 0.25;
+const TRAIL_N = 72, TRAIL_LIFE = 0.19, TRAIL_FADE = 0.15, GHOSTS = 3, GHOST_LIFE = 0.25;
 // Per trail style (the 3 combo hits, then the Spin slash): color, and how far down the blade the ribbon reaches.
 const TRAIL_COLOR = ["#5ff4ff", "#e9f6f8", "#ffd37a", "#5ff4ff"], TRAIL_WIDTH = [0.5, 0.5, 0.9, 0.7];
 const pointScale = { value: 400 }; // drawing-buffer height / 2, set by resize()
@@ -140,7 +141,7 @@ export function createFx(scene, caps, ghost = null) {
     lanes.setMatrixAt(nLane, lm.compose(lp.set(x, y, z), lq.setFromEuler(le.set(0, f, roll, "YXZ")), ls.set(w, 1, len)));
     lanes.setColorAt(nLane++, lc.setRGB(r, g, b));
   };
-  rings.renderOrder = lanes.renderOrder = 2; // smoke never hides a warning
+  rings.renderOrder = lanes.renderOrder = points.renderOrder = 2; // smoke never hides a warning, nor the glint of a blade
   for (const o of [points, cards.mesh, digits, rings, lanes]) { o.frustumCulled = false; scene.add(o); }
 
   // Swing arcs: crescents a few meshes reused round-robin, one geometry per arc width. Each vertex knows how far
@@ -208,6 +209,8 @@ export function createFx(scene, caps, ghost = null) {
   ribbon.visible = false;
   scene.add(ribbon);
   const ages = new Float32Array(TRAIL_N + 1), tBase = new THREE.Color();
+  const now = new Float32Array(6), was = new Float32Array(12);
+  let prev = 1; // how many samples back the last frame's is
   let tCount = 0, tFade = 0, tEnding = false, tWidth = 0.5;
   const trailDraw = () => {
     for (let i = 0; i < tCount; i++) {
@@ -230,11 +233,19 @@ export function createFx(scene, caps, ghost = null) {
       if (tEnding || tFade <= 0) return;
       const P0 = T.position;
       if (tCount && Math.abs(P0[0] - tip.x) + Math.abs(P0[1] - tip.y) + Math.abs(P0[2] - tip.z) < 0.005) return; // held still (freeze-frame)
-      P0.copyWithin(6, 0, TRAIL_N * 6); ages.copyWithin(1, 0, TRAIL_N);
-      P0[0] = tip.x; P0[1] = tip.y; P0[2] = tip.z;
-      P0[3] = tip.x + (hilt.x - tip.x) * tWidth; P0[4] = tip.y + (hilt.y - tip.y) * tWidth; P0[5] = tip.z + (hilt.z - tip.z) * tWidth;
-      ages[0] = 0;
-      tCount = Math.min(TRAIL_N + 1, tCount + 1);
+      now.set([tip.x, tip.y, tip.z, tip.x + (hilt.x - tip.x) * tWidth, tip.y + (hilt.y - tip.y) * tWidth, tip.z + (hilt.z - tip.z) * tWidth]);
+      // A fast swing covers a quarter turn between two frames: round it off along the curve through the last three samples.
+      const steps = tCount > 1 && Math.hypot(P0[0] - tip.x, P0[1] - tip.y, P0[2] - tip.z) > 0.12 ? 4 : 1;
+      for (let c = 0; c < 6; c++) { was[c] = P0[c]; was[c + 6] = P0[prev * 6 + c]; }
+      const age = tCount ? ages[0] : 0;
+      for (let j = 1; j <= steps; j++) {
+        const u = j / steps;
+        P0.copyWithin(6, 0, TRAIL_N * 6); ages.copyWithin(1, 0, TRAIL_N);
+        for (let c = 0; c < 6; c++) P0[c] = (was[c + 6] * u * (u - 1)) / 2 + was[c] * (1 - u * u) + (now[c] * u * (u + 1)) / 2;
+        ages[0] = age * (1 - u);
+        tCount = Math.min(TRAIL_N + 1, tCount + 1);
+      }
+      prev = steps;
       trailDraw();
     },
     end() { tEnding = true; },
@@ -261,10 +272,14 @@ export function createFx(scene, caps, ghost = null) {
   let nextGhost = 0;
 
   const add = (kind, dur, x, z) => {
-    const f = pool.acquire();
-    if (!f) return null;
+    let f = pool.acquire();
+    if (f) live.push(f);
+    else {
+      f = VITAL.has(kind) ? live.find((o) => !VITAL.has(o.kind)) : null;
+      if (!f) return null;
+      if (f.kind === BURN && f.e) f.e.burnFx = null;
+    }
     f.kind = kind; f.t = 0; f.dur = dur; f.x = x; f.z = z; f.e = null; f.seed = Math.random() * 6.28; f.roll = Math.random(); f.aim = false;
-    live.push(f);
     return f;
   };
   const tmp = new THREE.Color(), m4 = new THREE.Matrix4();
@@ -488,7 +503,7 @@ export function createFx(scene, caps, ghost = null) {
         const f = live[i];
         if (f.kind === BOW) { // one frame only
           const k = f.r, dx = f.x1 - f.x, dz = f.z1 - f.z;
-          line(f.x, 1.25, f.z, f.x1, 1.0, f.z1, 0.012 + 0.012 * k, k, 1, 0.3, 0.2);
+          for (const roll of [0, Math.PI / 2]) strip(f.x, 1.12, f.z, Math.atan2(dx, dz), Math.hypot(dx, dz), 0.025 + 0.025 * k, roll, k, 0.3 * k, 0.2 * k);
           for (let j = 1; j <= 5; j++) { const u = j / 6; put(f.x + dx * u, 1.25 - 0.25 * u, f.z + dz * u, 1.2 * k, 0.35 * k, 0.15 * k, 0.15 + 0.15 * k); }
           put(f.x1, 1.0, f.z1, 1.2 * k, 0.3 * k, 0.15 * k, 0.5 * k); // the aim point
           live[i] = live[live.length - 1];
@@ -599,10 +614,9 @@ export function createFx(scene, caps, ghost = null) {
           }
         } else if (f.kind === SPIN) {
           const u = 1 - k * k; // fast out, slowing
-          ring(f.x, f.z, Math.max(0.05, f.r * (0.35 + 0.65 * u)), 1.2 * k, 0.37, 0.96, 1);
-          ring(f.x, f.z, f.r, 0.5 * k, 0.37, 0.96, 1);
-          for (let j = 0; j < 12; j++) { // strokes chasing round the ring
-            const a = f.seed + j * 0.524 + 2.2 * u, d = 0.4 + f.r * u * (0.75 + 0.2 * (j & 1)), y = 0.25 + 0.3 * (j % 4), b = a - 0.42;
+          ring(f.x, f.z, Math.max(0.05, f.r * (0.35 + 0.65 * u)), 0.7 * k, 0.37, 0.96, 1);
+          for (let j = 0; j < 7; j++) { // strokes chasing round the ring
+            const a = f.seed + j * 0.9 + 2.2 * u, d = 0.4 + f.r * u * (0.75 + 0.2 * (j & 1)), y = 0.25 + 0.3 * (j % 4), b = a - 0.42;
             line(f.x + Math.sin(b) * d * 0.95, y, f.z + Math.cos(b) * d * 0.95, f.x + Math.sin(a) * d, y, f.z + Math.cos(a) * d, 0.05 * k + 0.01, Math.min(1, k * 1.5), 0.2, 0.85, 1, STREAK);
           }
         } else if (f.kind === ZAP) { // a ring, and forks of lightning running out to it

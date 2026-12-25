@@ -266,7 +266,7 @@ export function createActorMaterial(kind) {
       .replace("#include <common>", `#include <common>\nvarying float vFlash, vGlow;${DISSOLVE}`)
       .replace("#include <map_fragment>", "#include <map_fragment>\nfloat left = dissolve();\nif (left < 0.0) discard;")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow;")
-      .replace("#include <opaque_fragment>", "outgoingLight = left < 0.2 ? vec3(1.1, 0.75, 2.2) : mix(outgoingLight, vec3(1.0), vFlash);\n#include <opaque_fragment>");
+      .replace("#include <opaque_fragment>", "outgoingLight = left < 0.2 ? vec3(1.1, 0.75, 2.2) : mix(outgoingLight, vec3(1.0), 0.8 * vFlash);\n#include <opaque_fragment>");
   };
   m.customProgramCacheKey = () => "actor-" + kind;
   return m;

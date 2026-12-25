@@ -1393,11 +1393,11 @@ const scenarios = {
       const THREE = await import("three"), M = await import("/src/world/models.js"), P = await import("/src/core/heroPose.js"), C = await import("/src/core/coop.js"), { KITS } = await import("/src/core/combat.js");
       const out = {}, v = new THREE.Vector3(), cam = new THREE.PerspectiveCamera(60, 2, 0.05, 50);
       for (const kit of Object.keys(KITS)) {
-        const hero = M.makeHero(kit), pose = P.createPose(), mate = M.makeRemoteHero("#ffffff", kit), h = KITS[kit].shot ? 0.3 : 0.4;
+        const hero = M.makeHero(kit), pose = P.createPose(), mate = M.makeRemoteHero("#ffffff", kit), cloth = P.createSway(), h = KITS[kit].shot ? 0.3 : 0.4;
         let worst = 0;
         for (const o of [{}, { speed: 1, phase: 1.2 }, { action: "swing", p: h - 0.01, ready: 1 }, { action: "swing", combo: 1, p: h + 0.1 }, { action: "skill", p: 0.5 }, { deathP: 1 }]) {
           const a = { ...C.newAnim(kit), hitFrac: h, ...o };
-          P.heroPose(a, pose); M.applyHeroPose(hero, pose); hero.updateMatrixWorld(true);
+          P.heroPose(a, pose); M.applyHeroPose(hero, P.sway(pose, cloth, 1, a.turn)); hero.updateMatrixWorld(true);
           mate.pose(a, 1); mate.obj.updateMatrixWorld(true);
           const box = (each) => { const b = new THREE.Box3(); each((q) => b.expandByPoint(q)); return b; };
           const want = box((add) => hero.userData.body.traverse((q) => { if (q.isMesh && q.material.side !== THREE.BackSide && !q.userData.fx) { const n = q.geometry.attributes.position; for (let i = 0; i < n.count; i++) add(v.fromBufferAttribute(n, i).applyMatrix4(q.matrixWorld)); } }));

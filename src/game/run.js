@@ -209,7 +209,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
     dispose() {
       disposed = true;
       rift.removeFromParent();
-      rift.children[0].geometry.dispose(); rift.children[0].material.dispose(); // the glow sprite's geometry is shared: kept
+      for (const m of rift.children) if (m.isMesh) { m.geometry.dispose(); m.material.dispose(); } // the glow sprite's geometry is shared: kept
       ui.closeDialog();
       for (const sim of [...sims.values()]) closeSim(sim);
       stale?.dispose();

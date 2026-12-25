@@ -190,7 +190,7 @@ function moveFx() {
   else if (dashGhosts === 1 && a.dashP < 0) { fx.afterimage(hero.x, hero.z, dashF); dashGhosts = 0; }
   // Dust at each footfall of a run, and at a landing.
   const foot = Math.floor(a.phase / Math.PI), landed = a.landT < 0.05;
-  if (landed && !wasLanded && !hero.dead) fx.dust(hero.x, hero.z);
+  if (cam.firstPerson) { /* the dust would be in one's eyes */ } else if (landed && !wasLanded && !hero.dead) fx.dust(hero.x, hero.z);
   else if (foot !== lastFoot && a.speed > 0.6 && a.air < 0.2 && hero.y < 0.05) fx.step(hero.x, hero.z);
   lastFoot = foot; wasLanded = landed;
 }
@@ -439,7 +439,7 @@ function sendSnapshots(dt) {
       e: en.list().map((e) => [
         e.nid ??= ++nid, KIDX[e.kind], r2(e.x), r2(e.y), r2(e.z), r2(e.facing),
         r2(e.walkPh ?? 0), e.act ?? 0, r2(e.actP ?? 0), (e.flashT > 0 ? 1 : 0) + (e.broken ? 2 : 0),
-        e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp)), e.elite, e.split, e.arena ?? null,
+        e.alive ? 1 : 0, r2(Math.max(0, e.hp / e.maxHp)), e.elite, e.split, e.arena ?? null, r2(Math.min(1, e.age ?? 0)),
       ]),
       bursts: en.bursts,
       pr: pr.pack([]), ev: ev.filter((x) => x[1] < 0 || x[1] === sim.id), dc: dc.list().map((d) => [r2(d.x), r2(d.z), r2(d.f), r2(d.t)]),
@@ -565,12 +565,12 @@ function applySnapshot(s) {
   for (const [id, m] of remotes) if (m.seen !== tag0) dropRemote(id);
   const tag = ++M.tag;
   enemies.bursts = s.bursts ?? [];
-  for (const [id, k, x, y, z, f, w, a, p, fl, alive, hpF, elite, split, arena] of s.e) {
+  for (const [id, k, x, y, z, f, w, a, p, fl, alive, hpF, elite, split, arena, age] of s.e) {
     let e = M.map.get(id);
     if (e?.alive && !alive) noteKill(e.kind); // a guest counts the party's defeats as it sees them
     if (!e) {
       e = enemies.spawn(KINDS[k], x, z, elite, split);
-      Object.assign(e, { nid: id, y, facing: f, pose: new Float32Array(4) });
+      Object.assign(e, { nid: id, y, facing: f, pose: new Float32Array(4), age });
       M.map.set(id, e);
     }
     e.tx = x; e.ty = y; e.tz = z; e.tf = f; e.alive = !!alive; e.tag = tag; e.hp = hpF * e.maxHp; // health for the Lens

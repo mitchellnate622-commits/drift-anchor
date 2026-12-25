@@ -12,7 +12,7 @@ const RADIUS = { knight: 0.45, gargoyle: 0.45, archer: 0.4, burrower: 0.5, shard
   goblin: 0.35, mage: 0.4, golem: 0.75, beetle: 0.3, goblin_king: 0.7, ganger: 0.42, gunner: 0.4, drone: 0.4, riot: 0.6, zero_day: 0.8 };
 const SLOT = { bat: 3, goblin: 2, beetle: 3, drone: 2 }; // enemies per spawn slot (others 1)
 const HUE = { goblin_king: "#ffd23f", zero_day: "#ff3d8a" }; // a boss's blades (others ember)
-const FLASH = 0.1, SQUASH = 0.24, GROW = 0.28; // s: the white flash, the flinch at a hit, the growing in as it arrives
+const FLASH = 0.06, SQUASH = 0.24, GROW = 0.28; // s: the white flash, the flinch at a hit, the growing in as it arrives
 const LASER_AT = BOSSES.zero_day.laser.tell / BOSSES.zero_day.moves.laser[0].t; // the share of its laser move that is warning
 const HEAVY = 18, SLIDE = 0.08, TELL = 0.4; // damage that makes an enemy falter; the decay time (s) of a hit's push
 const KINDS = [...Object.keys(ENEMIES), ...Object.keys(BOSSES)]; // main.js indexes snapshots by this same order
@@ -347,7 +347,8 @@ export function createEnemies(scene, quality = "low") {
           if (lit && !e.lit) e.squashT = SQUASH; else e.squashT -= dt;
           e.lit = lit;
         }
-        if (e.age === undefined && e.y > -0.5 && e.alive) fx?.arrive?.(e.x, e.z, e.radius);
+        if (!e.seen && !(e.age > 0.2) && e.y > -0.5 && e.alive) fx?.arrive?.(e.x, e.z, e.radius); // older: a guest walking in on a fight
+        e.seen = true;
         e.age = (e.age ?? 0) + dt;
         e.act = out[1]; e.actP = out[2]; // for the test hooks and telegraphs
         const hero = e.act === ACTIONS.draw && e.kind !== "zero_day" && target(e);
