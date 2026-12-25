@@ -23,6 +23,6 @@ Order, each step playable before the next:
 1. Done: the rules in C#, tests passing.
 2. Done: one castle room, the Wanderer, knights: move, dash, jump, attack, win, lose, restart.
 3. The look: toon shader, outlines, effects. Compare with the browser game side by side.
-4. The whole Keep with its boss, the shop, perks and hearts.
+4. Done: the whole Keep with its boss, the shop, perks and hearts (all enemies and bosses are in the rules already, tested against recorded fights).
 5. The other heroes, then the other worlds, one at a time.
 6. Saves and menus, then co-op last.

@@ -3,13 +3,24 @@
 //   Assets/Resources/*.bytes         the bodies modelled in Blender (assets/*.bin, as they are)
 //   Assets/Tests/EditMode/golden.json  answers and recorded fights from this code; the C# port has to give the same
 import { register } from "node:module";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 register("../../tests/stubs/hooks.mjs", import.meta.url);
+// game/projectiles.js draws with three.js: here everything it draws with is one object that does nothing.
+const source = (f) => readFileSync(new URL(`../../src/${f}`, import.meta.url), "utf8");
+const names = ["mergeGeometries", "place", "toonMaterial", ...new Set([...source("game/projectiles.js").matchAll(/THREE\.(\w+)/g)].map((m) => m[1]))];
+const nothing = "data:text/javascript," + encodeURIComponent(`const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : any), set: () => true, apply: () => any, construct: () => any });` + names.map((n) => `export const ${n} = any;`).join(""));
+register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) { return (c.parentURL ?? "").endsWith("/src/game/projectiles.js") && ["three", "../world/merge.js", "../render/toon.js"].includes(s) ? { url: ${JSON.stringify(nothing)}, shortCircuit: true } : next(s, c); }`), import.meta.url);
 const C = await import("../../src/core/combat.js"), H = await import("../../src/core/hearts.js"), L = await import("../../src/core/loot.js"), M = await import("../../src/core/meta.js");
 const { createRng } = await import("../../src/core/rng.js"), { worldScale, runTokensChain } = await import("../../src/core/chain.js"), { generateFloor } = await import("../../src/core/floorgen.js");
 const K = await import("../../src/core/collide.js"), A = await import("../../src/core/aim.js"), P = await import("../../src/core/heroPose.js"), { COLORS } = await import("../../src/core/colors.js");
 const { createHero } = await import("../../src/game/hero.js"), { createEnemies } = await import("../../src/game/enemies.js");
+const { createProjectiles } = await import("../../src/game/projectiles.js"), { createRun } = await import("../../src/game/run.js");
+// The worlds' files need three.js too, so their names, enemies and words are read from the text.
+const worlds = ["medieval", "caves", "ruin", "neon", "apocalypse"].map((id) => {
+  const t = source(`world/${id}.js`).slice(source(`world/${id}.js`).search(/^export const [A-Z]+ = \{/m)), field = (k, re) => new Function(`return ${t.match(new RegExp(`^  ${k}: (${re}),$`, "m"))[1]}`)();
+  return { id, name: field("name", '".*"'), boss: field("boss", '".*"'), win: field("win", '".*"'), enemies: field("enemies", "\\[.*\\]"), intro: field("intro", "\\[[^\\]]*\\]") };
+});
 
 const out = resolve(process.argv[2] ?? "../drift-anchor-unity"), kits = Object.values(C.KITS);
 const plain = ({ apply, fits, ...rest }) => rest, byKit = (f) => Object.fromEntries(kits.map((k) => [k.id, f(k.id).map((x) => x.id)]));
@@ -18,7 +29,7 @@ const rules = {
   kits: C.KITS, enemies: C.ENEMIES, elite: C.ELITE, bosses: C.BOSSES, baseStats: L.BASE_STATS,
   perks: L.PERKS.map(plain), perksFor: byKit(L.perksFor), boons: M.BOONS, boonsFor: byKit(M.boonsFor),
   moteDrops: M.MOTE_DROPS, roomClearMotes: M.ROOM_CLEAR_MOTES, altar: M.ALTAR, rarityPrice: M.RARITY_PRICE, maxBoons: M.MAX_BOONS, offers: M.OFFERS, favor: M.FAVOR, luckyFree: M.LUCKY_FREE,
-  colors: COLORS,
+  colors: COLORS, worlds,
 };
 
 const golden = {}, seeds = [1, 7, 42, 4294967295];
@@ -83,9 +94,69 @@ golden.fights = [
   fight({ seed: 8, foes: ring, boons: ["meteor_fall", "overcharge", "bulwark", "second_anchor", "thunder_rite", "twin_step"], steps: [[0.8, [0, 1], [], ["jump"]], [0.5, [0, 1], [], ["skill"]], [0.9, [0, 0], [], ["skill"]], [0.3, [1, 1], [], ["dash"]], [0.4, [-1, 0], [], ["dash"]], [9, [0, 0], [], ["skill2"]], [3, [0, 0], ["attack"]]] }),
 ];
 
+// Every enemy and boss against a hero who can't fall: where everything is, what it is doing and every blow struck.
+golden.states = ["move", "windup", "recover", "swoop", "warn", "erupt", "up", "bite", "dive", "shock", "stuck", "flee", "punch", "punched", "lunge", "aim", "burst", "strike", "step", "slam", "sweep"];
+const ghosts = () => { const list = []; return { list: () => list, spawn(x, z, f) { if (list.length >= 4) list.shift(); list.push({ x, z, f, facing: f, t: 2, dead: false, decoy: true, hit() {} }); }, update(dt) { for (let i = list.length - 1; i >= 0; i--) if ((list[i].t -= dt) <= 0) list.splice(i, 1); }, clear() { list.length = 0; } }; };
+const ROUTINE = [[1, [0, 1]], [2, [0, 0], ["attack"]], [0.4, [1, 0], [], ["dash"]], [1, [-0.6, 0.5], ["attack"], ["skill"]], [0.8, [0, -1], [], ["jump"]], [1.5, [0, 0], ["attack"], ["skill2"]], [3], [0.7, [0.9, 0.2]], [2, [0.3, -0.4], ["attack"]]];
+function brawl(kind, seed, { elite = null, n = 3, rounds = 1, hp = 1, boons = [], solids = [] } = {}) {
+  const real = Math.random, dice = createRng(seed), room = { solids, doors: [] }, cam = { yaw: 0.4, firstPerson: false }, struck = [], frames = [];
+  Math.random = dice.next;
+  try {
+    const en = createEnemies({ add() {} }), shots = createProjectiles({ add() {} }, 96), dec = ghosts(), h = createHero({ add() {}, remove() {} }, L.computeStats({}, boons, "wanderer"), createRng(seed + 1), "wanderer"), hit = h.hit;
+    let frame = 0;
+    h.hit = (d, from) => { struck.push([frame, d]); return hit(d, from); };
+    h.onEcho = (x, z, f) => dec.spawn(x, z, f);
+    h.reset({ x: 0, z: 3, facing: Math.PI }); h.god = true;
+    for (let i = 0; i < n; i++) en.spawn(kind, [-2, 2.5, 0][i], [-1, -2, -3.5][i], i ? null : elite).hp *= hp; // hp: a boss starts just above its second half
+    for (let r = 0; r < rounds; r++) for (const [t, move = [0, 0], held = [], pressed = []] of ROUTINE) for (let i = 0; i < Math.round(t * 60); i++, frame++) {
+      en.by = h; h.update(1 / 60, { move: { x: move[0], y: move[1] }, held: new Set(held), pressed: new Set(i ? [] : pressed) }, cam, room, en, fx); en.by = null;
+      dec.update(1 / 60); en.update(1 / 60, h, room, shots, fx, dec); shots.update(1 / 60, h, en, room);
+      if (frame % 10 === 0) frames.push([h.x, h.y, h.z, shots.active, ...en.list().flatMap((e) => [e.x, e.y, e.z, e.facing, e.hp, golden.states.indexOf(e.state), e.act, e.actP, e.walkPh ?? 0])].map((v) => +(+v).toFixed(7)));
+    }
+  } finally { Math.random = real; }
+  return { kind, seed, elite, n, rounds, hp, boons, solids, struck, frames };
+}
+golden.routine = ROUTINE;
+const twists = Object.keys(C.ELITE.colors);
+golden.brawls = [...Object.keys(C.ENEMIES).map((k, i) => brawl(k, 20 + i, { elite: twists[i % 4], boons: i % 3 ? [] : ["echo_step"], solids: i % 2 ? block : [] })), ...Object.keys(C.BOSSES).map((k, i) => brawl(k, 70 + i, { n: 1, rounds: 5, hp: 0.55, solids: i % 2 ? block : [] }))];
+
+// Whole runs, by a player who clears each room at a blow: rooms, who waits in them, Motes, the shop, rewards and the next world.
+function journey({ seed, chain, boons = [], endless = false, ticks }) {
+  const real = Math.random; Math.random = createRng(seed + 9).next;
+  try {
+    const log = [], h = createHero({ add() {}, remove() {} }, L.computeStats({}, boons, "wanderer"), createRng(seed + 2), "wanderer"), en = createEnemies({ add() {} }), end = [];
+    h.reset({ x: 0, z: 3, facing: Math.PI }); h.god = true;
+    const kit = { group: { add() {} }, enemies: en, fx, projectiles: createProjectiles({ add() {} }, 96), decoys: ghosts() }, run = createRun({ seed, def: chain[0], worlds: chain, hero: h, kits: [kit], quality: "high", boons, endless });
+    run.on("end", (e) => end.push(e.won, e.tokens.total));
+    let was = "";
+    const note = () => { const line = [run.state, run.worldIndex, run.roomId, run.motesEarned, run.kills, run.perksBought, run.offers.join(), en.list().filter((e) => e.alive).map((e) => `${e.kind}:${e.elite ?? ""}:${e.maxHp}`).join(), h.stats.maxHp, end.join()].join("|"); if (line !== was) log.push(was = line); };
+    const route = () => { // the first step to the nearest room not seen yet; the boss last, never by way of a shrine
+      for (const boss of [false, true]) {
+        const from = new Map([[run.roomId, null]]), queue = [run.roomId];
+        while (queue.length) {
+          const id = queue.shift(), room = run.rooms[id];
+          if (id !== run.roomId && !run.visited.has(id)) { let at = id, step = null; while (from.get(at)) { step = from.get(at)[1]; at = from.get(at)[0]; } return step; }
+          for (const [d, n] of Object.entries(room.doors)) if (!from.has(n) && run.rooms[n].type !== "shrine" && (boss || run.rooms[n].type !== "boss")) { from.set(n, [id, d]); queue.push(n); }
+        }
+      }
+      return null;
+    };
+    for (let i = 0; i < ticks && run.state !== "victory"; i++) {
+      run.update(1 / 30, { move: { x: 0, y: 0 }, held: new Set(), pressed: new Set() }, { yaw: 0, firstPerson: false }); note();
+      if (run.riftOpen) { const me = run.players[0]; if (me.reward) run.pickReward(me, me.reward[1]); run.favor(me, "whetstone"); h.place(i % 2 ? 5 : 0, 0, 0); note(); }
+      else if (run.state === "fight" || run.state === "boss") { const e = i % 3 ? null : en.list().find((q) => q.alive); if (e) { en.by = h; en.kill(e); en.by = null; } note(); }
+      else if (run.state === "clear") { if (run.buy(i % 3)) note(); else if (i % 7 === 0 && run.reroll()) note(); const d = route(); if (d) run.enterDoor(d); note(); }
+    }
+    return { seed, chain: chain.map((d) => d.id), boons, endless, ticks, log };
+  } finally { Math.random = real; }
+}
+golden.journeys = [journey({ seed: 11, chain: worlds.slice(0, 2), ticks: 4000 }), journey({ seed: 5, chain: worlds, boons: ["lucky_coin", "reaper"], endless: true, ticks: 6000 })];
+
 const res = join(out, "Assets/Resources"), tests = join(out, "Assets/Tests/EditMode");
 for (const d of [res, tests]) mkdirSync(d, { recursive: true });
 writeFileSync(join(res, "rules.json"), JSON.stringify(rules, null, 1));
 writeFileSync(join(tests, "golden.json"), JSON.stringify(golden));
 for (const f of ["heroes", "enemies", "props"]) copyFileSync(new URL(`../../assets/${f}.bin`, import.meta.url), join(res, `${f}.bytes`));
 console.log(`rules: ${kits.length} heroes, ${rules.perks.length} perks; fights: ${golden.fights.map((f) => `${f.frames.length} frames, ${f.dealt.length} hits, hero ${f.frames.at(-1)[4]} hp, ${(f.frames.at(-1).length - 8) / 6} left`).join(" | ")}`);
+console.log(`brawls: ${golden.brawls.map((b) => `${b.kind} ${b.struck.length}`).join(", ")}`);
+console.log(`runs: ${golden.journeys.map((j) => `${j.log.length} notes, last: ${j.log.at(-1).slice(0, 60)}`).join(" / ")}`);
