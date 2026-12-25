@@ -231,8 +231,7 @@ const scenarios = {
     await g(([x, z]) => window.__game.placeHero(x, z - 5, 0), [(await maw()).x, (await maw()).z]);
     await page.waitForTimeout(300);
     await h.shot("maw-up");
-    await page.waitForFunction(() => window.__game.projectilesActive() > 0, null, { timeout: 5000 });
-    const shards = await g(() => window.__game.projectilesActive());
+    const shards = await (await page.waitForFunction(() => window.__game.projectilesActive() || null, null, { timeout: 5000 })).jsonValue(); // counted as they leave
     assert(shards === 5, `the Maw spits 5 gems (${shards})`);
     const up = await maw();
     await g(([x, z]) => window.__game.placeHero(x, z - 1.8, 0), [up.x, up.z]);
