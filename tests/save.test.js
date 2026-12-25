@@ -60,14 +60,13 @@ test("migrate drops colours no hero has and a broken Endless record", () => {
   assert.deepEqual(migrate({ version: 2, colors: [1, 2] }).colors, {});
 });
 
-test("every hero has four palettes, and each swaps colours its body really has", async () => {
+test("every hero has four palettes, the first its own look", async () => {
   const { COLORS } = await import("../src/core/colors.js"), { KIT_IDS } = await import("../src/core/combat.js");
-  const src = (await import("node:fs")).readFileSync(new URL("../src/world/models.js", import.meta.url), "utf8");
   assert.deepEqual(Object.keys(COLORS).sort(), [...KIT_IDS].sort());
   for (const [id, list] of Object.entries(COLORS)) {
     assert.equal(list.length, 4, id);
     assert.equal(new Set(list.map((c) => c.glow)).size, 4, `${id}: four different glows`);
-    for (const c of list.slice(1)) for (const from of Object.keys(c.map)) assert.ok(src.includes(`"${from}"`), `${id} ${c.name}: ${from}`);
+    for (const c of list.slice(1)) assert.ok(Object.keys(c.map).length > 1, `${id} ${c.name}`); // that its body has them: bodies.test.js
     assert.equal(list[0].map, undefined, `${id}: the first is its own look`);
   }
 });

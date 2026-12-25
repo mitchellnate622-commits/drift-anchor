@@ -1,56 +1,71 @@
-"""Builds every enemy's body into assets/enemies.bin:  blender -b --factory-startup -P tools/blender/build.py [-- kind ...]
+"""Builds the enemies' and heroes' bodies into assets/:  blender -b --factory-startup -P tools/blender/build.py
 
-The file: a uint32 header length, a JSON header { size, kinds: { kind: { v, i, at, lo, hi } } }, then per kind int16 positions in the box
-lo..hi, int8 normals, uint8 sRGB colours, uint8 parts and uint16 indices, each array padded to 4 bytes. With kinds named
-after "--" only those are rebuilt; the others keep what the file has.
+Each file is gzip over: a uint32 header length, a JSON header, then arrays, each padded to 4 bytes.
+enemies.bin  { size, kinds: { kind: { v, i, at, lo, hi } } }: int16 positions in the box lo..hi, int8 normals, uint8 sRGB
+             colours, uint8 parts, uint16 indices.
+heroes.bin   { size, kinds: { kind: { pal: ["#rrggbb"], parts: [{ j, m, v, i, at, lo, hi }] } } }, one part a joint and
+             material (0 plain, 1 mask, 2 gear, 3 blade): positions and normals as above, then 4 bytes a vertex: palette
+             index, occlusion, edge wear, whether the afterimage keeps it; uint16 indices.
+world/bodies.js reads both; their checksums are written into it, so a browser never pairs it with an older file.
 """
-import json, os, re, struct, sys, time, zlib
+import gzip, json, os, re, struct, sys, time, zlib
 from array import array
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy  # noqa: E402
-import enemies  # noqa: E402
+import enemies, heroes  # noqa: E402
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "assets", "enemies.bin")
-only = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 pad = lambda b: b + b"\0" * (-len(b) % 4)
+b8 = lambda v: max(0, min(255, round(v * 255)))
 
-old = {}
-if only and os.path.exists(OUT):
-    raw = open(OUT, "rb").read()
-    n = struct.unpack("<I", raw[:4])[0]
-    head = json.loads(raw[4:4 + n])["kinds"]
-    keys = sorted(head, key=lambda k: head[k]["at"])
-    ends = [head[k]["at"] for k in keys[1:]] + [len(raw) - 4 - n]
-    old = {k: (head[k], raw[4 + n + head[k]["at"]:4 + n + e]) for k, e in zip(keys, ends)}
 
-head, body = {}, b""
+def shape(P, N):  # -> the box, packed positions and normals
+    assert len(P) < 65536
+    lo = [min(p[a] for p in P) for a in range(3)]
+    hi = [max(p[a] for p in P) for a in range(3)]
+    q = lambda v, a: round((v - lo[a]) / max(hi[a] - lo[a], 1e-6) * 65535 - 32768)
+    data = pad(array("h", [q(p[a], a) for p in P for a in range(3)]).tobytes())
+    return {"lo": [round(x, 5) for x in lo], "hi": [round(x, 5) for x in hi]}, data + pad(array("b", [round(max(-1, min(1, n[a])) * 127) for n in N for a in range(3)]).tobytes())
+
+
+indices = lambda T: pad(array("H", [i for t in T for i in t]).tobytes())
+
+
+def write(name, kinds, body):
+    js = json.dumps({"size": len(body), "kinds": kinds}, separators=(",", ":")).encode()
+    js += b" " * (-len(js) % 4)
+    data = gzip.compress(struct.pack("<I", len(js)) + js + body, 9, mtime=0)
+    open(os.path.join(ROOT, "assets", name), "wb").write(data)
+    loader = os.path.join(ROOT, "src", "world", "bodies.js")
+    src = open(loader).read()
+    open(loader, "w").write(re.sub(re.escape(name) + r"\?v=[0-9a-f]+", f"{name}?v={zlib.crc32(data):08x}", src))
+    print("wrote", name, len(data), "bytes")
+
+
+def clean():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+
+
+kinds, body = {}, b""
 for kind, make in enemies.KINDS.items():
-    if only and kind not in only and kind in old:
-        h, data = old[kind]
-    else:
-        t = time.time()
-        for o in list(bpy.data.objects):
-            bpy.data.objects.remove(o)
-        P, N, C, Q, T = make().finish()
-        assert len(P) < 65536, kind
-        lo = [min(p[a] for p in P) for a in range(3)]
-        hi = [max(p[a] for p in P) for a in range(3)]
-        q = lambda v, a: round((v - lo[a]) / max(hi[a] - lo[a], 1e-6) * 65535 - 32768)
-        b8 = lambda v: max(0, min(255, round(v * 255)))
-        data = pad(array("h", [q(p[a], a) for p in P for a in range(3)]).tobytes())
-        data += pad(array("b", [round(max(-1, min(1, n[a])) * 127) for n in N for a in range(3)]).tobytes())
-        data += pad(array("B", [b8(c[a]) for c in C for a in range(3)]).tobytes())
-        data += pad(array("B", Q).tobytes()) + pad(array("H", [i for t3 in T for i in t3]).tobytes())
-        h = {"v": len(P), "i": len(T) * 3, "lo": [round(x, 5) for x in lo], "hi": [round(x, 5) for x in hi]}
-        print(f"{kind}: {len(T)} triangles, {len(P)} vertices, {time.time() - t:.1f} s")
-    head[kind] = {**h, "at": len(body)}
-    body += data
-js = json.dumps({"size": len(body), "kinds": head}, separators=(",", ":")).encode()
-js += b" " * (-len(js) % 4)
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
-data = struct.pack("<I", len(js)) + js + body
-open(OUT, "wb").write(data)
-LOADER = os.path.join(os.path.dirname(OUT), "..", "src", "world", "enemyMeshes.js")
-src = open(LOADER).read()
-open(LOADER, "w").write(re.sub(r"enemies\.bin\?v=[0-9a-f]+", f"enemies.bin?v={zlib.crc32(data):08x}", src))
-print("wrote", os.path.normpath(OUT), len(data), "bytes")
+    clean()
+    P, N, C, Q, T = make().finish()
+    h, data = shape(P, N)
+    kinds[kind] = {"v": len(P), "i": len(T) * 3, **h, "at": len(body)}
+    body += data + pad(array("B", [b8(c[a]) for c in C for a in range(3)]).tobytes()) + pad(array("B", Q).tobytes()) + indices(T)
+    print(f"{kind}: {len(T)} triangles")
+write("enemies.bin", kinds, body)
+
+kinds, body = {}, b""
+for kind, make in heroes.HEROES.items():
+    clean()
+    parts, pal = heroes.groups(make())
+    out = []
+    for j, m, P, N, K, A, W, G, T in parts:
+        h, data = shape(P, N)
+        out.append({"j": j, "m": m, "v": len(P), "i": len(T) * 3, **h, "at": len(body)})
+        body += data + array("B", [x for k, a, w, g in zip(K, A, W, G) for x in (k, b8(a), b8(w), g)]).tobytes() + indices(T)
+    kinds[kind] = {"pal": pal, "parts": out}
+    print(f"{kind}: {sum(len(p[8]) for p in parts)} triangles")
+write("heroes.bin", kinds, body)

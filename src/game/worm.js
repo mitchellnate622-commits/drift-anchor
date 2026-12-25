@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { toonMaterial } from "../render/toon.js";
 import { ACTIONS } from "../core/enemyPose.js";
 import { BOSSES } from "../core/combat.js";
-import { enemyMesh } from "../world/enemyMeshes.js";
+import { enemyMesh } from "../world/bodies.js";
 
 const N = 12, SPACING = 0.95, CAP = 160, HEAD_Y = 1.2; // segments, metres apart; trail samples; head centre above e.y
 const M = BOSSES.deep_maw;

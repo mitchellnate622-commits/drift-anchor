@@ -3,7 +3,7 @@ import { fpHand, FP_REST } from "../core/fpHand.js";
 import { COLORS } from "../core/colors.js";
 import { heroMaterial, heroOutline, withHeroDepth } from "../render/toon.js";
 import { mergeGeometries, place } from "./merge.js";
-import { enemyMesh } from "./enemyMeshes.js";
+import { enemyMesh, heroParts } from "./bodies.js";
 import { JOINTS, createPose, heroPose, copyPose, crossfade } from "../core/heroPose.js";
 import { gripWeight, twoBone } from "../core/reach.js";
 
@@ -68,10 +68,9 @@ const GRIP_Z = -0.22; // the left fist's place on the grip, along the blade's ax
 // The blade's rest in the fist: tipped 0.6 rad forward-down, turned 0.2 rad outward (both hands can reach the grip).
 const BLADE_REST = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.6, -0.2, 0, "YXZ"));
 
-// The Wanderer: a rig of pivots (names from core/heroPose JOINTS) posed each frame by applyHeroPose.
-// Faceted and toon-shaded like the mobs. Each joint's plain parts merge into one vertex-coloured mesh with an ink
-// outline; glowing parts (mask, gear, rune line) are a mesh each. About 1k triangles.
-// color: the palette (core/colors), which swaps some body colours and the glow.
+// A hero: a rig of pivots (names from core/heroPose JOINTS) posed each frame by applyHeroPose, wearing a body modelled in
+// Blender (world/bodies.js). Each joint's plain parts are one vertex-coloured mesh with an ink outline; glowing parts
+// (mask, gear, rune line) are a mesh each. color: the palette (core/colors), which swaps some body colours and the glow.
 export function makeHero(kind = "wanderer", color = 0) {
   const B = BODIES[kind] ?? BODIES.wanderer, V = COLORS[kind]?.[color], GLOW = V?.glow ?? B.glow, paint = (c) => V?.map?.[c] ?? c;
   const hero = new THREE.Group();
@@ -90,8 +89,6 @@ export function makeHero(kind = "wanderer", color = 0) {
   blade.emissive.set(GLOW);
   blade.emissiveIntensity = 1.4;
   blade.userData.weaponGlow = true;
-  const COAT = "#2e3a4c", COAT2 = "#222a38", TRIM = "#c9d0da", DARK = "#1b1a22", LEATHER = "#4a3426", METAL = "#7c8798", STEEL = "#cfdde4";
-
   const joints = {};
   const J = (name, parent, x, y, z) => {
     const o = new THREE.Object3D();
@@ -116,82 +113,14 @@ export function makeHero(kind = "wanderer", color = 0) {
   if (forms) for (const [, b] of forms) { b.scale.setScalar(OFF); b.visible = false; }
   if (B.alt) { J("main", joints.blade, 0, 0, 0); J("alt", joints.blade, 0, 0, 0).scale.setScalar(OFF); } // two weapons in one hand: applyHeroPose shows one
 
-  const parts = []; // [joint, colour or glow material, geometry, in the afterimage silhouette]
-  const add = (j, c, g, ghost = false) => parts.push([joints[j], paint(c), g, ghost]);
-  let tip = [0, 0, BLADE_LEN], tipJoint = "blade", gripAt = [0, 0, GRIP_Z], rest = BLADE_REST, haloAt = ["spine", 0, 0.3, 0.24], bowAt = null;
-  if (kind !== "wanderer" && BODIES[kind]) {
-    ({ tip, tipJoint, gripAt, rest, haloAt, bow: bowAt } = B.build({ add, gear, mask, blade }));
-  } else {
-  // Torso: a faceted chest wider at the shoulders, a darker chest plate, lapels, belt, buckle, pouch, the Anchor gear.
-  add("spine", COAT, place(Cyl(0.235, 0.165, 0.5, 6), 0, 0.25, 0, 0, Math.PI / 6, 0, 1, 1, 0.72), true);
-  add("spine", COAT2, place(Cyl(0.2, 0.15, 0.3, 6), 0, 0.33, 0.04, 0, Math.PI / 6, 0, 1, 1, 0.7));
-  add("spine", TRIM, place(Cyl(0.13, 0.18, 0.14, 6, true), 0, 0.53, 0, 0, Math.PI / 6));
-  add("spine", LEATHER, place(Cyl(0.19, 0.18, 0.07, 6), 0, 0.03, 0, 0, Math.PI / 6, 0, 1, 1, 0.78));
-  add("spine", METAL, place(Box(0.07, 0.06, 0.03), 0, 0.03, 0.15));
-  add("spine", LEATHER, place(Box(0.08, 0.09, 0.06), -0.13, -0.02, 0.09, 0, 0.5));
-  for (const s of [1, -1]) add("spine", TRIM, place(Box(0.05, 0.34, 0.02), 0.075 * s, 0.31, 0.155, 0, 0, -0.3 * s));
-  add("spine", gear, place(Torus(0.075, 0.022, 4, 8), 0, 0.3, 0.17));
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
-    add("spine", gear, place(Box(0.03, 0.03, 0.03), Math.sin(a) * 0.105, 0.3 + Math.cos(a) * 0.105, 0.17, 0, 0, -a));
-  }
-  // Head: a pointed hood swept back, the glowing mask and its eye slits.
-  add("head", DARK, place(Cone(0.18, 0.46, 7), 0, 0.2, -0.04, -0.32, 0, 0, 1, 1, 1.05), true);
-  add("head", DARK, place(Cyl(0.18, 0.2, 0.12, 7, true), 0, 0.02, -0.01));
-  add("head", mask, place(Cyl(0.1, 0.085, 0.045, 6), 0, 0.11, 0.13, Math.PI / 2, 0, 0, 1, 1, 1.3));
-  for (const s of [1, -1]) add("head", DARK, place(Box(0.06, 0.016, 0.02), 0.04 * s, 0.13, 0.16, 0, 0, 0.3 * s));
-  // Scarf: two long tapered tails from the back of the neck.
-  for (const s of [1, -1]) add("scarf", TRIM, place(Cyl(0.05, 0.028, 0.62, 4), 0.045 * s, -0.3, -0.04, 0, Math.PI / 4, 0.07 * s, 1, 1, 0.3), true);
-  // Coat: a faceted skirt open at the front (so the legs stride through), a shorter over-layer, pointed back tails.
-  add("coat", COAT, place(new THREE.CylinderGeometry(0.2, 0.39, 0.64, 7, 1, true, 0.75, Math.PI * 2 - 1.5), 0, -0.3), true);
-  add("coat", COAT2, place(new THREE.CylinderGeometry(0.205, 0.3, 0.3, 7, 1, true, 0.9, Math.PI * 2 - 1.8), 0, -0.1));
-  for (const s of [1, -1]) add("coat", COAT, place(Cone(0.1, 0.34, 3), 0.09 * s, -0.76, -0.36, Math.PI + 0.28, 0, 0, 1, 1, 0.25), true);
-  for (const side of ["l", "r"]) {
-    const s = side === "l" ? 1 : -1;
-    add(side + "Arm", METAL, place(new THREE.SphereGeometry(0.115, 6, 3, 0, Math.PI * 2, 0, Math.PI / 2), 0.015 * s, 0.01, 0, 0, 0, -0.35 * s, 1, 0.8, 1)); // pauldron
-    add(side + "Arm", COAT, place(Cyl(0.07, 0.056, 0.3, 6), 0, -0.15), true);
-    add(side + "Fore", LEATHER, place(Cyl(0.058, 0.048, 0.24, 6), 0, -0.12), true);
-    add(side + "Fore", METAL, place(Cyl(0.078, 0.06, 0.1, 6), 0, -0.19)); // bracer
-    add(side + "Fore", DARK, place(Ico(0.05), 0, -FORE, 0.01, 0, 0, 0, 1, 1.25, 1.1)); // gauntlet fist
-    add(side + "Thigh", DARK, place(Cyl(0.085, 0.062, 0.44, 6), 0, -0.22), true);
-    add(side + "Shin", DARK, place(Cyl(0.06, 0.05, 0.3, 6), 0, -0.17), true);
-    add(side + "Shin", LEATHER, place(Cyl(0.085, 0.066, 0.12, 6), 0, -0.3)); // boot cuff
-    add(side + "Shin", LEATHER, place(Cyl(0.035, 0.075, 0.24, 5), 0, -0.42, 0.06, Math.PI / 2, 0, 0, 1, 1, 0.55), true); // pointed boot
-  }
-  // The Rift Blade as a two-hander, built along +z from the right fist, then set to BLADE_REST in the hand: a long
-  // wrapped grip (the left fist closes on it at GRIP_Z), swept crossguard, steel blade with a glowing rune line.
-  for (const [c, g, ghost] of [
-    [LEATHER, place(Cyl(0.024, 0.024, 0.3, 6), 0, 0, -0.1, Math.PI / 2)],
-    [METAL, place(Ico(0.04), 0, 0, -0.27)],
-    [METAL, place(Box(0.1, 0.04, 0.05), 0, 0, 0.07), true],
-    [METAL, place(Cone(0.03, 0.16, 4), 0.12, 0.02, 0.07, 0, 0, -1.9)],
-    [METAL, place(Cone(0.03, 0.16, 4), -0.12, 0.02, 0.07, 0, 0, 1.9)],
-    [STEEL, place(Cyl(0.032, 0.048, 0.72, 4), 0, 0, 0.46, Math.PI / 2, 0, 0, 1, 1, 0.28), true], // flat diamond section
-    [STEEL, place(Cone(0.032, 0.16, 4), 0, 0, 0.9, Math.PI / 2, 0, 0, 1, 1, 0.28), true],
-    [blade, place(Box(0.012, 0.016, 0.52), 0, 0, 0.42)],
-  ]) add("blade", c, g.applyMatrix4(BLADE_REST), ghost);
-  }
-
-  const byJoint = new Map(); // joint -> Map(colour string or material -> [geometries])
-  for (const [j, c, g] of parts) {
-    if (!byJoint.has(j)) byJoint.set(j, new Map());
-    const m = byJoint.get(j);
-    if (!m.has(c)) m.set(c, []);
-    m.get(c).push(g);
-  }
-  for (const [j, byC] of byJoint) {
-    const plain = [], colors = [];
-    for (const [c, gs] of byC) {
-      if (typeof c === "string") { for (const g of gs) { plain.push(g); colors.push(new THREE.Color(c)); } continue; }
-      const glow = new THREE.Mesh(mergeGeometries(gs), c);
-      glow.userData.body = true;
-      j.add(glow);
-    }
-    if (!plain.length) continue;
-    const mesh = new THREE.Mesh(mergeGeometries(plain, colors), skin);
+  const { tip, tipJoint, gripAt, rest, haloAt, bow: bowAt } = B.at, ghosts = [];
+  body.updateMatrixWorld(true);
+  for (const q of heroParts(BODIES[kind] ? kind : "wanderer", paint)) { // its body: one mesh a joint, and one for each glow on it
+    const mesh = new THREE.Mesh(q.geometry, [skin, mask, gear, blade][q.mat]);
     mesh.userData.body = true;
-    mesh.add(heroOutline(mesh));
-    j.add(mesh);
+    if (!q.mat) mesh.add(heroOutline(mesh));
+    joints[q.joint].add(mesh);
+    if (q.ghost) ghosts.push(q.ghost.applyMatrix4(joints[q.joint].matrixWorld));
   }
   const bladeTip = new THREE.Object3D(); // the weapon's tip (a fist for the Martial Artist): trails and the floor check
   bladeTip.position.set(...tip);
@@ -246,10 +175,8 @@ export function makeHero(kind = "wanderer", color = 0) {
   joints[haloAt[0]].add(halo);
   hero.add(body);
 
-  // Afterimage silhouette: the big parts in the rest pose, merged into one geometry.
-  body.updateMatrixWorld(true);
-  const ghost = mergeGeometries(parts.filter((q) => q[3]).map(([j, , g]) => g.clone().applyMatrix4(j.matrixWorld)));
-  for (const q of parts) q[2].dispose();
+  const ghost = mergeGeometries(ghosts); // the afterimage's silhouette: the big pieces in the rest pose
+  for (const g of ghosts) g.dispose();
 
   // First-person hand in camera space (-z forward): sleeve, glove, the Rift Blade's guard and blade tilted forward,
   // and the left fist on the grip below, its sleeve coming in from the lower left.
@@ -261,7 +188,7 @@ export function makeHero(kind = "wanderer", color = 0) {
     hand.add(...hand.userData.alt);
   }
   } else {
-  const fpCoat = heroMaterial(paint(COAT)), fpDark = heroMaterial(paint(DARK)), fpMetal = heroMaterial(METAL), fpLeather = heroMaterial(LEATHER);
+  const fpCoat = heroMaterial(paint("#2e3a4c")), fpDark = heroMaterial(paint("#1b1a22")), fpMetal = heroMaterial("#7c8798"), fpLeather = heroMaterial("#4a3426");
   const AX = new THREE.Vector3(0, Math.cos(0.8), -Math.sin(0.8)); // the blade's axis, tilted forward away from the eye
   const left = new THREE.Vector3(0, -0.08, -0.08).addScaledVector(AX, -0.16); // the left fist, down the grip
   const sleeve = new THREE.Vector3(-0.5, -0.5, 0).normalize(); // down and out to the left (the slam's wind-up still sweeps it past the centre)
@@ -292,7 +219,7 @@ export function makeHero(kind = "wanderer", color = 0) {
   hand.visible = false;
   hero.add(hand);
 
-  hero.userData = { kind, forms, scale: B.scale, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, fpBow, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
+  hero.userData = { kind, forms, cape: B.cape, scale: B.scale, glow: GLOW, body, hand, blobR: 0.45, joints, bladeTip, grip, gripZ: gripAt?.[2] ?? 0, lHand, bow, fpBow, ghost, gear, halo, wings: { group: wings, pivots, mats: wingMats } };
   return hero;
 }
 
@@ -448,6 +375,7 @@ function bootLow(shin) {
 export function applyHeroPose(hero, pose) {
   const j = hero.userData.joints;
   for (let i = 0; i < JOINTS.length; i++) { const q = pose[JOINTS[i]]; j[JOINTS[i]].rotation.set(q.x, q.y, q.z); }
+  if (hero.userData.cape) j.scarf.rotation.x *= 0.45; // a heavy cape lifts, it doesn't stream like the Wanderer's scarf
   const hips = j.hips;
   hips.rotation.x += pose.lean;
   hips.rotation.z += pose.tilt;
@@ -590,27 +518,10 @@ export function enemyTemplate(kind) {
   return templates.get(kind);
 }
 
-// ---- The playable heroes' bodies (core/combat KITS). Each builds on the Wanderer's joints with add(joint, colour or
-// glow material, geometry, in the afterimage) and returns where its weapon's tip, two-handed grip and gear halo are.
-// The Wanderer's own body is built inline in makeHero.
+// ---- What each hero's body (tools/blender/heroes.py) needs known here: its glow, size, where its weapon's tip, two-handed
+// grip and gear halo are, and its first-person hands.
 const PI = Math.PI, ID = new THREE.Matrix4(), BEAST = ["spine", "head", "coat", "lArm", "lFore", "rArm", "rFore", "lThigh", "lShin", "rThigh", "rShin"];
 
-// Arms, legs and boots. c: colours (upper, fore, cuff, fist, thigh, shin, cuffLeg, boot, pauldron) and widths.
-function limbs(add, c) {
-  const aw = c.armW ?? 1, lw = c.legW ?? 1, sw = c.shinW ?? lw;
-  for (const side of ["l", "r"]) {
-    const s = side === "l" ? 1 : -1;
-    if (c.pauldron) add(side + "Arm", c.pauldron, place(new THREE.SphereGeometry(0.115 * (c.pauldronS ?? 1), 6, 3, 0, PI * 2, 0, PI / 2), 0.015 * s, 0.01, 0, 0, 0, -0.35 * s, 1, 0.8, 1));
-    add(side + "Arm", c.upper, place(Cyl(0.07 * aw, 0.056 * aw, 0.3, 6), 0, -0.15), true);
-    add(side + "Fore", c.fore, place(Cyl(0.058 * aw, 0.048 * aw, 0.24, 6), 0, -0.12), true);
-    if (c.cuff) add(side + "Fore", c.cuff, place(Cyl(0.074 * aw, 0.058 * aw, 0.1, 6), 0, -0.19));
-    add(side + "Fore", c.fist, place(Ico(0.05 * (c.fistS ?? 1)), 0, -FORE, 0.01, 0, 0, 0, 1, 1.25, 1.1));
-    add(side + "Thigh", c.thigh, place(Cyl(0.085 * lw, 0.062 * lw, 0.44, 6), 0, -0.22), true);
-    add(side + "Shin", c.shin, place(Cyl(0.06 * sw, 0.05 * sw, 0.3, 6), 0, -0.17), true);
-    add(side + "Shin", c.cuffLeg ?? c.boot, place(Cyl(0.085 * sw, 0.066 * sw, 0.12, 6), 0, -0.3));
-    add(side + "Shin", c.boot, place(Cyl(0.035, 0.075, 0.24, 5), 0, -0.42, 0.06, PI / 2, 0, 0, 1, 1, 0.55), true);
-  }
-}
 // The Archer's bow, gripped at y = g on an axis pointing back at the archer (+y), its tips up and down z: the grip and
 // two limbs bent back. BOW_UP: how far behind the grip the tips are; BOW_HALF: how far apart from the middle.
 const LIMB = 0.52, BOW_UP = Math.cos(PI / 2 - 0.3) * LIMB, BOW_HALF = Math.sin(PI / 2 - 0.3) * LIMB;
@@ -618,39 +529,15 @@ const bowLimbs = (g) => [place(Cyl(0.025, 0.025, 0.14, 6), 0, g, 0, PI / 2),
   ...[1, -1].map((s) => place(Cyl(0.012, 0.02, LIMB, 5), 0, g + BOW_UP / 2, s * BOW_HALF / 2, s * (PI / 2 - 0.3)))];
 // First person holds the same bow upright: the string side (+y) toward the eye (+z), the tips (z) up and down.
 const FP_GRIP = -0.12, FP_BOW = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
-// A small Anchor gear (the device that keeps every hero whole in the falling worlds) facing +z at (x, y, z) on j.
-function anchorGear(add, gear, j, x, y, z, k = 0.7) {
-  add(j, gear, place(Torus(0.075 * k, 0.022 * k, 4, 8), x, y, z));
-  for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2; add(j, gear, place(Box(0.03 * k, 0.03 * k, 0.03 * k), x + Math.sin(a) * 0.105 * k, y + Math.cos(a) * 0.105 * k, z, 0, 0, -a)); }
-  return [j, x, y, z + 0.04];
-}
 // First-person sleeve and glove (camera space, the hand group's own frame).
 const fpArm = (sleeve, glove) => [[sleeve, place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, PI / 2)], [glove, place(Box(0.09, 0.1, 0.11), 0, 0, -0.08)]];
 
 const BODIES = {
-  wanderer: { glow: CYAN, scale: 1 },
+  wanderer: { glow: CYAN, scale: 1, at: { tip: [0, 0, BLADE_LEN], tipJoint: "blade", gripAt: [0, 0, GRIP_Z], rest: BLADE_REST, haloAt: ["spine", 0, 0.3, 0.24] } },
   // Tall and lean: grey-green hooded cloak and half cape, a cloth mask, amber eyes, a quiver; the bow in the left hand.
-  archer: { glow: "#ffb347", mask: "#ffd9a0", edge: "#ffe2b0", scale: 1.06,
-    build({ add, gear, mask, blade }) {
-      const CLOAK = "#4d5a4a", HOOD = "#3a463b", CLOTH = "#7a7d68", LEATHER = "#5a3f2b", DARK = "#2a2622", WOOD = "#6b4a2b";
-      add("spine", CLOAK, place(Cyl(0.21, 0.15, 0.52, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.72), true);
-      add("spine", LEATHER, place(Box(0.045, 0.56, 0.02), 0, 0.27, 0.145, 0, 0, 0.6)); // the quiver strap
-      add("spine", LEATHER, place(Cyl(0.17, 0.16, 0.06, 6), 0, 0.03, 0, 0, PI / 6, 0, 1, 1, 0.78));
-      add("spine", LEATHER, place(Cyl(0.06, 0.05, 0.44, 6), 0.1, 0.3, -0.17, 0, 0, -0.35), true); // quiver
-      for (const [x, z] of [[0.15, -0.15], [0.19, -0.19], [0.12, -0.2]]) add("spine", "#e6dcc8", place(Box(0.035, 0.07, 0.006), x, 0.6, z, 0, 0.5, -0.35)); // fletchings
-      add("spine", HOOD, place(Cyl(0.15, 0.2, 0.14, 7, true), 0, 0.5, -0.02)); // the cowl round the neck
-      add("scarf", HOOD, place(Box(0.38, 0.6, 0.02), 0, -0.3, -0.06), true); // half cape from the shoulders
-      add("head", HOOD, place(Cone(0.19, 0.44, 7), 0, 0.2, -0.05, -0.34, 0, 0, 1, 1, 1.05), true);
-      add("head", HOOD, place(Cyl(0.18, 0.2, 0.12, 7, true), 0, 0.02, -0.01));
-      add("head", CLOTH, place(Box(0.2, 0.09, 0.07), 0, 0.04, 0.13)); // the cloth mask over the lower face
-      for (const s of [1, -1]) add("head", mask, place(Box(0.045, 0.016, 0.02), 0.045 * s, 0.125, 0.16, 0, 0, 0.15 * s)); // amber eyes
-      add("coat", CLOAK, place(new THREE.CylinderGeometry(0.19, 0.3, 0.42, 7, 1, true, 0.75, PI * 2 - 1.5), 0, -0.2), true);
-      limbs(add, { upper: CLOAK, fore: LEATHER, cuff: LEATHER, fist: DARK, thigh: "#3a3128", shin: "#3a3128", boot: LEATHER, armW: 0.9, legW: 0.92 });
-      // The bow in the left fist: two limbs bent back toward the archer, a glowing string.
-      bowLimbs(-FORE).forEach((g, i) => add("lFore", WOOD, g, i > 0));
-      return { tip: [0, -FORE + BOW_UP, BOW_HALF], tipJoint: "lFore", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.3, 0.16, 0.6),
-        bow: { grip: -FORE, side: -0.3 } }; // side: the string comes back this much to its right per metre drawn, to the cheek
-    },
+  archer: { cape: true, glow: "#ffb347", mask: "#ffd9a0", edge: "#ffe2b0", scale: 1.06,
+    at: { tip: [0, -FORE + BOW_UP, BOW_HALF], tipJoint: "lFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.3, 0.21],
+      bow: { grip: -FORE, side: -0.3 } }, // side: the string comes back this much to its right per metre drawn, to the cheek
     fp: () => { // the left arm, up from the lower left of the view
       const d = new THREE.Vector3(-0.22, -0.42, 0.75).normalize();
       return [["#2a2622", place(Box(0.07, 0.1, 0.09), 0, 0, -0.1)], ["#4d5a4a", Cyl(0.065, 0.042, 0.8, 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, d)).translate(d.x * 0.42, d.y * 0.42, d.z * 0.42 - 0.1)],
@@ -663,108 +550,23 @@ const BODIES = {
   },
   // Small and crouched: dark plum wraps, a torn short cape, a bone-white half mask, a dagger in each hand.
   rogue: { glow: "#c77dff", mask: "#ece3d0", edge: "#f0e0ff", scale: 0.92,
-    build({ add, gear, mask, blade }) {
-      const PLUM = "#4a2c4f", DEEP = "#2e1d33", LEATHER = "#3d2a2a", DARK = "#1b1a22", STEEL = "#cfd3e0";
-      add("spine", PLUM, place(Cyl(0.2, 0.14, 0.46, 6), 0, 0.23, 0, 0, PI / 6, 0, 1, 1, 0.72), true);
-      for (const y of [0.13, 0.31]) add("spine", DEEP, place(Cyl(0.2, 0.185, 0.04, 6), 0, y, 0, 0, PI / 6, 0, 1, 1, 0.75)); // the wraps' bands
-      add("spine", LEATHER, place(Cyl(0.17, 0.16, 0.06, 6), 0, 0.02, 0, 0, PI / 6, 0, 1, 1, 0.78));
-      for (const x of [-0.13, 0, 0.13]) add("scarf", DEEP, place(Cone(0.1, 0.42 - Math.abs(x), 3), x, -0.24, -0.05, PI, 0, 0, 1, 1, 0.3), x === 0); // a torn short cape
-      add("head", DEEP, place(Cone(0.17, 0.34, 7), 0, 0.17, -0.05, -0.4), true);
-      add("head", DEEP, place(Cyl(0.17, 0.19, 0.13, 7, true), 0, 0.03));
-      add("head", mask, place(Cyl(0.1, 0.09, 0.045, 6), 0, 0.12, 0.13, PI / 2, 0, 0, 1, 1, 1.1)); // the half mask
-      for (const s of [1, -1]) add("head", DARK, place(Box(0.05, 0.014, 0.02), 0.04 * s, 0.13, 0.16, 0, 0, -0.35 * s));
-      add("coat", PLUM, place(new THREE.CylinderGeometry(0.18, 0.26, 0.3, 7, 1, true, 0.75, PI * 2 - 1.5), 0, -0.14), true);
-      limbs(add, { upper: PLUM, fore: DEEP, cuff: LEATHER, fist: DARK, thigh: DEEP, shin: DEEP, boot: LEATHER, armW: 0.85, legW: 0.9 });
-      // Two daggers out past the knuckles, each with a glowing edge.
-      for (const [j, y] of [["blade", 0], ["lFore", -FORE]]) {
-        add(j, LEATHER, place(Cyl(0.018, 0.018, 0.09, 6), 0, y - 0.02, 0));
-        add(j, STEEL, place(Box(0.08, 0.016, 0.03), 0, y - 0.07, 0));
-        add(j, STEEL, place(Cyl(0.026, 0.004, 0.27, 4), 0, y - 0.21, 0, 0, 0, PI, 1, 1, 0.3), true);
-        add(j, blade, place(Box(0.006, 0.2, 0.012), 0.012, y - 0.2, 0));
-      }
-      return { tip: [0, -0.34, 0], tipJoint: "blade", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.03, 0.14, 0.55) };
-    },
+    at: { tip: [0, -0.34, 0], tipJoint: "blade", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.03, 0.18] },
     fp: () => [...fpArm("#4a2c4f", "#1b1a22"), ["#cfd3e0", place(Box(0.03, 0.3, 0.012), 0, 0.17, -0.14, -0.45)], [1, place(Box(0.008, 0.24, 0.014), 0.016, 0.16, -0.15, -0.45)]],
   },
   // Broad and armoured: plated shoulders, a crested helmet, a long spear with a red banner under its head.
-  spear: { glow: "#ffd25f", mask: "#fff0c0", edge: "#fff0c0", scale: 1.1, alt: true, // alt: thrown, the hand is empty
-    build({ add, gear, mask, blade }) {
-      const STEEL = "#8d97a8", STEEL2 = "#6b7486", DARK = "#2c2f3a", RED = "#9b2d34", WOOD = "#5a3d26", LEATHER = "#4a3426";
-      add("spine", STEEL, place(Cyl(0.25, 0.18, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.76), true);
-      add("spine", STEEL2, place(Cyl(0.22, 0.17, 0.3, 6), 0, 0.33, 0.03, 0, PI / 6, 0, 1, 1, 0.72));
-      add("spine", RED, place(Box(0.2, 0.5, 0.02), 0, 0.12, 0.18)); // the tabard
-      add("spine", LEATHER, place(Cyl(0.2, 0.19, 0.07, 6), 0, 0.03, 0, 0, PI / 6, 0, 1, 1, 0.8));
-      add("head", STEEL, place(Cyl(0.17, 0.19, 0.3, 8), 0, 0.1, 0), true); // the helmet
-      add("head", STEEL2, place(Cyl(0.2, 0.2, 0.03, 8), 0, -0.04, 0));
-      add("head", mask, place(Box(0.2, 0.022, 0.02), 0, 0.12, 0.17)); // the visor slit
-      add("head", RED, place(Box(0.045, 0.12, 0.36), 0, 0.31, -0.02), true); // the crest
-      add("coat", STEEL2, place(new THREE.CylinderGeometry(0.21, 0.33, 0.42, 8, 1, true), 0, -0.2), true);
-      add("coat", RED, place(Box(0.17, 0.4, 0.02), 0, -0.22, 0.29, -0.2));
-      limbs(add, { upper: STEEL2, fore: DARK, cuff: STEEL, fist: DARK, fistS: 1.2, thigh: DARK, shin: STEEL, cuffLeg: STEEL2, boot: DARK, pauldron: STEEL, pauldronS: 1.4, armW: 1.15, legW: 1.12 });
-      for (const [c, g, ghost] of [
-        [WOOD, place(Cyl(0.022, 0.022, 2.2, 6), 0, 0, 0.2, PI / 2), true],
-        [STEEL2, place(Cyl(0.03, 0.026, 0.08, 6), 0, 0, -0.92, PI / 2)],
-        [STEEL2, place(Cyl(0.032, 0.032, 0.08, 6), 0, 0, 1.3, PI / 2)],
-        [STEEL, place(Cone(0.06, 0.32, 4), 0, 0, 1.49, PI / 2, 0, 0, 1, 1, 0.35), true],
-        [blade, place(Box(0.01, 0.014, 0.26), 0, 0, 1.45)],
-        [RED, place(Box(0.012, 0.24, 0.3), 0, -0.14, 1.12)], // the banner
-      ]) add("main", c, g, ghost);
-      return { tip: [0, 0, 1.64], tipJoint: "blade", gripAt: [0, 0, 0.38], rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.32, 0.2, 0.7) };
-    },
+  spear: { cape: true, glow: "#ffd25f", mask: "#fff0c0", edge: "#fff0c0", scale: 1.1, alt: true, // alt: thrown, the hand is empty
+    at: { tip: [0, 0, 1.64], tipJoint: "blade", gripAt: [0, 0, 0.38], rest: ID, haloAt: ["spine", 0, 0.32, 0.26] },
     fp: () => [...fpArm("#6b7486", "#2c2f3a"), ["#5a3d26", place(Cyl(0.02, 0.02, 1.4, 6), 0, 0.02, -0.55, PI / 2)],
       ["#8d97a8", place(Cone(0.05, 0.28, 4), 0, 0.02, -1.38, -PI / 2, 0, 0, 1, 1, 0.35)], [1, place(Box(0.008, 0.012, 0.24), 0, 0.02, -1.36)]],
   },
   // Big and bare-armed: wrapped hands and shins, a sash, a topknot. No weapon: the fists are the weapon.
   monk: { glow: "#7dffb2", mask: "#d8ffe8", scale: 1.1,
-    build({ add, gear, mask }) {
-      const SKIN = "#c08a62", VEST = "#3b3346", PANTS = "#4a4258", WRAP = "#e8dcc4", SASH = "#2f7a5a", HAIR = "#1b1a22";
-      add("spine", VEST, place(Cyl(0.25, 0.17, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.78), true);
-      add("spine", SKIN, place(Box(0.11, 0.3, 0.02), 0, 0.34, 0.175, 0.12)); // the open front of the vest
-      add("spine", SKIN, place(Cyl(0.075, 0.085, 0.1, 6), 0, 0.53, 0)); // neck
-      add("spine", SASH, place(Cyl(0.2, 0.19, 0.09, 6), 0, 0.03, 0, 0, PI / 6, 0, 1, 1, 0.82));
-      add("coat", SASH, place(Box(0.06, 0.34, 0.02), 0.1, -0.18, 0.19, -0.1));
-      add("coat", PANTS, place(Cyl(0.2, 0.27, 0.3, 7), 0, -0.12), true);
-      add("head", SKIN, place(Ico(0.15), 0, 0.12, 0, 0, 0, 0, 1, 1.1, 1), true);
-      add("head", HAIR, place(Cyl(0.155, 0.15, 0.08, 7), 0, 0.22, -0.01));
-      add("head", SASH, place(Cyl(0.158, 0.158, 0.035, 7, true), 0, 0.17, 0)); // headband
-      add("head", HAIR, place(Ico(0.06), 0, 0.33, -0.04), true); // the topknot
-      add("head", HAIR, place(Cyl(0.025, 0.03, 0.07, 5), 0, 0.28, -0.03));
-      for (const s of [1, -1]) add("head", mask, place(Box(0.035, 0.012, 0.01), 0.05 * s, 0.13, 0.14));
-      limbs(add, { upper: SKIN, fore: WRAP, cuff: WRAP, fist: WRAP, fistS: 1.25, thigh: PANTS, shin: WRAP, boot: WRAP, armW: 1.2, legW: 1.25, shinW: 0.95 });
-      return { tip: [0, -FORE, 0.02], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.03, 0.19, 0.6) };
-    },
+    at: { tip: [0, -FORE, 0.02], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.03, 0.21] },
     fp: () => [...fpArm("#c08a62", "#e8dcc4"), ["#c08a62", place(Cyl(0.05, 0.06, 0.34, 6), -0.5, -0.06, 0.12, PI / 2)], ["#e8dcc4", place(Box(0.1, 0.11, 0.12), -0.5, -0.06, -0.08)]],
   },
   // A long coat, a wide-brim hat and goggles with one glowing lens; a rifle with a glowing coil.
   marksman: { glow: "#ff7a4d", mask: "#ffc0a8", edge: "#ffd0bf", scale: 1, alt: true,
-    build({ add, gear, mask, blade }) {
-      const COAT = "#5a4632", COAT2 = "#463627", DARK = "#2a2420", LEATHER = "#3d2c1f", METAL = "#5c6470", HAT = "#2e2620", WOOD = "#6b4a2b";
-      add("spine", COAT, place(Cyl(0.23, 0.16, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.72), true);
-      add("spine", DARK, place(Cyl(0.18, 0.15, 0.3, 6), 0, 0.33, 0.04, 0, PI / 6, 0, 1, 1, 0.7));
-      add("spine", LEATHER, place(Box(0.05, 0.56, 0.02), 0, 0.28, 0.15, 0, 0, -0.6)); // bandolier
-      for (let i = 0; i < 4; i++) add("spine", "#c9a25a", place(Box(0.03, 0.05, 0.02), -0.1 + i * 0.06, 0.16 + i * 0.075, 0.165, 0, 0, -0.6));
-      add("spine", COAT2, place(Cyl(0.13, 0.17, 0.14, 6, true), 0, 0.53, 0)); // high collar
-      add("coat", COAT, place(new THREE.CylinderGeometry(0.2, 0.42, 0.86, 7, 1, true, 0.75, PI * 2 - 1.5), 0, -0.41), true);
-      for (const s of [1, -1]) add("coat", COAT, place(Cone(0.1, 0.3, 3), 0.09 * s, -0.95, -0.4, PI + 0.25, 0, 0, 1, 1, 0.25));
-      add("head", DARK, place(Cyl(0.15, 0.16, 0.22, 7), 0, 0.1, 0), true);
-      add("head", LEATHER, place(Cyl(0.162, 0.162, 0.03, 8, true), 0, 0.13, 0)); // goggle strap
-      add("head", METAL, place(Cyl(0.042, 0.042, 0.04, 8), -0.055, 0.13, 0.15, PI / 2));
-      add("head", mask, place(Cyl(0.042, 0.042, 0.045, 8), 0.055, 0.13, 0.152, PI / 2)); // the glowing lens
-      add("head", HAT, place(Cyl(0.32, 0.32, 0.02, 12), 0, 0.24, 0), true); // brim
-      add("head", HAT, place(Cyl(0.14, 0.17, 0.16, 10), 0, 0.33, 0), true);
-      add("head", LEATHER, place(Cyl(0.172, 0.172, 0.035, 10, true), 0, 0.27, 0));
-      limbs(add, { upper: COAT, fore: COAT, cuff: LEATHER, fist: DARK, thigh: DARK, shin: DARK, boot: LEATHER });
-      for (const [c, g, ghost] of [
-        [WOOD, place(Box(0.05, 0.1, 0.3), 0, -0.02, -0.2), true],
-        [METAL, place(Box(0.06, 0.08, 0.32), 0, 0, 0.12)],
-        [METAL, place(Cyl(0.02, 0.02, 0.62, 6), 0, 0.01, 0.56, PI / 2), true],
-        [DARK, place(Cyl(0.02, 0.02, 0.18, 6), 0, 0.07, 0.14, PI / 2)], // scope
-        [METAL, place(Cyl(0.03, 0.026, 0.06, 6), 0, 0.01, 0.88, PI / 2)],
-        ...[0.38, 0.48, 0.58].map((z) => [blade, place(Torus(0.034, 0.01, 4, 10), 0, 0.01, z)]), // the coil
-      ]) add("main", c, g, ghost);
-      for (const [c, g] of launcher()) add("alt", c === 1 ? blade : c, g); // Rocket Launcher, over the shoulder for the skill
-      return { tip: [0, 0.01, 0.92], tipJoint: "blade", gripAt: [0, -0.02, 0.28], rest: ID, haloAt: anchorGear(add, gear, "head", 0, 0.27, 0.17, 0.45) };
-    },
+    at: { tip: [0, 0.01, 0.92], tipJoint: "blade", gripAt: [0, -0.02, 0.28], rest: ID, haloAt: ["head", 0, 0.27, 0.21] },
     fp: () => [...fpArm("#5a4632", "#2a2420"), ["#5c6470", place(Box(0.06, 0.08, 0.42), 0, 0.04, -0.2)],
       ["#5c6470", place(Cyl(0.02, 0.02, 0.55, 6), 0, 0.05, -0.62, PI / 2)], [1, place(Torus(0.034, 0.01, 4, 10), 0, 0.05, -0.5)], [1, place(Torus(0.034, 0.01, 4, 10), 0, 0.05, -0.62)]],
     fpAlt: () => launcher().map(([c, g]) => [c, g.rotateY(PI).translate(0, 0.12, -0.1)]),
@@ -772,163 +574,27 @@ const BODIES = {
   // Lacquered red shoulder and chest plates over an indigo robe, wide hakama trousers, a horned helmet; a long katana
   // and its scabbard at the left hip.
   samurai: { glow: "#ff6f91", mask: "#ffd3dd", edge: "#ffe3ea", scale: 1.02, alt: true, // alt: sheathed, the blade itself is out of sight
-    build({ add, gear, mask, blade }) {
-      const ROBE = "#2c3560", LACQ = "#a3262f", LACQ2 = "#7a1b26", GOLD = "#d9a94a", DARK = "#1d1a24", CREAM = "#e6dcc8", STEEL = "#dfe6ee";
-      add("spine", ROBE, place(Cyl(0.235, 0.165, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.74), true);
-      for (const [y, r, c] of [[0.4, 0.235, LACQ], [0.29, 0.225, LACQ2], [0.18, 0.21, LACQ]]) add("spine", c, place(Cyl(r, r - 0.012, 0.095, 6), 0, y, 0.012, 0, PI / 6, 0, 1, 1, 0.78)); // chest bands
-      for (const s of [1, -1]) add("spine", CREAM, place(Box(0.04, 0.16, 0.02), 0.045 * s, 0.5, 0.13, -0.2, 0, -0.5 * s)); // the crossed collar
-      add("spine", CREAM, place(Cyl(0.195, 0.19, 0.08, 6), 0, 0.04, 0, 0, PI / 6, 0, 1, 1, 0.8)); // the sash
-      add("spine", DARK, place(Cyl(0.07, 0.08, 0.1, 6), 0, 0.54, 0));
-      for (const s of [1, -1]) for (const [k, c] of [LACQ, LACQ2, LACQ].entries()) add(s > 0 ? "lArm" : "rArm", c, place(Box(0.045, 0.085, 0.23 - k * 0.012), (0.075 + k * 0.012) * s, -0.01 - k * 0.075, 0, 0, 0, 0.16 * s), k === 1); // hanging shoulder plates
-      add("head", DARK, place(Ico(0.145), 0, 0.1, 0.01, 0, 0, 0, 1, 1.1, 1), true);
-      add("head", LACQ2, place(Box(0.17, 0.08, 0.06), 0, 0.03, 0.12)); // the half mask
-      for (const s of [1, -1]) add("head", mask, place(Box(0.055, 0.016, 0.02), 0.045 * s, 0.115, 0.15, 0, 0, 0.18 * s));
-      add("head", LACQ, place(new THREE.SphereGeometry(0.185, 8, 4, 0, PI * 2, 0, PI / 2), 0, 0.15, -0.01), true); // the helmet bowl
-      add("head", LACQ2, place(new THREE.CylinderGeometry(0.18, 0.27, 0.15, 8, 1, true, 0.9, PI * 2 - 1.8), 0, 0.09, -0.02), true); // its neck guard, open at the face
-      add("head", GOLD, place(Cyl(0.19, 0.19, 0.025, 8), 0, 0.155, 0));
-      for (const s of [1, -1]) { add("head", GOLD, place(Box(0.035, 0.17, 0.014), 0.07 * s, 0.27, 0.16, -0.1, 0, -0.6 * s)); add("head", GOLD, place(Cone(0.02, 0.17, 4), 0.125 * s, 0.4, 0.15, -0.1, 0, 0.02 * s, 1, 1, 0.5)); } // the crescent
-      add("coat", ROBE, place(Cyl(0.19, 0.3, 0.36, 7, true), 0, -0.17), true);
-      for (const [x, z, r] of [[0.17, 0.13, 0.5], [-0.17, 0.13, -0.5], [0, -0.23, PI]]) add("coat", LACQ, place(Box(0.19, 0.25, 0.03), x, -0.14, z, r === PI ? 0.25 : -0.25, r === PI ? 0 : r)); // hip plates
-      limbs(add, { upper: ROBE, fore: DARK, cuff: LACQ, fist: DARK, thigh: ROBE, shin: ROBE, cuffLeg: CREAM, boot: DARK, armW: 1.05, legW: 1.25, shinW: 1.15 });
-      for (const [c, g, ghost] of [ // the katana, gripped below its round guard, a little curved
-        [DARK, place(Cyl(0.02, 0.022, 0.32, 6), 0, 0, -0.1, PI / 2)], [CREAM, place(Box(0.046, 0.02, 0.05), 0, 0, -0.03)], [CREAM, place(Box(0.046, 0.02, 0.05), 0, 0, -0.14)],
-        [GOLD, place(Cyl(0.065, 0.065, 0.016, 8), 0, 0, 0.075, PI / 2)],
-        [STEEL, place(Box(0.014, 0.045, 0.5), 0, 0, 0.33), true], [STEEL, place(Box(0.013, 0.042, 0.36), 0, 0.022, 0.74, -0.11), true], [STEEL, place(Cone(0.024, 0.12, 4), 0, 0.05, 0.96, PI / 2 - 0.2, 0, 0, 0.3)],
-        [blade, place(Box(0.018, 0.01, 0.48), 0, -0.02, 0.34)], [blade, place(Box(0.017, 0.01, 0.38), 0, 0, 0.75, -0.11)],
-      ]) add(c === STEEL || c === blade ? "main" : "blade", c, g, ghost);
-      // The scabbard at the left hip, where the sheathed blade lies (core/heroPose sheath).
-      const hip = (g) => place(g, 0.145, 0.074, 0.283, 2.75, 0.62, -2.95);
-      add("spine", DARK, hip(Box(0.045, 0.07, 0.88).translate(0, 0.015, 0.53)), true);
-      add("spine", GOLD, hip(Box(0.056, 0.082, 0.05).translate(0, 0.012, 0.12)));
-      add("spine", LACQ, hip(Box(0.05, 0.076, 0.07).translate(0, 0.015, 0.42)));
-      return { tip: [0, 0.05, 1], tipJoint: "blade", gripAt: [0, 0, -0.2], rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.29, 0.2, 0.6) };
-    },
+    at: { tip: [0, 0.05, 1], tipJoint: "blade", gripAt: [0, 0, -0.2], rest: ID, haloAt: ["spine", 0, 0.29, 0.24] },
     fp: () => [...fpArm("#2c3560", "#1d1a24"), ["#1d1a24", place(Cyl(0.02, 0.022, 0.3, 6), 0, -0.07, -0.05, -0.8)], ["#d9a94a", place(Cyl(0.06, 0.06, 0.016, 8), 0, 0.06, -0.18, -0.8)],
       ["#dfe6ee", place(Box(0.036, 0.72, 0.012), 0, 0.31, -0.44, -0.8)], [1, place(Box(0.008, 0.7, 0.016), -0.018, 0.31, -0.44, -0.8)]],
   },
   // A long midnight robe with a star-trimmed hem, a tall bent hat with a wide brim, a silver beard; a staff whose head
   // holds a floating crystal.
-  mage: { glow: "#6fb4ff", mask: "#e4f2ff", edge: "#cfe6ff", scale: 1.03,
-    build({ add, gear, mask, blade }) {
-      const ROBE = "#2b2f6b", ROBE2 = "#1f2150", TRIM = "#d8b860", SKIN = "#d9a988", BEARD = "#d5d9e4", WOOD = "#6b4c33", DARK = "#1c1a2a";
-      add("spine", ROBE, place(Cyl(0.225, 0.17, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.76), true);
-      add("spine", ROBE2, place(Cone(0.34, 0.3, 8), 0, 0.42, -0.01, 0, 0, 0, 1, 1, 0.8), true); // the shoulder cape
-      add("spine", TRIM, place(Cyl(0.345, 0.35, 0.022, 8, true), 0, 0.28, -0.01, 0, 0, 0, 1, 1, 0.8));
-      add("spine", TRIM, place(Cyl(0.185, 0.18, 0.05, 6), 0, 0.04, 0, 0, PI / 6, 0, 1, 1, 0.8));
-      add("head", SKIN, place(Ico(0.14), 0, 0.09, 0, 0, 0, 0, 1, 1.1, 1), true);
-      add("head", BEARD, place(Cone(0.115, 0.36, 6), 0, -0.1, 0.1, PI - 0.18, 0, 0, 1, 1, 0.55), true);
-      add("head", BEARD, place(Cyl(0.15, 0.13, 0.14, 7, true), 0, 0.06, -0.02));
-      for (const s of [1, -1]) { add("head", mask, place(Box(0.04, 0.016, 0.02), 0.05 * s, 0.11, 0.135)); add("head", BEARD, place(Box(0.065, 0.022, 0.03), 0.05 * s, 0.145, 0.13, 0, 0, -0.25 * s)); }
-      add("head", ROBE2, place(Cyl(0.33, 0.35, 0.022, 10), 0, 0.2, -0.01, -0.1), true); // the hat: brim, band, a bent point
-      add("head", TRIM, place(Cyl(0.172, 0.18, 0.045, 8), 0, 0.23, -0.02, -0.1));
-      add("head", ROBE, place(Cyl(0.1, 0.172, 0.24, 8), 0, 0.35, -0.04, -0.16), true);
-      add("head", ROBE, place(Cyl(0.045, 0.1, 0.2, 7), 0.02, 0.54, -0.115, -0.55), true);
-      add("head", ROBE, place(Cone(0.045, 0.2, 6), 0.03, 0.66, -0.25, -1.25), true);
-      add("coat", ROBE, place(new THREE.CylinderGeometry(0.19, 0.38, 0.82, 8, 1, true, 0.5, PI * 2 - 1), 0, -0.39), true);
-      add("coat", TRIM, place(new THREE.CylinderGeometry(0.375, 0.388, 0.05, 8, 1, true, 0.5, PI * 2 - 1), 0, -0.79));
-      add("coat", ROBE2, place(Box(0.15, 0.6, 0.02), 0, -0.3, 0.235, -0.17));
-      add("scarf", ROBE2, place(Box(0.34, 0.66, 0.02), 0, -0.34, -0.09), true);
-      limbs(add, { upper: ROBE, fore: ROBE, cuff: TRIM, fist: SKIN, thigh: DARK, shin: DARK, boot: WOOD, armW: 1.05, legW: 0.95 });
-      for (const s of ["l", "r"]) add(s + "Fore", ROBE2, place(Cyl(0.06, 0.115, 0.17, 7, true), 0, -0.15)); // wide sleeves
-      add("blade", WOOD, place(Cyl(0.02, 0.026, 1.5, 6), 0, 0, 0.02, PI / 2), true); // the staff
-      for (const a of [0, 1, 2]) { const x = Math.sin(a * 2.09), y = Math.cos(a * 2.09); add("blade", TRIM, place(Box(0.018, 0.018, 0.24), x * 0.075, y * 0.075, 0.86, -0.28 * y, 0.28 * x)); } // three prongs
-      add("blade", TRIM, place(Cyl(0.036, 0.026, 0.05, 6), 0, 0, 0.76, PI / 2));
-      add("blade", blade, place(new THREE.OctahedronGeometry(0.075), 0, 0, 0.95, 0, 0, 0, 1, 1, 1.5), true);
-      return { tip: [0, 0, 1.02], tipJoint: "blade", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.06, 0.18, 0.6) };
-    },
+  mage: { cape: true, glow: "#6fb4ff", mask: "#e4f2ff", edge: "#cfe6ff", scale: 1.03,
+    at: { tip: [0, 0, 1.02], tipJoint: "blade", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.06, 0.2] },
     fp: () => [...fpArm("#2b2f6b", "#d9a988"), ["#6b4c33", place(Cyl(0.018, 0.022, 0.9, 6), 0, 0.12, -0.22, -0.5)],
       ...[0, 1, 2].map((a) => ["#d8b860", place(Box(0.016, 0.2, 0.016), Math.sin(a * 2.09) * 0.06, 0.6, -0.48 + Math.cos(a * 2.09) * 0.06, -0.5)]), [1, place(new THREE.OctahedronGeometry(0.06), 0, 0.64, -0.5, -0.5, 0, 0, 1, 1.5, 1)]],
   },
   // More machine than not: plated chrome limbs with lit seams, a cropped jacket with a stiff collar over a dark chest, a
   // lit visor, a swept crest; a long blade out of each forearm. alt: the right arm opened into the Arm Cannon.
   cyborg: { glow: "#4dfff0", mask: "#d4fffb", edge: "#d4fffb", scale: 1.04, alt: true,
-    build({ add, gear, mask, blade }) {
-      const JACKET = "#c92e76", JACKET2 = "#8a1f55", TRIM = "#2fb6d8", CHROME = "#aab4c2", CHROME2 = "#6d7787", DARK = "#1f222b", STEEL = "#e2e9f0", SKIN = "#c99a80";
-      add("spine", DARK, place(Cyl(0.215, 0.145, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.74), true);
-      for (const [y, w] of [[0.1, 0.17], [0.17, 0.2]]) add("spine", CHROME2, place(Box(w, 0.045, 0.03), 0, y, 0.125)); // stomach plates
-      add("spine", JACKET, place(new THREE.CylinderGeometry(0.262, 0.215, 0.34, 7, 1, true, 0.42, PI * 2 - 0.84), 0, 0.33, 0, 0, 0, 0, 1, 1, 0.82), true); // the jacket, open in front, cut short
-      add("spine", TRIM, place(new THREE.CylinderGeometry(0.222, 0.222, 0.03, 7, 1, true, 0.42, PI * 2 - 0.84), 0, 0.17, 0, 0, 0, 0, 1, 1, 0.82));
-      add("spine", JACKET2, place(new THREE.CylinderGeometry(0.19, 0.15, 0.17, 7, 1, true, 0.55, PI * 2 - 1.1), 0, 0.56, -0.01, -0.12), true); // the collar
-      for (const s of [1, -1]) add("spine", blade, place(Box(0.012, 0.3, 0.012), 0.1 * s, 0.33, 0.2, 0, 0, 0.05 * s)); // lit edges
-      add("spine", CHROME2, place(Cyl(0.165, 0.16, 0.07, 6), 0, 0.03, 0, 0, PI / 6, 0, 1, 1, 0.8));
-      for (const y of [0.18, 0.28, 0.38]) add("spine", CHROME, place(Box(0.07, 0.055, 0.05), 0, y, -0.21)); // a steel spine
-      add("head", SKIN, place(Ico(0.135), 0, 0.1, 0.01, 0, 0, 0, 1, 1.12, 1), true);
-      add("head", CHROME2, place(Box(0.2, 0.075, 0.1), 0, 0.02, 0.085)); // the steel jaw
-      add("head", CHROME, place(Box(0.05, 0.16, 0.18), -0.115, 0.11, -0.01)); // and one steel side
-      add("head", DARK, place(Box(0.265, 0.07, 0.09), 0, 0.125, 0.1));
-      add("head", mask, place(Box(0.235, 0.03, 0.02), 0, 0.128, 0.148)); // the visor
-      add("head", DARK, place(Cyl(0.145, 0.15, 0.08, 7), 0, 0.2, -0.02));
-      for (const [y, z, l, r] of [[0.27, 0.07, 0.2, 0.75], [0.3, -0.02, 0.24, 0.2], [0.27, -0.11, 0.24, -0.45], [0.18, -0.16, 0.2, -1.05]]) add("head", JACKET, place(Cone(0.05, l, 4), 0.01, y, z, r - 0.5, 0, 0, 0.62), y > 0.26); // the crest, swept back
-      add("coat", DARK, place(Cyl(0.165, 0.2, 0.18, 7), 0, -0.06), true);
-      for (const s of [1, -1]) add("coat", CHROME2, place(Box(0.05, 0.16, 0.14), 0.185 * s, -0.1, 0, 0, 0, 0.12 * s));
-      limbs(add, { upper: CHROME2, fore: CHROME, cuff: DARK, fist: DARK, thigh: DARK, shin: CHROME, cuffLeg: CHROME2, boot: DARK, pauldron: JACKET, pauldronS: 1.12, armW: 1.05, legW: 1.08 });
-      for (const [k, s] of [["l", 1], ["r", -1]]) {
-        add(k + "Arm", blade, place(Cyl(0.072, 0.07, 0.014, 6), 0, -0.21));
-        add(k + "Thigh", CHROME2, place(Box(0.07, 0.26, 0.04), 0.03 * s, -0.2, 0.06));
-        add(k + "Shin", blade, place(Box(0.014, 0.2, 0.014), 0, -0.16, 0.062));
-        add(k + "Shin", CHROME2, place(Ico(0.07), 0, 0, 0.03)); // knee
-      }
-      // The blades: a steel housing along the forearm, a long edge past the knuckles, bent a little like a sickle.
-      for (const [j, y] of [["main", 0], ["lFore", -0.31]]) for (const [c, g, ghost] of [
-        [CHROME2, place(Box(0.05, 0.2, 0.05), 0, y + 0.13, 0.06)], [STEEL, place(Box(0.014, 0.34, 0.075), 0, y - 0.12, 0.075), true],
-        [STEEL, place(Cyl(0.053, 0.006, 0.3, 4), 0, y - 0.43, 0.105, -0.2, 0, 0, 0.18, 1, 1), true], [blade, place(Box(0.02, 0.5, 0.012), 0, y - 0.23, 0.128, -0.08)],
-      ]) add(j, c, g, ghost);
-      // The Arm Cannon: the forearm split open round a wide barrel, a lit coil and core.
-      for (const [c, g] of [[DARK, place(Cyl(0.075, 0.09, 0.34, 8), 0, 0.03, 0)], [CHROME, place(Cyl(0.1, 0.09, 0.09, 8, true), 0, -0.16, 0)], [blade, place(Cyl(0.07, 0.07, 0.03, 8), 0, -0.16, 0)],
-        [blade, place(Cyl(0.088, 0.09, 0.025, 8), 0, -0.03, 0)], [blade, place(Cyl(0.094, 0.096, 0.025, 8), 0, 0.06, 0)],
-        ...[0, 1, 2].map((a) => [CHROME, place(Box(0.05, 0.3, 0.02), Math.sin(a * 2.09) * 0.13, 0.05, Math.cos(a * 2.09) * 0.13, 0, a * 2.09)])]) add("alt", c, g);
-      return { tip: [0, -0.56, 0.11], tipJoint: "blade", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.34, 0.165, 0.65) };
-    },
+    at: { tip: [0, -0.56, 0.11], tipJoint: "blade", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.34, 0.215] },
     fp: () => [...fpArm("#6d7787", "#1f222b"), ["#e2e9f0", place(Box(0.018, 0.62, 0.05), 0.02, 0.18, -0.34, -0.95)], [1, place(Box(0.022, 0.6, 0.01), 0.02, 0.2, -0.36, -0.95)]],
     fpAlt: () => [["#6d7787", place(Cyl(0.05, 0.06, 0.34, 6), 0, 0, 0.12, PI / 2)], ["#1f222b", place(Cyl(0.085, 0.075, 0.34, 8), 0, 0.02, -0.18, -PI / 2)], [1, place(Cyl(0.06, 0.06, 0.02, 8), 0, 0.02, -0.355, PI / 2)], [1, place(Cyl(0.09, 0.09, 0.02, 8), 0, 0.02, -0.2, PI / 2)]],
   },
   // A lean man with a wolf's ears, tail and claws in torn clothes; the beast is a head taller, all fur, muzzle and mane.
   wolf: { glow: "#ff4034", mask: "#ffd8a8", edge: "#fff0e0", scale: 1.02, beast: true,
-    build({ add, gear, mask, blade }) {
-      const FUR = "#6a6462", FUR2 = "#4b4645", PALE = "#8f8783", CLOTH = "#5b2f2a", SKIN = "#c08d6c", PANTS = "#3b3a42", DARK = "#191820", BONE = "#efe6d2";
-      const m = (j, ...a) => add("m_" + j, ...a), b = (j, ...a) => add("b_" + j, ...a);
-      // Man
-      m("spine", SKIN, place(Cyl(0.215, 0.15, 0.5, 6), 0, 0.25, 0, 0, PI / 6, 0, 1, 1, 0.74), true);
-      for (const s of [1, -1]) m("spine", SKIN, place(Box(0.13, 0.1, 0.03), 0.068 * s, 0.38, 0.145, 0, 0, 0.12 * s));
-      m("spine", CLOTH, place(new THREE.CylinderGeometry(0.25, 0.19, 0.5, 7, 1, true, 0.7, PI * 2 - 1.4), 0, 0.26, 0, 0, 0, 0, 1, 1, 0.8), true); // the torn vest, open
-      for (let i = 0; i < 7; i++) m("spine", i % 2 ? FUR2 : FUR, place(Cone(0.075, 0.24, 4), Math.sin(1 + i * 0.714) * 0.17, 0.49, Math.cos(1 + i * 0.714) * 0.14, -Math.cos(1 + i * 0.714) * 2.3, 0, Math.sin(1 + i * 0.714) * 2.3), i === 3); // a ruff of fur
-      m("head", SKIN, place(Ico(0.14), 0, 0.1, 0.01, 0, 0, 0, 0.95, 1.12, 1), true);
-      m("head", FUR2, place(Cyl(0.12, 0.158, 0.13, 7), 0, 0.21, -0.025, -0.1), true);
-      for (const [x, y, z, rx, rz, l] of [[0.05, 0.27, 0.08, 0.7, -0.4, 0.17], [-0.06, 0.28, 0.07, 0.6, 0.5, 0.18], [0.1, 0.17, -0.1, -2.1, -0.6, 0.26], [-0.1, 0.17, -0.1, -2.1, 0.6, 0.26], [0, 0.2, -0.14, -2, 0, 0.3], [0.13, 0.12, 0.03, 0, -2.6, 0.18], [-0.13, 0.12, 0.03, 0, 2.6, 0.18]]) m("head", FUR2, place(Cone(0.06, l, 4), x, y, z, rx, 0, rz), l > 0.25); // wild hair
-      for (const s of [1, -1]) {
-        m("head", FUR, place(Cone(0.055, 0.17, 4), 0.095 * s, 0.33, -0.02, -0.1, 0, -0.3 * s, 1, 1, 0.55), true); // ears
-        m("head", PALE, place(Cone(0.03, 0.1, 4), 0.095 * s, 0.32, 0.005, -0.1, 0, -0.3 * s, 1, 1, 0.5));
-        m("head", mask, place(Box(0.042, 0.016, 0.012), 0.052 * s, 0.12, 0.138, 0, 0, 0.25 * s)); m("head", DARK, place(Box(0.06, 0.018, 0.014), 0.052 * s, 0.148, 0.138, 0, 0, 0.3 * s));
-      }
-      m("coat", PANTS, place(Cyl(0.17, 0.215, 0.24, 7), 0, -0.09), true);
-      m("coat", CLOTH, place(Box(0.2, 0.3, 0.02), 0.09, -0.16, 0.2, -0.12, 0.3, 0.2)); // a rag tied at the hip
-      limbs(m, { upper: SKIN, fore: SKIN, cuff: DARK, fist: FUR2, fistS: 1.15, thigh: PANTS, shin: PANTS, cuffLeg: PANTS, boot: FUR2, armW: 1.05, legW: 1.05 });
-      // Beast
-      b("spine", FUR, place(Cyl(0.31, 0.17, 0.52, 7), 0, 0.27, 0, 0, 0, 0, 1, 1, 0.86), true);
-      b("spine", PALE, place(Cyl(0.2, 0.11, 0.44, 6), 0, 0.27, 0.1, 0, PI / 6, 0, 1, 1, 0.75));
-      for (let i = 0; i < 10; i++) { const a = i * 0.628; b("spine", i % 2 ? FUR2 : FUR, place(Cone(0.1, 0.34, 4), Math.sin(a) * 0.2, 0.52 - 0.05 * Math.cos(a), Math.cos(a) * 0.17 - 0.02, Math.cos(a) * 2.35, 0, -Math.sin(a) * 2.35), i === 5 || i === 4); } // the mane
-      for (const [y, l] of [[0.42, 0.28], [0.28, 0.26], [0.13, 0.22]]) b("spine", FUR2, place(Cone(0.07, l, 4), 0, y, -0.25, -1.9), true); // hackles
-      b("head", FUR, place(Ico(0.175), 0, 0.12, 0.03, 0, 0, 0, 0.95, 0.95, 1.1), true);
-      b("head", FUR, place(Cyl(0.062, 0.115, 0.24, 6), 0, 0.09, 0.25, PI / 2, 0, 0, 1, 1, 0.8), true); // the muzzle
-      b("head", PALE, place(Box(0.1, 0.045, 0.2), 0, 0.005, 0.24, 0.22));
-      b("head", DARK, place(Ico(0.034), 0, 0.125, 0.37)); // nose
-      for (const s of [1, -1]) {
-        b("head", FUR2, place(Cone(0.07, 0.27, 4), 0.11 * s, 0.33, -0.05, -0.35, 0, -0.32 * s, 1, 1, 0.55), true);
-        b("head", PALE, place(Cone(0.038, 0.16, 4), 0.11 * s, 0.31, -0.018, -0.35, 0, -0.32 * s, 1, 1, 0.5));
-        b("head", blade, place(Box(0.062, 0.024, 0.02), 0.075 * s, 0.17, 0.175, 0, 0.35 * s, 0.4 * s)); b("head", FUR2, place(Box(0.09, 0.03, 0.05), 0.075 * s, 0.2, 0.165, 0, 0.35 * s, 0.4 * s));
-        for (const z of [0.31, 0.22]) b("head", BONE, place(Cone(0.014, 0.06, 4), 0.045 * s, 0.035, z, PI)); // fangs
-      }
-      b("coat", CLOTH, place(Cyl(0.2, 0.27, 0.24, 7), 0, -0.08), true);
-      for (let i = 0; i < 7; i++) b("coat", CLOTH, place(Cone(0.09, 0.2, 3), Math.sin(i * 0.9) * 0.22, -0.26, Math.cos(i * 0.9) * 0.22, PI, i * 0.9, 0, 1, 1, 0.4)); // the rags left of his trousers
-      limbs(b, { upper: FUR, fore: FUR, cuff: FUR2, fist: FUR2, fistS: 1.9, thigh: FUR, shin: FUR, cuffLeg: PALE, boot: FUR2, armW: 1.65, legW: 1.6, shinW: 1.15 });
-      for (const k of ["l", "r"]) { b(k + "Arm", FUR2, place(Cone(0.12, 0.3, 5), 0, 0.03, -0.05, -2.2)); b(k + "Fore", FUR2, place(Cone(0.08, 0.24, 4), 0, -0.1, -0.1, -2.4)); b(k + "Shin", FUR2, place(Cone(0.08, 0.22, 4), 0, -0.06, -0.07, -2.5)); }
-      // Claws and tails, both forms.
-      for (const [put, r, l, tw, tl] of [[m, 0.045, 0.13, 0.07, 0.34], [b, 0.075, 0.24, 0.11, 0.46]]) {
-        for (const k of ["l", "r"]) for (const x of [-1, 0, 1]) { put(k + "Fore", BONE, place(Cone(0.017 + r * 0.1, l, 4), x * r * 0.75, -FORE - r - l * 0.42, 0.035 + r * 0.3, PI - 0.22), x === 0); put(k + "Fore", blade, place(Box(0.007, l * 0.5, 0.007), x * r * 0.75, -FORE - r - l * 0.38, 0.055 + r * 0.42, -0.22)); }
-        put("coat", FUR, place(Cyl(tw, tw * 0.5, tl, 6), 0, -0.16, -0.27, 0.75), true); put("coat", FUR2, place(Cone(tw * 1.05, tl * 0.8, 6), 0, -0.16 - tl * 0.62, -0.27 - tl * 0.55, PI + 0.55), true);
-      }
-      return { tip: [0, -FORE - 0.12, 0.05], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: anchorGear(add, gear, "spine", 0, 0.03, 0.18, 0.55) };
-    },
+    at: { tip: [0, -FORE - 0.12, 0.05], tipJoint: "rFore", gripAt: null, rest: ID, haloAt: ["spine", 0, 0.29, 0.24] },
     fp: () => [-0.5, 0].flatMap((x) => [["#c08d6c", place(Cyl(0.045, 0.055, 0.34, 6), x, -0.02, 0.12, PI / 2)], ["#4b4645", place(Box(0.09, 0.09, 0.1), x, -0.02, -0.08)], ...[-1, 0, 1].map((k) => ["#efe6d2", place(Cone(0.014, 0.15, 4), x + k * 0.032, 0.03, -0.18, -1.2)])]),
     fpAlt: () => [-0.52, 0].flatMap((x) => [["#6a6462", place(Cyl(0.075, 0.095, 0.36, 6), x, -0.03, 0.12, PI / 2)], ["#4b4645", place(Box(0.15, 0.13, 0.15), x, -0.02, -0.1)], ...[-1, 0, 1].map((k) => ["#efe6d2", place(Cone(0.024, 0.26, 4), x + k * 0.055, 0.04, -0.25, -1.2)])]),
   },

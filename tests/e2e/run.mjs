@@ -1321,7 +1321,7 @@ const scenarios = {
     const KBOSS = ["hollow_regent", "deep_maw", "goblin_king", "zero_day"];
     const tris = await page.evaluate(() => window.__game.modelTris());
     console.log("model tris", JSON.stringify(tris));
-    for (const [k, n] of Object.entries(tris)) assert(n <= (k === "hero" ? 2000 : KBOSS.includes(k) ? 7500 : 4500), `${k} has ${n} triangles`);
+    for (const [k, n] of Object.entries(tris)) assert(n <= (k === "hero" ? 11000 : KBOSS.includes(k) ? 7500 : 4500), `${k} has ${n} triangles`);
     // Third person last, with the hero near the south wall so that wall sits between camera and hero.
     for (const [view, x, z] of [["top", 0, 0], ["first", 0, 0], ["third", -2, 4.4]]) {
       await page.evaluate(([v, x, z]) => { window.__game.placeHero(x, z); window.__game.camera.preset(v); }, [view, x, z]);
@@ -1605,8 +1605,8 @@ const scenarios = {
     assert(warns.length === 0, `makeHero warns: ${warns[0]}`);
     console.log("hero", JSON.stringify({ calls, tris, ghost }));
     assert(calls <= 150, `calls ${calls} <= 150`);
-    assert(tris > 0 && tris <= 2000, `hero triangles ${tris} <= 2000`);
-    assert(ghost <= 800, `ghost triangles ${ghost} <= 800`);
+    assert(tris > 0 && tris <= 22000, `hero triangles, ink line and all, ${tris} <= 22000`);
+    assert(ghost <= 7000, `ghost triangles ${ghost} <= 7000`);
 
     await page.evaluate(() => { window.__game.godMode(false); window.__game.hurt(999); });
     await page.waitForFunction(() => window.__game.hero.anim.deathP === 1, null, { timeout: 10000 }); // the 0.9 s collapse is done

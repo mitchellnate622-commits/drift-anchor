@@ -21,14 +21,14 @@ def rgb(h):
 
 
 class M:
-    """A mesh in plain lists. c: one colour a vertex, or None for the piece's own."""
-    def __init__(s, v, f, c=None):
-        s.v, s.f, s.c = [Vector(p) for p in v], [tuple(q) for q in f], c
+    """A mesh in plain lists. c: one colour a vertex, or None for the piece's own; k: the same as "#rrggbb", unblended."""
+    def __init__(s, v, f, c=None, k=None):
+        s.v, s.f, s.c, s.k = [Vector(p) for p in v], [tuple(q) for q in f], c, k
 
     def at(s, x=0, y=0, z=0, rx=0, ry=0, rz=0, k=1, kx=1, ky=1, kz=1):  # turned x, then y, then z in place, as THREE's XYZ
         m = Matrix.Translation((x, y, z)) @ (Matrix.Rotation(rx, 4, "X") @ Matrix.Rotation(ry, 4, "Y") @ Matrix.Rotation(rz, 4, "Z")) @ Matrix.Diagonal((k * kx, k * ky, k * kz, 1))
         flip = kx * ky * kz < 0
-        return M([m @ p for p in s.v], [q[::-1] for q in s.f] if flip else s.f, s.c)
+        return M([m @ p for p in s.v], [q[::-1] for q in s.f] if flip else s.f, s.c, s.k)
 
     def __add__(s, o):
         n = len(s.v)
@@ -36,7 +36,7 @@ class M:
         return M(s.v + o.v, s.f + [tuple(i + n for i in q) for q in o.f], c)
 
     def warp(s, fn):
-        return M([fn(p.copy()) for p in s.v], s.f, s.c)
+        return M([fn(p.copy()) for p in s.v], s.f, s.c, s.k)
 
 
 def _bm(m):
@@ -105,7 +105,7 @@ def tube(pts, rad, n=8, flat=1.0, up=(0, 0, 1), cap=True):
         if side is None:
             side = Vector(up).cross(t)
             if side.length < 1e-3:
-                side = Vector((1, 0, 0)).cross(t)
+                side = Vector((0, 1, 0)).cross(t)  # running forward: wide is across, thick is up
         side = (side - t * side.dot(t)).normalized()
         nrm = t.cross(side)
         a, b = R[i]
@@ -158,6 +158,19 @@ def sheet(fn, nu, nv, thick=0.02):
     return m if vol > 0 else M(m.v, [x[::-1] for x in m.f])  # faces out, whichever way fn runs
 
 
+def hood(cy, rx, ry, front, back, amax=2.35, peak=0.0, brow=0.0, thick=0.022, nu=16, nv=7):
+    """A round hood: arches from jaw over the crown to jaw, one behind the other, closing at the back of the head. Its
+    mouth is a circle round the face at z = front. peak: how far the crown is drawn out behind; brow: how far the
+    top of the rim leans over the face. -> (hood, its rolled rim)"""
+    def at(u, v):
+        a = (u - 0.5) * 2 * (amax + (PI - amax) * min(1, v * 1.6))  # behind the jaw it goes all the way round the neck
+        f = math.sqrt(max(0.0, 1 - (0.999 * v) ** 2.4))
+        top = max(0.0, math.cos(a)) ** 2
+        return Vector((math.sin(a) * rx * f, cy + math.cos(a) * ry * f - peak * 0.35 * top * v * v, front + (back - front) * v + brow * top * (1 - v) - peak * top * v ** 2.5))
+    rim = tube([at(i / nu, 0.0) for i in range(nu + 1)], thick * 0.75, 6)
+    return sheet(at, nu, nv, thick), rim
+
+
 def blade(outline, t, edge=0.35):
     """A flat blade from its outline [(z, y)] (point first or last): thick t down the middle, thin at the rim."""
     n = len(outline)
@@ -192,7 +205,7 @@ def melt(parts, voxel=0.03, tris=900, smooth=4, blend=0.03):
     out = M([p.co.copy() for p in e.vertices], [tuple(q.vertices) for q in e.polygons])
     bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
     trees = [(BVHTree.FromPolygons(m.v, m.f), rgb(c)) for m, c in parts]
-    out.c = []
+    out.c, out.k = [], []
     for p in out.v:
         ds = []
         for t, c in trees:
@@ -200,6 +213,7 @@ def melt(parts, voxel=0.03, tris=900, smooth=4, blend=0.03):
             inside = (p - loc).dot(nr) < 0
             ds.append((-dist if inside else dist, c))
         lo = min(q[0] for q in ds)
+        out.k.append(parts[[q[0] for q in ds].index(lo)][1])
         w = [(max(0.0, 1 - (q[0] - lo) / blend), q[1]) for q in ds]
         t = sum(a for a, _ in w)
         out.c.append(sum((c * a for a, c in w), Vector((0, 0, 0))) / t)
@@ -220,71 +234,84 @@ class Model:
 
     def finish(s, ao=0.62, reach=0.45, wear=0.16):
         """-> positions, normals, colours (0..1 sRGB), parts, triangles: occlusion darkens hollows, wear lights edges."""
-        allv, allf = [], []
-        for m, *_ in s.p:
-            n = len(allv)
-            allv += m.v
-            allf += [tuple(i + n for i in q) for q in m.f]
-        tree = BVHTree.FromPolygons(allv, allf)
-        rnd = random.Random(1)
-        dirs = []
-        while len(dirs) < 40:
-            d = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1)))
-            if 0.1 < d.length < 1:
-                dirs.append(d.normalized())
-        lim = math.cos(math.radians(s.hard))
         P, N, C, Q, T = [], [], [], [], []
-        for m, col, part, glow in s.p:
-            fn = []
-            for q in m.f:
-                a = Vector((0, 0, 0))
-                for i in range(1, len(q) - 1):
-                    a += (m.v[q[i]] - m.v[q[0]]).cross(m.v[q[i + 1]] - m.v[q[0]])
-                fn.append(a)
-            byv = [[] for _ in m.v]
-            for fi, q in enumerate(m.f):
-                for i in q:
-                    byv[i].append(fi)
-            unit = [a.normalized() if a.length > 1e-12 else Vector((0, 1, 0)) for a in fn]
-            seen, wearv, aov = {}, {}, {}
-            for fi, q in enumerate(m.f):
-                ids = []
-                for i in q:
-                    nr = Vector((0, 0, 0))
-                    for g in byv[i]:
-                        if unit[g].dot(unit[fi]) > lim:
-                            nr += fn[g]
-                    nr = nr.normalized() if nr.length > 1e-12 else unit[fi]
-                    key = (i, round(nr.x, 2), round(nr.y, 2), round(nr.z, 2))
-                    if key not in seen:
-                        if i not in aov:
-                            av = sum((unit[g] for g in byv[i]), Vector((0, 0, 0)))
-                            av = av.normalized() if av.length > 1e-6 else nr
-                            hit = tot = 0.0
-                            for d in dirs:
-                                c = d.dot(av)
-                                if c < 0.05:
-                                    d, c = -d, -c
-                                    if c < 0.05:
-                                        continue
-                                tot += c
-                                h = tree.ray_cast(m.v[i] + av * 0.006, d, reach)
-                                if h[0] is not None:
-                                    hit += c * (1 - h[3] / reach)
-                            aov[i] = 1 - ao * (hit / max(tot, 1e-6)) ** 0.8
-                            wearv[i] = min(1.0, max(0.0, (1 - min(unit[g].dot(av) for g in byv[i])) * 2.2))
-                        base = (m.c[i] if m.c and m.c[i] is not None else col)
-                        k = 1.0 if glow else aov[i]
-                        c = base * k
-                        if not glow:
-                            c = c + (Vector((1, 1, 1)) - c) * (wear * wearv[i] * aov[i])
-                        seen[key] = len(P)
-                        P.append(m.v[i]); N.append(nr); C.append(c); Q.append(part + (16 if glow else 0))
-                    ids.append(seen[key])
-                if len(ids) < 5:
-                    T += [(ids[0], ids[i], ids[i + 1]) for i in range(1, len(ids) - 1)]
-                    continue
-                for t in tessellate_polygon([[m.v[i] for i in q]]):  # a notched outline is no fan
-                    a, b, c = (m.v[q[i]] for i in t)
-                    T.append(tuple(ids[i] for i in (t if (b - a).cross(c - a).dot(fn[fi]) > 0 else t[::-1])))
+        for (m, col, part, glow), (src, nr, shade, edge, tri) in zip(s.p, bake([q[0] for q in s.p], s.hard, ao, reach)):
+            n = len(P)
+            T += [tuple(i + n for i in t) for t in tri]
+            for i, a, b, w in zip(src, nr, shade, edge):
+                c = m.c[i] if m.c and m.c[i] is not None else col
+                if not glow:
+                    c = c * b
+                    c = c + (Vector((1, 1, 1)) - c) * (wear * w * b)
+                P.append(m.v[i]); N.append(a); C.append(c); Q.append(part + (16 if glow else 0))
         return P, N, C, Q, T
+
+
+def bake(ms, hard=50, ao=0.62, reach=0.45, near=None):
+    """For each mesh: the source vertex, normal, occlusion (1 open) and edge wear of every vertex it needs (split where an
+    edge is sharper than `hard` degrees), and its triangles. near: the meshes that shade them (all of them)."""
+    allv, allf = [], []
+    for m in near or ms:
+        n = len(allv)
+        allv += m.v
+        allf += [tuple(i + n for i in q) for q in m.f]
+    tree = BVHTree.FromPolygons(allv, allf)
+    rnd = random.Random(1)
+    dirs = []
+    while len(dirs) < 40:
+        d = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1)))
+        if 0.1 < d.length < 1:
+            dirs.append(d.normalized())
+    lim = math.cos(math.radians(hard))
+    out = []
+    for m in ms:
+        fn = []
+        for q in m.f:
+            a = Vector((0, 0, 0))
+            for i in range(1, len(q) - 1):
+                a += (m.v[q[i]] - m.v[q[0]]).cross(m.v[q[i + 1]] - m.v[q[0]])
+            fn.append(a)
+        byv = [[] for _ in m.v]
+        for fi, q in enumerate(m.f):
+            for i in q:
+                byv[i].append(fi)
+        unit = [a.normalized() if a.length > 1e-12 else Vector((0, 1, 0)) for a in fn]
+        seen, shade, edge = {}, {}, {}
+        src, nor, tri = [], [], []
+        for fi, q in enumerate(m.f):
+            ids = []
+            for i in q:
+                nr = Vector((0, 0, 0))
+                for g in byv[i]:
+                    if unit[g].dot(unit[fi]) > lim:
+                        nr += fn[g]
+                nr = nr.normalized() if nr.length > 1e-12 else unit[fi]
+                key = (i, round(nr.x, 2), round(nr.y, 2), round(nr.z, 2))
+                if key not in seen:
+                    if i not in shade:
+                        av = sum((unit[g] for g in byv[i]), Vector((0, 0, 0)))
+                        av = av.normalized() if av.length > 1e-6 else nr
+                        hit = tot = 0.0
+                        for d in dirs:
+                            c = d.dot(av)
+                            if c < 0:
+                                d, c = -d, -c
+                            if c < 0.05:
+                                continue
+                            tot += c
+                            h = tree.ray_cast(m.v[i] + av * 0.006, d, reach)
+                            if h[0] is not None:
+                                hit += c * (1 - h[3] / reach)
+                        shade[i] = 1 - ao * (hit / max(tot, 1e-6)) ** 0.8
+                        edge[i] = min(1.0, max(0.0, (1 - min(unit[g].dot(av) for g in byv[i])) * 2.2))
+                    seen[key] = len(src)
+                    src.append(i); nor.append(nr)
+                ids.append(seen[key])
+            if len(ids) < 5:
+                tri += [(ids[0], ids[i], ids[i + 1]) for i in range(1, len(ids) - 1)]
+                continue
+            for t in tessellate_polygon([[m.v[i] for i in q]]):  # a notched outline is no fan
+                a, b, c = (m.v[q[i]] for i in t)
+                tri.append(tuple(ids[i] for i in (t if (b - a).cross(c - a).dot(fn[fi]) > 0 else t[::-1])))
+        out.append((src, nor, [shade[i] for i in src], [edge[i] for i in src], tri))
+    return out
