@@ -1253,7 +1253,7 @@ function testHooks() {
     anchor: () => hero.anchor,
     // An idle enemy at an exact spot, for aiming checks.
     addBlock(x, z, w, h, d) { run.room().solids.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, wall: false, h }); }, // collision only
-    spawnAt(kind, x, z) { const e = enemies.spawn(kind, x, z); e.idle = true; if (e.flying) e.y = kind === "bat" ? 1.35 : kind === "drone" ? 1.7 : 0.9; }, // fliers at their hover height (enemies.js)
+    spawnAt(kind, x, z, elite = null, hp = 1) { const e = enemies.spawn(kind, x, z, elite); e.idle = true; e.hp *= hp; if (e.flying) e.y = kind === "bat" ? 1.35 : kind === "drone" ? 1.7 : 0.9; }, // fliers at their hover height (enemies.js)
     setSetting,
     aim: () => ({ shiftLock: hero.shiftLock, mode: hero.targetMode, lockOn: hero.locking, target: hero.target ? [hero.target.x, hero.target.z] : null, marker: marker.visible,
       camOff: hero.target ? Math.abs(Math.atan2(Math.sin(Math.atan2(hero.x - hero.target.x, hero.z - hero.target.z) - cam.yaw), Math.cos(Math.atan2(hero.x - hero.target.x, hero.z - hero.target.z) - cam.yaw))) : null }),

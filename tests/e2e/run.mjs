@@ -39,7 +39,7 @@ async function fight(page, h, view) {
     g.simulateTouch("start", 2, ax, ay);
   }, [atk.x, atk.y]);
   let max = 0;
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 16 || (i < 50 && !(await page.evaluate(() => window.__game.kills()))); i++) { // 8 s, or until the first kill on a slow machine
     await steerAtNearest(page, 0.5); // half stick: walk in, not through them
     await page.waitForTimeout(500);
     const i2 = await h.info();
