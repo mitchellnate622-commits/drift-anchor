@@ -196,7 +196,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
         if (players.every((p) => p.hero.dead)) return end(false);
       } else if (hero.dead) return end(false);
       for (const sim of sims.values()) {
-        if (sim.state !== "fight" || sim.kit.enemies.list().length || sim.kit.enemies.bursts.length) continue; // after the last death animation
+        if (sim.state !== "fight" || sim.kit.enemies.list().length || sim.kit.enemies.bursts.length || sim.kit.enemies.clouds.length) continue; // after the last death animation, and what it left in the air
         cleared.add(sim.id);
         for (const d of sim.room.doors) d.open();
         for (const p of players) pay(p, ROOM_CLEAR_MOTES * worldScale(w).motes);
@@ -226,7 +226,7 @@ export function createRun({ seed, def, worlds = [def], hero, kits, quality, boon
       const kind = k.kind; // k is reused by enemies.js: read it now
       const p = players.find((q) => q.hero === k.by) ?? me; // burns and strips credit whoever hit it last
       self.kills++;
-      p.hero.slain?.();
+      if (p.hero === k.by) p.hero.slain?.(); // not for one nobody can claim
       for (const q of isBoss(kind) ? players : [p]) pay(q, moteDrop(isBoss(kind) ? "boss" : kind, q.hero.stats, worldScale(w).motes * k.motes)); // a boss pays everyone
       const R = p.hero.stats.reaperDmg;
       if (R && !isBoss(kind)) { // Reaper: the slain burst into their neighbours; a burst that kills bursts again

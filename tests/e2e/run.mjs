@@ -283,7 +283,7 @@ const scenarios = {
 
     // Leech Thread: every 3rd enemy defeated here gives back half a heart.
     await fresh({ leechKills: 3 });
-    await g(() => { const G = window.__game; G.hurt(30); for (const x of [-0.7, 0, 0.7]) G.spawnAt("knight", x, 1.2); G.setEnemyHp("knight", 5); });
+    await g(() => { const G = window.__game; G.hurt(30); for (const x of [-0.7, 0, 0.7]) G.spawnAt("knight", x, 1.2, null, 0.1); });
     const hp0 = (await me()).hp;
     await swing();
     await page.waitForTimeout(200);
@@ -436,12 +436,12 @@ const scenarios = {
     assert(count(rewarded) === count(before.perks) + 1, `the picked perk is granted: ${JSON.stringify({ before: before.perks, rewarded })}`);
     before.perks = rewarded; // the crossing keeps what the boss gave
     // Then a perk to favor, out of all this hero can be offered.
-    await page.waitForSelector("#overlay .dialog[data-kind=favor] button[data-id=thick]", { timeout: 5000 });
+    await page.waitForSelector("#overlay .dialog[data-kind=favor] button[data-id=ward]", { timeout: 5000 });
     await h.shot("boss-favor");
     const fit = await g(() => { const r = document.querySelector("#overlay .dialog[data-kind=favor]").getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; });
     assert(fit[0] >= 0 && fit[1] <= fit[2], `the favor screen fits: ${fit}`);
-    await page.click("#overlay .dialog[data-kind=favor] button[data-id=thick]");
-    assert(JSON.stringify(await g(() => window.__game.run.favor())) === '{"thick":1}', "the perk is favored");
+    await page.click("#overlay .dialog[data-kind=favor] button[data-id=ward]");
+    assert(JSON.stringify(await g(() => window.__game.run.favor())) === '{"ward":1}', "the perk is favored");
     const motes0 = await g(() => window.__game.run.motes());
     assert(motes0 > 0, "Motes to carry");
     await g(() => { const G = window.__game; G.godMode(false); G.hurt(30); G.godMode(true); });
@@ -1382,7 +1382,7 @@ const scenarios = {
     assert(m.spear.idle.off < 40 && m.spear.run.off < 40, `the spear is carried point forward (${m.spear.idle.off}, ${m.spear.run.off} deg)`);
     assert(m.archer.hit.string < 0.06 && m.archer.hit.pull > 0.25 && m.archer.hit.arrow, `the Archer draws the string with an arrow on it: ${JSON.stringify(m.archer.hit)}`);
     assert(!m.archer.idle.arrow && m.archer.idle.pull < 0.02, "at rest the string is straight and empty");
-    // A teammate's body (one skinned mesh) is where the real hero's is, in every move; first person draws the string too.
+    // A teammate's body (one skinned mesh) is where the real hero's is, in every move.
     const co = await page.evaluate(async () => {
       const THREE = await import("three"), M = await import("/src/world/models.js"), P = await import("/src/core/heroPose.js"), C = await import("/src/core/coop.js"), { KITS } = await import("/src/core/combat.js");
       const out = {}, v = new THREE.Vector3(), cam = new THREE.PerspectiveCamera(60, 2, 0.05, 50);
@@ -1400,17 +1400,22 @@ const scenarios = {
         }
         out[kit] = { worst: +worst.toFixed(4), draws: 0 };
         mate.obj.traverseVisible((q) => { if ((q.isMesh || q.isSprite) && q.layers.mask) out[kit].draws++; });
-        if (kit === "archer") {
-          const at = (o) => { const a = { ...C.newAnim(kit), hitFrac: h, ...o }; P.heroPose(a, pose); M.applyHeroPose(hero, pose); M.poseHero(hero, cam, true, a); hero.updateMatrixWorld(true);
-            const f = hero.userData.fpBow, n = f.nock.getWorldPosition(new THREE.Vector3()), g = f.halves[0].parent.localToWorld(new THREE.Vector3(0, f.at.grip, 0)); return { pull: +f.pull.toFixed(2), arrow: f.arrow.visible, back: +(n.z - g.z).toFixed(2) }; };
-          out.fp = { rest: at({}), draw: at({ action: "swing", p: h - 0.01, ready: 1 }) };
-        }
+        // First person: the hero's own arms and weapon, in front of the eye. seen: how many pieces' middles are in the picture.
+        const at = (o) => { P.heroPose({ ...C.newAnim(kit), hitFrac: h, ...o }, pose); M.applyHeroPose(hero, pose); M.poseHero(hero, cam, true); hero.updateMatrixWorld(true);
+          const mid = (c) => (c.geometry.computeBoundingBox(), c.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(c.matrixWorld).project(cam));
+          return { seen: hero.userData.hand.children.filter((c) => { if (!c.visible || c.userData.side) return false; const q = mid(c); return Math.abs(q.x) < 1 && Math.abs(q.y) < 1 && q.z < 1; }).length, arrow: !!hero.userData.bow?.arrow.visible }; };
+        cam.updateMatrixWorld();
+        out[kit].fp = [at({}), at({ action: "swing", p: h, ready: 1 }), at({ action: "swing", combo: 1, p: h + 0.05, ready: 1 }), at({ action: "swing", p: h - 0.01, ready: 1 })];
+        out[kit].body = hero.userData.body.visible;
+        M.poseHero(hero, cam, false);
+        out[kit].back = hero.userData.body.visible && !hero.userData.hand.visible;
       }
       return out;
     });
     console.log("teammates", JSON.stringify(co));
     for (const k of Object.keys(m)) assert(co[k].worst < 0.01 && co[k].draws === 1, `the ${k} teammate moves like the hero, in one draw: ${JSON.stringify(co[k])}`);
-    assert(co.fp.draw.pull > 0.15 && co.fp.draw.arrow && co.fp.draw.back > co.fp.rest.back + 0.15 && !co.fp.rest.arrow && co.fp.rest.pull < 0.02, `first person: the string comes back toward the eye: ${JSON.stringify(co.fp)}`);
+    for (const k of Object.keys(m)) assert(!co[k].body && co[k].back && co[k].fp.some((q) => q.seen >= 1), `first person shows the ${k}'s own arms: ${JSON.stringify(co[k])}`);
+    assert(!co.archer.fp[0].arrow && co.archer.fp[3].arrow, "and the arrow on the Archer's string as it draws");
     assert(m.rogue.strike.tipZ > m.rogue.idle.tipZ + 0.1, `the Rogue's dagger reaches out as it lands (${m.rogue.strike.tipZ} vs ${m.rogue.idle.tipZ})`);
   },
   // The Rogue, Marksman, Samurai and Mage in the real game: skill and attack each land, and are drawn in the budget.

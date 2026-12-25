@@ -41,8 +41,8 @@ function spearGeometry() {
   return g;
 }
 
-const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock", "rocket", "fire", "frost", "spark", "grenade", "ball", "spear", "stuck", "bomb", "slug"];
-const SPEED = { bolt: 26, orb: 0, rock: 0, grenade: 0, bomb: 0, ball: 2.6, spear: 26, stuck: 0, rocket: 17, slug: 13, fire: 16, frost: 16, spark: 16 }; // a guest flies the heroes' shots at their own speed
+const HIT_R = 0.45, LIFE = 3, KINDS = ["arrow", "shard", "bolt", "orb", "rock", "rocket", "fire", "frost", "spark", "grenade", "ball", "spear", "stuck", "bomb", "slug", "sac"];
+const SPEED = { bolt: 26, orb: 0, rock: 0, grenade: 0, bomb: 0, sac: 0, ball: 2.6, spear: 26, stuck: 0, rocket: 17, slug: 13, fire: 16, frost: 16, spark: 16 }; // a guest flies the heroes' shots at their own speed
 const SPELL = { fire: new THREE.Color("#ff8a3a"), frost: new THREE.Color("#8fe4ff"), spark: new THREE.Color("#d9a6ff"), ball: new THREE.Color("#c9b4ff"), bomb: new THREE.Color("#ff7a3a"), slug: new THREE.Color("#ff4fa8") };
 
 // All projectiles (arrows) in one instanced draw, capped by the quality preset.
@@ -171,9 +171,9 @@ export function createProjectiles(scene, cap) {
     for (let i = 0; i < live.length; i++) {
       const p = live[i];
       q.setFromEuler(eul.set(-Math.atan(p.slope), Math.atan2(p.dx, p.dz), 0, "YXZ")); // turned to its heading, tipped to its climb
-      m4.compose(pos.set(p.x, p.y, p.z), q, p.kind === "grenade" ? small : p.kind === "ball" || p.kind === "bomb" ? big : one);
+      m4.compose(pos.set(p.x, p.y, p.z), q, p.kind === "grenade" ? small : p.kind === "ball" || p.kind === "bomb" || p.kind === "sac" ? big : one);
       if (p.kind === "shard") shards.setMatrixAt(ns++, m4); else if (p.kind === "bolt") bolts.setMatrixAt(nb++, m4);
-      else if (p.kind === "orb") orbs.setMatrixAt(no++, m4); else if (p.kind === "rock" || p.kind === "grenade") rocks.setMatrixAt(nr++, m4);
+      else if (p.kind === "orb" || p.kind === "sac") orbs.setMatrixAt(no++, m4); else if (p.kind === "rock" || p.kind === "grenade") rocks.setMatrixAt(nr++, m4);
       else if (p.kind === "rocket") rockets.setMatrixAt(nk++, m4); else if (p.kind === "spear" || p.kind === "stuck") spears.setMatrixAt(np++, m4); else if (SPELL[p.kind]) { spells.setMatrixAt(ne, m4); spells.setColorAt(ne++, SPELL[p.kind]); } else mesh.setMatrixAt(na++, m4);
     }
     mesh.count = na; shards.count = ns; bolts.count = nb; orbs.count = no; rocks.count = nr; rockets.count = nk; spears.count = np; spells.count = ne;

@@ -128,7 +128,7 @@ export const ENEMIES = {
   goblin: { hp: 18, dmg: 8, speed: 4.4, range: 1.3, windup: 0.35, flee: 1.4 },
   mage: { hp: 24, dmg: 10, orbSpeed: 5, home: 1.2, fireCd: 3, keepDist: 7, blinkAt: 2.5, blink: 6, blinkCd: 4, rune: { dmg: 12, radius: 1.7, warn: 1.1 } }, // rune: every other cast, a ring under you
   golem: { hp: 70, dmg: 16, speed: 1.8, radius: 2.2, windup: 0.9, cd: 2.5, shell: 0.5, punch: { dmg: 14, range: 2.6, arc: 80, windup: 0.7 } }, // punch: if you stand before it after a slam
-  beetle: { hp: 10, dmg: 6, speed: 5.4, swoopCd: 2.4 },
+  beetle: { hp: 10, dmg: 6, speed: 5.4, windup: 0.35, swoopCd: 2.4 },
   // The Neon Sprawl. lane: a line lit on the floor before the blow, `len` m by `w` m, its aim fixed for the last `lock` s:
   // leave it. A street blade dashes along it, now and then twice. A gunner aims for `aim` s, then sweeps `n` shots
   // across `spread` degrees. Drones come 2 to a slot, fire a beam from up high, then hang low and hot for `hot` s. A riot
@@ -144,7 +144,7 @@ export const ENEMIES = {
   husk: { hp: 26, dmg: 10, speed: 4.7, range: 1.9, windup: 0.4, spring: 6.5, rest: 0.9 },
   listener: { hp: 54, dmg: 22, speed: 5.6, stroll: 1, hear: 10, keep: 1.1, range: 1.7, windup: 0.5, rest: 1.1 },
   puffer: { hp: 34, dmg: 10, speed: 1.7, fireCd: 3.2, keepDist: 6, sac: { dmg: 12, radius: 1.5, flight: 1, cloud: 3.5 } },
-  scavenger: { hp: 28, dmg: 15, speed: 2.8, shotSpeed: 24, fireCd: 2.6, keepDist: 7, aim: 1.05, n: 1, every: 0.09, spread: 0 },
+  scavenger: { hp: 28, dmg: 15, speed: 2.8, shotSpeed: 17, fireCd: 2.6, keepDist: 7, aim: 1.05, n: 1, every: 0.09, spread: 0 },
 };
 // Too heavy to be launched, dragged or knocked back.
 export const heavy = (kind) => kind === "golem" || kind === "riot";

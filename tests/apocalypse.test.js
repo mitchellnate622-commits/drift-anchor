@@ -59,8 +59,8 @@ test("a puffer's sac bursts and leaves a cloud that hurts to stand in, then thin
   const { en, e, hero, shots, until, run } = setup("puffer", 0, 5);
   until(() => shots.length);
   const G = ENEMIES.puffer;
-  shots[0].land({ x: 0, z: 0 });
-  assert.deepEqual(hero.taken, [G.sac.dmg]);
+  shots[0].land({ x: 9, z: 9 });
+  assert.deepEqual(hero.taken, [G.sac.dmg], "in the ring it showed, wherever the sac itself ended up");
   hero.taken.length = 0;
   run(0.4); assert.deepEqual(hero.taken, [], "it spreads first");
   run(0.3); assert.ok(hero.taken.length && hero.taken.every((d) => d === G.dmg));
@@ -76,7 +76,8 @@ test("a scavenger takes aim, fires one shot, then reloads", () => {
   const { e, shots, until, run } = setup("scavenger", 0, 7);
   until(() => e.state === "aim"); run(ENEMIES.scavenger.aim + 0.1);
   assert.equal(shots.length, 1);
-  assert.ok(Math.abs(shots[0].dx) < 0.01 && shots[0].dz < -0.99 && shots[0].speed === ENEMIES.scavenger.shotSpeed);
+  const { x, z, dx, dz, speed } = shots[0], d = Math.hypot(x, z);
+  assert.ok((-x * dx - z * dz) / d / Math.hypot(dx, dz) > 0.99 && speed === ENEMIES.scavenger.shotSpeed, "straight at the hero"); // it sidles as it aims
   run(2); assert.equal(shots.length, 1);
 });
 

@@ -79,14 +79,23 @@ test("a ruin mage's orb turns toward you, and it blinks away when you close in",
 
 test("a beetle flies: it hovers out of a sword's reach, then dives twice in a row", () => {
   const { e, hero, run } = setup("beetle", 0, 4);
+  e.cd = 1.5;
   run(1);
   assert.ok(e.flying && e.y > 1, `hovering at ${e.y}`);
   const dives = [];
   let was = e.state, t = 0;
-  for (let i = 0; i < 900 && dives.length < 4; i++) { run(1 / 60); t += 1 / 60; if (e.state === "swoop" && was !== "swoop") dives.push(t); was = e.state; }
+  for (let i = 0; i < 900 && dives.length < 4; i++) { run(1 / 60); t += 1 / 60; if (e.state === "swoop" && was !== "swoop") { assert.equal(was, "windup", "it rears back first"); dives.push(t); } was = e.state; }
   const gaps = dives.slice(1).map((d, i) => d - dives[i]).sort((a, b) => a - b);
   assert.ok(gaps[0] < 1.8 && gaps.at(-1) > 2.4, `two close together, then a pause: ${gaps}`);
   assert.ok(hero.taken.length && hero.taken.every((d) => d === ENEMIES.beetle.dmg));
+});
+
+test("three beetles with a second dive still to come don't wait for each other for ever", () => {
+  const { en, e, hero, run } = setup("beetle", 0, 4);
+  en.spawn("beetle", 1, 4); en.spawn("beetle", -1, 4);
+  for (const q of en.list()) Object.assign(q, { state: "move", twice: true, cd: 0.1 });
+  run(8);
+  assert.ok(hero.taken.length > 0);
 });
 
 test("archers and shardlings out of range wait with no drawn bow", () => {

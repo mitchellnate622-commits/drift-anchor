@@ -43,7 +43,8 @@ export function enemyPose(e, t, out) {
     else if (s === "erupt") { a = A.strike; p = 1 - e.t / 0.2; }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / B.up; }
   } else if (e.kind === "gargoyle" || e.kind === "bat" || e.kind === "beetle") {
-    if (s === "swoop") { a = A.swoop; p = 1 - e.t / (e.actT0 || 1); }
+    if (s === "windup") { a = A.windup; p = 1 - e.t / ENEMIES[e.kind].windup; }
+    else if (s === "swoop") { a = A.swoop; p = 1 - e.t / (e.actT0 || 1); }
     else if (s === "recover") { a = A.recover; p = 1 - e.t / 0.8; }
   } else if (e.kind === "archer" || e.kind === "shardling") {
     const rec = ENEMIES[e.kind].fireCd - SHOT_REC;

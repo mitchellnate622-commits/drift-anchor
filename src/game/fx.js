@@ -105,7 +105,7 @@ function attrs(geom, n, spec) {
 // ghost: the hero's afterimage geometry (models.js userData.ghost); without it afterimage() does nothing.
 export function createFx(scene, caps, ghost = null) {
   const live = [], nums = [];
-  const pool = createPool(caps.effects, () => ({ kind: 0, t: 0, dur: 0, x: 0, z: 0, x1: 0, z1: 0, r: 0, e: null, seed: 0, roll: 0, aim: false, c: new THREE.Color() }));
+  const pool = createPool(caps.effects, () => ({ kind: 0, t: 0, dur: 0, x: 0, z: 0, x1: 0, z1: 0, r: 0, e: null, seed: 0, roll: 0, aim: false, by: null, c: new THREE.Color() }));
   const numPool = createPool(caps.numbers, () => ({ x: 0, z: 0, n: 0, t: 0, heal: false }));
   const num = (x, z, n, heal) => {
     const d = numPool.acquire();
@@ -193,7 +193,7 @@ export function createFx(scene, caps, ghost = null) {
     slashes.push(m);
   }
   // The latest attack's direction, for the hit sparks it throws (aim()); old after AIM_LIFE s.
-  let aimF = 0, aimT = -1, clock = 0;
+  let aimF = 0, aimT = -1, clock = 0, foes = null; // foes: the enemies system, as of the last update
   const AIM_LIFE = 0.6;
   let nextSlash = 0;
 
@@ -492,7 +492,7 @@ export function createFx(scene, caps, ghost = null) {
     // A fire strip on the ground from (x0, z0) to (x1, z1): 8 dps for 2 s to enemies on it.
     fireStrip(x0, z0, x1, z1) {
       const f = add(STRIP, 2, x0, z0);
-      if (f) { f.x1 = x1; f.z1 = z1; }
+      if (f) { f.x1 = x1; f.z1 = z1; f.by = foes?.by ?? null; } // whose it is: its kills count for that hero
     },
     // A swing's crescent at height y, rolled by tilt about the facing (0 flat, pi/2 on edge for an overhead or a
     // thrust); a roll past pi/2 mirrors it, so the swing runs the other way.
@@ -510,7 +510,7 @@ export function createFx(scene, caps, ghost = null) {
     // dt: real time, for the visuals. enemies: the enemies system (fire strips hurt through enemies.damage).
     // simDt: simulation time (0 in a freeze-frame), for fire-strip damage and the blade trail.
     update(dt, enemies, simDt = dt) {
-      clock += dt;
+      clock += dt; foes = enemies;
       trailUpdate(simDt);
       for (let i = live.length - 1; i >= 0; i--) {
         const f = live[i];
@@ -656,7 +656,7 @@ export function createFx(scene, caps, ghost = null) {
             const u = Math.max(0, Math.min(1, ((e.x - f.x) * sx + (e.z - f.z) * sz) / l2));
             if (Math.hypot(e.x - f.x - sx * u, e.z - f.z - sz * u) > 0.7 + e.radius) continue;
             e.stripAcc += 8 * simDt;
-            if (e.stripAcc >= 4) { e.stripAcc -= 4; enemies.damage(e, 4); }
+            if (e.stripAcc >= 4) { e.stripAcc -= 4; const by = enemies.by; enemies.by = f.by; enemies.damage(e, 4); enemies.by = by; }
           }
         } else if (f.kind === MOTES) {
           // Out and up from the chest, falling back as they fade; a flash at the core for the first moment.

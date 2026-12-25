@@ -132,7 +132,8 @@ void actorDeform(inout vec3 p, inout vec3 n) {
   // 1, 2 legs (three a side) hang and sway; 3, 4 wings, a blur; it tips its horn down to dive and hangs back after.
   float side = id == 2 || id == 4 ? 1.0 : -1.0, w = sin(aPose.x * 9.0 + side * 0.4);
   if (id >= 3) r.z = side * (0.25 + 0.75 * w) * (1.0 - d); else if (id > 0) r = vec3(0.12 * sw, 0.0, side * 0.12 * sw);
-  if (act == 4) b.x = 0.5 * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.85, 1.0, t));
+  if (act == 1) b.x = -0.75 * smoothstep(0.0, 0.7, t);
+  else if (act == 4) b.x = 0.5 * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.85, 1.0, t));
   else if (act == 3) b.x = -0.5 * (1.0 - t);
   bo.y = 0.02 * w; b.z = 0.12 * sw;
   tilt = -1.6; sink = 0.1; // dies on its back

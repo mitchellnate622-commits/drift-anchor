@@ -478,12 +478,12 @@ export function createEnemies(scene, quality = "low") {
   function lob(e, B, tx, tz, projectiles) {
     const y0 = 1.8, dist = Math.max(0.5, Math.hypot(tx - e.x, tz - e.z)), T = B.flight, g = 12;
     fx?.ring(tx, tz, B.radius, T);
-    projectiles.fire({ x: e.x, z: e.z, y: y0, dx: tx - e.x, dz: tz - e.z, speed: dist / T, dmg: B.dmg, from: "enemy", kind: "bomb", g,
+    projectiles.fire({ x: e.x, z: e.z, y: y0, dx: tx - e.x, dz: tz - e.z, speed: dist / T, dmg: B.dmg, from: "enemy", kind: B.cloud ? "sac" : "bomb", g,
       slope: (0.5 * g * T * T - y0) / dist,
-      land: (p) => {
-        if (B.cloud) { self.clouds.push({ x: p.x, z: p.z, r: B.radius, t: B.cloud, age: 0 }); fx?.hitSpark(p.x, p.z, 20); fx?.dust(p.x, p.z); } else fx?.boom(p.x, p.z, B.radius);
+      land: () => {
+        if (B.cloud) { self.clouds.push({ x: tx, z: tz, r: B.radius, t: B.cloud, age: 0 }); fx?.hitSpark(tx, tz, 20); fx?.dust(tx, tz); } else fx?.boom(tx, tz, B.radius);
         self.onSound?.("rumble");
-        for (let i = 0; i < heroes.length; i++) { const h = heroes[i]; if (!h.dead && Math.hypot(h.x - p.x, h.z - p.z) <= B.radius && !clearsGround(h, DODGE.slam)) h.hit(B.dmg); }
+        for (let i = 0; i < heroes.length; i++) { const h = heroes[i]; if (!h.dead && Math.hypot(h.x - tx, h.z - tz) <= B.radius && !clearsGround(h, DODGE.slam)) h.hit(B.dmg); } // in the ring that was shown, wherever a slow frame let it drop
       } });
   }
   // Clouds thin out; whoever stands in one that has spread (half a second) breathes it in.
@@ -948,13 +948,20 @@ export function createEnemies(scene, quality = "low") {
         }
       } else if (e.t <= 0) e.state = "move";
     },
-    // Buzzes about on the wing and dives, horn first; a moment later it dives again, back the other way.
+    // Buzzes about on the wing, rears back, and dives, horn first; a moment later it does it again, back the other way.
     beetle(e, dt, hero) {
+      const B = ENEMIES.beetle;
+      if (e.state === "windup") { // the dive it is about to make is already aimed
+        if ((e.t -= dt) <= 0) { e.state = "swoop"; e.t = e.dive; }
+        return;
+      }
       e.orbit += dt * Math.sin(e.orbit * 2.9) * 1.6;
       const was = e.state;
-      AI.gargoyle(e, dt, hero, null, ENEMIES.beetle, 1.4, 0.35, 3);
-      if (was === "swoop" && e.state === "recover") e.t = (e.again = !e.again) ? 0.25 : 0.8;
-      else if (was === "recover" && e.state === "move" && e.again) e.cd = 0.15;
+      AI.gargoyle(e, dt, hero, null, B, 1.4, 0.35, 3);
+      if (e.state === was) return;
+      if (e.state === "swoop") { e.dive = e.t; e.state = "windup"; e.t = B.windup; e.facing = Math.atan2(e.dx, e.dz); fx?.glint(e.x, e.y + 0.4, e.z); }
+      else if (e.state === "recover") e.t = (e.twice = !e.twice) ? 0.25 : 0.8;
+      else if (e.twice) e.cd = 0.1;
     },
     // The Goblin King (BOSSES.goblin_king): in and out on quick feet. Cuts close up, bombs from afar, a longer move now and
     // then by where you stand; a spin leaves him dizzy, a rush into a wall dazed.
