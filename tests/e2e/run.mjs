@@ -1606,7 +1606,7 @@ const scenarios = {
     console.log("hero", JSON.stringify({ calls, tris, ghost }));
     assert(calls <= 150, `calls ${calls} <= 150`);
     assert(tris > 0 && tris <= 22000, `hero triangles, ink line and all, ${tris} <= 22000`);
-    assert(ghost <= 7000, `ghost triangles ${ghost} <= 7000`);
+    assert(ghost <= 9000, `ghost triangles ${ghost} <= 9000`);
 
     await page.evaluate(() => { window.__game.godMode(false); window.__game.hurt(999); });
     await page.waitForFunction(() => window.__game.hero.anim.deathP === 1, null, { timeout: 10000 }); // the 0.9 s collapse is done

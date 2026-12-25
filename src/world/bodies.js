@@ -2,12 +2,12 @@ import * as THREE from "three";
 
 // The bodies modelled in Blender (tools/blender), packed into assets/ (the layout: tools/blender/build.py) and read once,
 // before anything is built. v: written by build.py, so a browser never pairs this code with an older file.
-const FILES = ["enemies.bin?v=ef16b0fc", "heroes.bin?v=f65f60d4"];
+const FILES = ["enemies.bin?v=ef16b0fc", "heroes.bin?v=91bf1ab8"];
 async function read(file) {
   const url = new URL(`../../assets/${file}`, import.meta.url);
   for (let tries = 0; ; tries++) {
     try {
-      const r = await fetch(url, { cache: tries ? "reload" : "default", signal: AbortSignal.timeout(20000) });
+      const r = await fetch(url, { cache: tries ? "reload" : "default", signal: AbortSignal.timeout(30000 * 2 ** tries) });
       if (!r.ok) throw new Error(`${file}: ${r.status}`);
       const buf = await new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
       const start = 4 + new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, start - 4)));
@@ -45,8 +45,8 @@ export function enemyMesh(kind) {
 }
 
 // A hero as pieces to hang on its joints: [{ joint, mat (0 plain, with vertex colours; 1 mask, 2 gear, 3 blade), geometry,
-// ghost (the big pieces, for the afterimage; null for none) }]. paint: "#rrggbb" -> its colour in the picked palette.
-export function heroParts(kind, paint) {
+// ghost (the big pieces, for the afterimage, if asked for; null for none) }]. paint: "#rrggbb" -> its colour in the picked palette.
+export function heroParts(kind, paint, ghosts) {
   const { pal, parts } = HEROES.kinds[kind], rgb = pal.map((c) => tmp.set(paint(c)).getRGB({}, THREE.SRGBColorSpace));
   return parts.map((h) => {
     const { g, take } = open(HEROES, h), a = take(Uint8Array, h.v * 4), idx = take(Uint16Array, h.i);
@@ -59,7 +59,7 @@ export function heroParts(kind, paint) {
       attr(g, "color", col, 3);
     }
     g.setIndex(new THREE.BufferAttribute(idx.slice(), 1));
-    const big = idx.filter((_, k) => a[idx[k - (k % 3)] * 4 + 3]);
+    const big = !ghosts ? [] : idx.filter((_, k) => a[idx[k - (k % 3)] * 4 + 3]);
     return { joint: h.j, mat: h.m, geometry: g, ghost: big.length ? g.clone().deleteAttribute("color").setIndex(new THREE.BufferAttribute(big, 1)) : null };
   });
 }

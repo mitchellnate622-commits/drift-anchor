@@ -48,7 +48,7 @@ function show(kind) {
 // A hero standing at rest (the hero picker). Its materials read the game's hero-depth texture, which belongs to the
 // game's own GL context, so each is swapped for a plain copy here (toon, or black for the ink line).
 function heroGroup(id, color = 0) { // kind "hero:<id>:<palette>"
-  const o = makeHero(id, +color), { hand, wings } = o.userData;
+  const o = makeHero(id, +color, false), { hand, wings } = o.userData;
   applyHeroPose(o, heroPose({ kit: id, t: 0, phase: 0, speed: 0, turn: 0, action: "none" }, createPose()));
   hand.removeFromParent(); wings.group.removeFromParent();
   o.traverse((m) => {

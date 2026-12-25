@@ -71,7 +71,8 @@ const BLADE_REST = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.6
 // A hero: a rig of pivots (names from core/heroPose JOINTS) posed each frame by applyHeroPose, wearing a body modelled in
 // Blender (world/bodies.js). Each joint's plain parts are one vertex-coloured mesh with an ink outline; glowing parts
 // (mask, gear, rune line) are a mesh each. color: the palette (core/colors), which swaps some body colours and the glow.
-export function makeHero(kind = "wanderer", color = 0) {
+// ghosts: also build userData.ghost, the afterimage's silhouette (only the player's own hero leaves one).
+export function makeHero(kind = "wanderer", color = 0, ghosts = true) {
   const B = BODIES[kind] ?? BODIES.wanderer, V = COLORS[kind]?.[color], GLOW = V?.glow ?? B.glow, paint = (c) => V?.map?.[c] ?? c;
   const hero = new THREE.Group();
   const body = new THREE.Group();
@@ -113,14 +114,14 @@ export function makeHero(kind = "wanderer", color = 0) {
   if (forms) for (const [, b] of forms) { b.scale.setScalar(OFF); b.visible = false; }
   if (B.alt) { J("main", joints.blade, 0, 0, 0); J("alt", joints.blade, 0, 0, 0).scale.setScalar(OFF); } // two weapons in one hand: applyHeroPose shows one
 
-  const { tip, tipJoint, gripAt, rest, haloAt, bow: bowAt } = B.at, ghosts = [];
+  const { tip, tipJoint, gripAt, rest, haloAt, bow: bowAt } = B.at, big = [];
   body.updateMatrixWorld(true);
-  for (const q of heroParts(BODIES[kind] ? kind : "wanderer", paint)) { // its body: one mesh a joint, and one for each glow on it
+  for (const q of heroParts(BODIES[kind] ? kind : "wanderer", paint, ghosts)) { // its body: one mesh a joint, and one for each glow on it
     const mesh = new THREE.Mesh(q.geometry, [skin, mask, gear, blade][q.mat]);
     mesh.userData.body = true;
     if (!q.mat) mesh.add(heroOutline(mesh));
     joints[q.joint].add(mesh);
-    if (q.ghost) ghosts.push(q.ghost.applyMatrix4(joints[q.joint].matrixWorld));
+    if (q.ghost) big.push(q.ghost.applyMatrix4(joints[q.joint].matrixWorld));
   }
   const bladeTip = new THREE.Object3D(); // the weapon's tip (a fist for the Martial Artist): trails and the floor check
   bladeTip.position.set(...tip);
@@ -175,8 +176,8 @@ export function makeHero(kind = "wanderer", color = 0) {
   joints[haloAt[0]].add(halo);
   hero.add(body);
 
-  const ghost = mergeGeometries(ghosts); // the afterimage's silhouette: the big pieces in the rest pose
-  for (const g of ghosts) g.dispose();
+  const ghost = ghosts ? mergeGeometries(big) : null; // the big pieces in the rest pose
+  for (const g of big) g.dispose();
 
   // First-person hand in camera space (-z forward): sleeve, glove, the Rift Blade's guard and blade tilted forward,
   // and the left fist on the grip below, its sleeve coming in from the lower left.
@@ -283,7 +284,7 @@ export function makeRift() {
 
 // A still Wanderer at rest in one mesh (Echo Step's ghosts).
 export function makeStillHero(tint) {
-  const src = makeHero(), gs = [], cs = [];
+  const src = makeHero("wanderer", 0, false), gs = [], cs = [];
   applyHeroPose(src, heroPose({ t: 0, phase: 0, speed: 0 }, createPose()));
   src.updateMatrixWorld(true);
   src.userData.body.traverse((m) => { if (bodyPart(m)) addPart(gs, cs, m); });
@@ -301,12 +302,15 @@ const addPart = (gs, cs, m) => { gs.push(m.geometry.clone().applyMatrix4(m.matri
 // pass), tinted per player. The hero's own joints are its bones, so every pose fits it; the string and arrow of a bow
 // are bones too. Returns { obj, mesh, shadow(material): its shadow caster, pose(anim, dt), isArrow(vertex), dispose }.
 export function makeRemoteHero(tint, kind = "wanderer", color = 0) {
-  const obj = makeHero(kind, color), { body, hand, halo, bow } = obj.userData, gs = [], cs = [], bones = [], drop = [hand, halo];
+  const obj = makeHero(kind, color, false), { body, hand, halo, bow, forms } = obj.userData, meshes = [], gs = [], cs = [], bones = [], drop = [hand, halo];
   obj.updateMatrixWorld(true);
-  body.traverse((m) => {
+  // A Werewolf's pieces in the order man, both, beast, so that either body is one run of the index: only that is drawn.
+  const form = (m) => (forms?.some(([a]) => a === m.parent) ? 0 : forms?.some(([, b]) => b === m.parent) ? 2 : 1), count = [0, 0, 0];
+  body.traverse((m) => { if (m === bow?.arrow || bodyPart(m)) meshes.push(m); });
+  meshes.sort((a, b) => form(a) - form(b)).forEach((m) => {
     const arrow = m === bow?.arrow;
-    if (!arrow && !bodyPart(m)) return;
     addPart(gs, cs, m);
+    count[form(m)] += (m.geometry.index ?? m.geometry.attributes.position).count;
     if (arrow || bow?.halves.includes(m)) { bones.push(m); m.layers.mask = 0; } // moved by drawBow: kept, unseen
     else { bones.push(m.parent); drop.push(m); }
   });
@@ -330,6 +334,7 @@ export function makeRemoteHero(tint, kind = "wanderer", color = 0) {
       heroPose(anim, pose);
       if ((fade -= dt) > 0) crossfade(from, pose, fade / FADE);
       applyHeroPose(obj, pose);
+      if (forms) geo.setDrawRange(...(forms[0][1].visible ? [count[0], count[1] + count[2]] : [0, count[0] + count[1]]));
       if (bow) bow.arrow.scale.setScalar(bow.arrow.visible ? 1 : 1e-4); // a bone can't be hidden, only shrunk
       poseWings(obj, anim.wingT);
       obj.updateMatrixWorld(true); // the shadow draws before the hero scene would

@@ -21,7 +21,7 @@ class Hero:
     def add(s, joint, color, m, ghost=None):
         if ghost is None:  # the afterimage keeps the big pieces only
             size = [max(p[a] for p in m.v) - min(p[a] for p in m.v) for a in range(3)]
-            ghost = color not in MATS and sum(sorted(size)[1:]) > 0.3
+            ghost = color not in MATS and sum(sorted(size)[1:]) > (0.2 if joint[-3:] in ("Arm", "ore", "igh", "hin") else 0.3)  # limbs are thin
         s.p.append((joint, color, m, ghost))
 
     def both(s, joint, color, fn, ghost=None):
@@ -39,9 +39,9 @@ def groups(h):
     form = lambda j: j[:2] if j[:2] in ("m_", "b_") else ""
     baked = [None] * len(h.p)
     for f in {form(j) for j, *_ in h.p}:
-        for alt in (False, True):  # a second body or weapon casts nothing on the first
+        for alt in (False, True):  # the two bodies and the two weapons never shade each other
             ids = [i for i, (j, *_) in enumerate(h.p) if form(j) == f and (j == "alt") == alt]
-            near = [world[i] for i, (j, *_) in enumerate(h.p) if form(j) in (f, "") and (alt or j != "alt")]
+            near = [world[i] for i, (j, *_) in enumerate(h.p) if form(j) in (f, "") and j != ("main" if alt else "alt")]
             for i, b in zip(ids, bake([world[i] for i in ids], h.hard, 0.6, 0.32, near) if ids else []):
                 baked[i] = b
     pal, out = [], {}
@@ -400,12 +400,12 @@ def monk():
         h.add(k + "Arm", SKIN, melt([(ball(0.092, 11, 8, 1, 0.95, 1).at(0.0, -0.01, 0), SKIN), (tube([(0, -0.02, 0), (0.006 * x, -0.14, 0.012), (0, -0.31, 0)], [0.072, 0.078, 0.052], 11), SKIN), (ball(0.06, 9, 7, 0.9, 1.4, 0.9).at(0, -0.13, 0.03), SKIN)], 0.016, 420, 2, 0.004))
         h.add(k + "Fore", SKIN, tube([(0, 0.03, 0), (0.006 * x, -0.05, 0), (0, -0.12, 0)], [0.054, 0.066, 0.058], 11))
         for i in range(7):
-            h.add(k + "Fore", WRAP, lathe([(0.052 - 0.0022 * i, -0.017), (0.064 - 0.0022 * i, -0.004), (0.062 - 0.0022 * i, 0.008), (0.05 - 0.0022 * i, 0.017)], 11).at(0, -0.075 - 0.026 * i, 0, rx=0.22 * (-1) ** i, rz=0.12 * (-1) ** i), i == 3)
+            h.add(k + "Fore", WRAP, lathe([(0.052 - 0.0022 * i, -0.017), (0.064 - 0.0022 * i, -0.004), (0.062 - 0.0022 * i, 0.008), (0.05 - 0.0022 * i, 0.017)], 11).at(0, -0.075 - 0.026 * i, 0, rx=0.22 * (-1) ** i, rz=0.12 * (-1) ** i), True)
         h.add(k + "Fore", WRAP, fist(x, 1.22) + tube([(0.03 * x, -0.265, -0.045), (0.052 * x, -0.29, 0), (0.03 * x, -0.265, 0.045)], [(0.016, 0.03)] * 3, 6))
         h.add(k + "Thigh", PANTS, tube([(0, 0.03, 0), (0.012 * x, -0.08, 0.008), (0.018 * x, -0.24, 0.016), (0.01 * x, -0.38, 0.006), (0, -0.46, 0)], [0.1, 0.122, 0.13, 0.115, 0.07], 13).warp(lambda p: p + Vector((0, 0, 0)) + Vector((p.x, 0, p.z)) * 0.06 * math.sin(math.atan2(p.x, p.z) * 6)))
         h.add(k + "Shin", PANTS, tube([(0, 0.05, 0.0), (0, -0.01, 0.004), (0, -0.06, 0)], [0.075, 0.098, 0.062], 12))
         for i in range(8):
-            h.add(k + "Shin", WRAP, lathe([(0.052 - 0.0012 * i, -0.02), (0.064 - 0.0015 * i, -0.004), (0.062 - 0.0015 * i, 0.009), (0.05, 0.02)], 11).at(0, -0.085 - 0.037 * i, -0.006, rx=0.2 * (-1) ** i, rz=0.1 * (-1) ** i), i == 3)
+            h.add(k + "Shin", WRAP, lathe([(0.052 - 0.0012 * i, -0.02), (0.064 - 0.0015 * i, -0.004), (0.062 - 0.0015 * i, 0.009), (0.05, 0.02)], 11).at(0, -0.085 - 0.037 * i, -0.006, rx=0.2 * (-1) ** i, rz=0.1 * (-1) ** i), True)
         h.add(k + "Shin", SKIN, tube([(0, -0.44, 0.03), (0, -0.452, 0.09), (0, -0.462, 0.135)], [(0.046, 0.03), (0.046, 0.024), (0.03, 0.016)], 9).warp(lambda p: Vector((p.x, max(p.y, -0.478), p.z))))
         h.add(k + "Shin", WRAP, tube([(0, -0.43, -0.066), (0, -0.428, -0.03), (0, -0.436, 0.04)], [(0.034, 0.038), (0.048, 0.05), (0.05, 0.042)], 9).warp(lambda p: Vector((p.x, max(p.y, -0.478), p.z))))
     anchor(h, "spine", 0, 0.03, 0.17, 0.6)
@@ -806,7 +806,8 @@ def wolf():
             p = spine[1 + i % 6]
             a = i * 2.4
             put("coat", FUR2 if i % 2 else FUR, tuft(p + Vector((math.cos(a) * w * 0.7, math.sin(a) * w * 0.7, 0)), (math.cos(a) * 0.55, -0.55 + 0.3 * math.sin(a), -0.6), w * 2.6, w * 0.7, (0, -0.03, 0)))
-    anchor(h, "spine", 0, 0.29, 0.168, 0.55)  # an amulet
+    anchor(h, "m_spine", 0, 0.29, 0.168, 0.55)  # an amulet, over the beast's mane too
+    anchor(h, "b_spine", 0, 0.27, 0.285, 0.75)
     m("spine", DARK, tube([(-0.1, 0.52, 0.03), (-0.045, 0.4, 0.15), (0, 0.33, 0.165), (0.045, 0.4, 0.15), (0.1, 0.52, 0.03)], 0.006, 4))
     return h
 

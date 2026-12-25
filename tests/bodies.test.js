@@ -45,8 +45,15 @@ test("every hero has a body on the rig's joints, soles on the floor, and every p
   const JOINTS = ["hips", "spine", "head", "scarf", "coat", "blade", "main", "alt", ...["l", "r"].flatMap((s) => ["Arm", "Fore", "Thigh", "Shin"].map((j) => s + j))];
   assert.deepEqual(Object.keys(H.kinds), KIT_IDS);
   for (const [kind, { pal, parts }] of Object.entries(H.kinds)) {
-    const forms = parts.some((p) => p.j.startsWith("b_")) ? 2 : 1, tris = parts.reduce((n, p) => n + p.i / 3, 0);
-    assert.ok(tris / forms <= 11000, `${kind}: ${tris} triangles`);
+    for (const form of parts.some((p) => p.j.startsWith("b_")) ? ["m_", "b_"] : [""]) { // the most drawn at once
+      const tris = parts.filter((p) => !/^[mb]_/.test(p.j) || p.j.startsWith(form)).reduce((n, p) => n + p.i / 3, 0);
+      assert.ok(tris <= 11000, `${kind} ${form}: ${tris} triangles`);
+      for (const limb of JOINTS.slice(-8)) { // the dash's afterimage has all of its limbs
+        const p = parts.find((q) => !q.m && q.j === form + limb), a = H.start + p.at + pad(p.v * 6) + pad(p.v * 3);
+        const y = [...Array(p.v).keys()].filter((k) => H.raw[a + k * 4 + 3]).map((k) => H.raw.readInt16LE(H.start + p.at + k * 6 + 2)); // over the box, -32768 to 32767
+        assert.ok(Math.max(...y) - Math.min(...y) > 0.7 * 65535, `${kind} ${form}${limb}: most of it is missing from the afterimage`);
+      }
+    }
     for (const p of parts) {
       assert.ok(JOINTS.includes(p.j.replace(/^[mb]_/, "")), `${kind}: ${p.j}`);
       const a = H.start + p.at + pad(p.v * 6) + pad(p.v * 3);
