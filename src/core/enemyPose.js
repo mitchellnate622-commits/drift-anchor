@@ -1,10 +1,11 @@
 import { ENEMIES, BOSS, BOSSES } from "./combat.js";
 
 export const ACTIONS = { none: 0, windup: 1, strike: 2, recover: 3, swoop: 4, draw: 5, slam: 6, sweep: 7, stagger: 8, die: 9, flop: 10, curl: 11 };
-const A = ACTIONS, DIE = 0.35, STAGGER = 0.6, DRAW = 0.6, SHOT_REC = 0.25, STRIKE = 0.15, KREC = 0.7;
+const A = ACTIONS, DIE = 0.35, STAGGER = 0.6, SHOT_REC = 0.25, STRIKE = 0.15, KREC = 0.7;
 // Fliers flap at a set pace while they move (hovering too); walkers' legs follow the ground they actually cover.
 const FLAP = { gargoyle: ENEMIES.gargoyle.speed * 0.6, bat: ENEMIES.bat.speed * 0.6, drone: 6 };
 const STRIDE = 2.5, STEP_MAX = 0.5; // walk radians per world unit travelled; a jump past STEP_MAX (spawn, blink) is no step
+export const DRAW = 0.6;
 export const GOBLIN_STAB = 0.25, BEETLE_NIP = 0.2, GOLEM_REC = 1.0;
 export const LIE = 1.5, FALL = 0.35; // co-op: a fallen enemy lies sprawled (flop) or curled on its side (curl) this long, down after FALL s
 const LANED = new Set(["ganger", "drone", "riot"]); // they light a lane on the floor over the wind-up
@@ -87,7 +88,7 @@ export function enemyPose(e, t, out) {
     if (s === "slam") { a = A.slam; p = 1 - e.t / 0.8; }
     else if (s === "sweep") { a = A.sweep; p = 1 - e.t / 0.6; }
     else if (e.staggerT > 0) { a = A.stagger; p = 1 - e.staggerT / STAGGER; }
-    else if (s === "recover") { a = A.recover; p = 1 - e.t / (e.next === "sweep" ? 0.6 : 0.7); } // next=sweep means a slam just ended
+    else if (s === "recover") { a = A.recover; p = 1 - e.t / (e.dur ?? (e.next === "sweep" ? 0.6 : 0.7)); } // next=sweep means a slam just ended
   }
   out[0] = e.walkPh || 0; out[1] = a; out[2] = clamp01(p); out[3] = (e.flashT > 0 ? 1 : 0) + (e.broken ? 2 : 0); // 2: a riot unit's shield is gone
   return out;

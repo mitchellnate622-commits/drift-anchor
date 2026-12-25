@@ -12,18 +12,19 @@ test("worldOrder: a forced first world leads, the rest keep their order; an unkn
   assert.deepEqual(worldOrder(["medieval", "caves"], "nope"), ["medieval", "caves"]);
 });
 
-test("later worlds are harder: +1 enemy and +25% health per world after the first; they pay 15% more", () => {
+test("later worlds are harder: +1 enemy and +25% health per world after the first; damage and Motes rise 15%", () => {
   assert.deepEqual(worldScale(0), { extra: 0, hpMul: 1, dmgMul: 1, motes: 1 });
-  assert.deepEqual(worldScale(1), { extra: 1, hpMul: 1.25, dmgMul: 1, motes: 1.15 });
-  assert.deepEqual(worldScale(3), { extra: 3, hpMul: 1.75, dmgMul: 1, motes: 1.45 }); // a normal run's last world: nothing of Endless yet
+  assert.deepEqual(worldScale(1), { extra: 1, hpMul: 1.25, dmgMul: 1.15, motes: 1.15 });
+  assert.deepEqual(worldScale(3), { extra: 3, hpMul: 1.75, dmgMul: 1.45, motes: 1.45 });
 });
 
-test("Endless past the fourth world: enemies hit harder too, and rooms stop filling up; health never compounds", () => {
+test("Endless past the fourth world: damage keeps rising at the same rate, and rooms stop filling up; health never compounds", () => {
   let last = worldScale(3);
   assert.ok(worldScale(29).hpMul < 13);
   for (let w = 4; w < 12; w++) {
     const s = worldScale(w);
     assert.ok(s.hpMul > last.hpMul && s.dmgMul > last.dmgMul, `world ${w + 1}`);
+    assert.equal(s.dmgMul, 1 + 0.15 * w);
     assert.equal(s.extra, Math.min(4, w));
     last = s;
   }

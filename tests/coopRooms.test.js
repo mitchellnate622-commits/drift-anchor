@@ -24,7 +24,11 @@ function setup(n = 2, worlds = [world("a"), world("b")], endless = false) {
 // The door out of a room toward room id `to`.
 const doorTo = (run, from, to) => Object.entries(run.rooms[from].doors).find(([, n]) => n === to)[0];
 const firstCombat = (run) => Number(Object.values(run.rooms[0].doors).find((n) => run.rooms[n].type === "combat"));
-const clearRoom = (run, p, tick) => { const en = run.simOf(p).kit.enemies; for (const e of [...en.list()]) en.kill(e); tick(2); };
+function clearRoom(run, p, tick) {
+  const en = run.simOf(p).kit.enemies;
+  for (const e of en.list()) en.kill(e); // includes any halves added while killing
+  tick(0); tick(2); // show volatile warnings, then let them and the death poses finish
+}
 
 test("solo: a fight shuts the doors until its last enemy falls", () => {
   const { run, tick } = setup(1);
@@ -162,7 +166,7 @@ test("Endless: the worlds go round, each harder, until everyone falls; nobody wi
   }
   assert.deepEqual(seen, ["a", "b", "a", "b", "a"]);
   assert.ok(hps.every((h, i) => !i || h > hps[i - 1]), hps.join());
-  assert.ok(heroes.every((h) => Math.abs(h.harm - 1.3) < 1e-9), "world 6: enemies deal 30% more");
+  assert.ok(heroes.every((h) => Math.abs(h.harm - 1.75) < 1e-9), "world 6: enemies deal 75% more");
   assert.equal(ended, null);
   for (const h of heroes) h.dead = true;
   tick();
@@ -214,7 +218,7 @@ test("after a boss each player favors one perk of their own hero's, once", () =>
 
 test("a hit past half the Goblin King's health calls two goblins, once", () => {
   const en = createEnemies({ add() {} }), king = en.spawn("goblin_king", 0, 0);
-  en.damage(king, 300);
+  en.damage(king, king.maxHp / 2 - 10);
   assert.equal(en.list().length, 1);
   en.damage(king, 20);
   assert.equal(en.list().filter((e) => e.kind === "goblin" && e.alive).length > 1, true);

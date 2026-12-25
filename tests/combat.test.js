@@ -10,7 +10,7 @@ test("constants", () => {
   assert.equal(HERO.dashCd, 2);
   assert.deepEqual(RIFT_BLADE.combo, [12, 12, 20]);
   assert.equal(ENEMIES.knight.hp, 40);
-  assert.equal(BOSS.hp, 600);
+  assert.equal(BOSS.hp, 840);
 });
 test("hitDamage applies damageMul", () => {
   assert.equal(hitDamage(10, S({ damageMul: 1.5 }), createRng(1)).dmg, 15);
@@ -80,7 +80,7 @@ test("a shot leads a hero in the air: it aims where the hero will be when it arr
 test("the Deep Maw is hard but fair: a crowned 5-gem fan twice while up, then a long cracked window", async () => {
   const { BOSSES } = await import("../src/core/combat.js");
   const W = BOSSES.deep_maw;
-  assert.equal(W.hp, 450);
+  assert.equal(W.hp, 630);
   assert.ok(W.up >= 4 && W.stuck >= 3, `up ${W.up} s and stuck ${W.stuck} s`);
   assert.deepEqual([W.spit.n, W.spit.spread, W.spit.dmg, W.spit.speed], [5, 40, 8, 10]); // the original spit
   assert.ok(W.erupt.warn >= 1.2 && W.crown > 0 && W.crown <= 0.25, `crown takes ${W.crown}`);
