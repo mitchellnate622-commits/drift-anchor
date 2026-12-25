@@ -2172,7 +2172,7 @@ const scenarios = {
     await page.waitForSelector("#overlay .dialog[data-kind=altar]");
     st = await g(() => ({ hp: window.__game.hero().hp, motes: window.__game.run.motes() }));
     assert(st.hp === 20 && await page.isDisabled("#overlay .card >> nth=0"), `the altar offer is disabled at ${st.hp} health`);
-    assert((await page.textContent("#overlay .dialog")).includes("You need more than 20 health."), "the altar says why");
+    assert((await page.textContent("#overlay .dialog")).includes("You need more than one heart."), "the altar says why");
     await page.click("#overlay .card >> nth=0", { force: true }); // a tap on the disabled offer does nothing
     assert(await g(() => window.__game.run.state()) === "choose", "the disabled offer does not close the altar");
     await page.click("#overlay .card >> nth=-1");
