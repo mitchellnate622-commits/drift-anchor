@@ -1508,13 +1508,13 @@ const scenarios = {
     const press = (p, id, on, n) => p.evaluate(([id, on, n]) => { const q = window.__game, b = q.buttons().find((x) => x.id === id); q.simulateTouch(on ? "start" : "end", n, b.x, b.y); }, [id, on, n]);
     await press(g, "target", true, 4); await press(g, "target", false, 4);
     await g.waitForTimeout(200);
-    const seen = g.evaluate(() => new Promise((res) => { const t = performance.now(), k = new Set(), f = () => { for (const s of window.__game.sounds()) k.add(s); performance.now() - t < 1800 ? requestAnimationFrame(f) : res([...k]); }; f(); }));
     await press(g, "skill", true, 2);
     await g.waitForTimeout(350);
     await page.screenshot({ path: "test-results/coop-heroes-host.png" }); await g.screenshot({ path: "test-results/coop-heroes-guest.png" });
     await press(g, "skill", false, 2);
     if (kind === "Bomber") { await g.waitForTimeout(700); await press(g, "skill", true, 6); await g.waitForTimeout(200); await press(g, "skill", false, 6); } // the satchel goes off
-    const heard = await seen, left = await page.evaluate(() => window.__game.enemies().reduce((n, e) => n + e.hp, 0));
+    if (kind === "Bomber") await g.waitForFunction(() => window.__game.sounds().includes("boom"), null, { timeout: 6000 }).catch(() => {});
+    const heard = await g.evaluate(() => [...new Set(window.__game.sounds())]), left = await page.evaluate(() => window.__game.enemies().reduce((n, e) => n + e.hp, 0));
     console.log("guest", kind, JSON.stringify({ heard, left }));
     assert(left < 40, "the guest's skill lands on the host");
     if (kind === "Bomber") assert(heard.includes("boom"), "the guest hears the satchel go off");

@@ -755,7 +755,7 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
       skillT = skillDur = 0.55; skillC = 3;
       later(WINDUP, () => { lob("big", x, z, K.flight, () => lie("big", x, z, K.fuse)); return 0; });
       later(WINDUP + K.flight, () => { FX.ring(x, z, r, K.fuse); return 0; });
-      later(WINDUP + K.flight + K.fuse, () => { FX.boom(x, z, r); FX.zap(x, z, r); self.onSound?.("boom"); self.onSound?.("rumble"); return blast(x, z, r, K.dmg); });
+      later(WINDUP + K.flight + K.fuse, () => { FX.boom(x, z, r); FX.zap(x, z, r); loud("boom"); loud("rumble"); return blast(x, z, r, K.dmg); });
     } else if (K.kind === "ball") {
       face(t);
       const dx = Math.sin(self.facing), dz = Math.cos(self.facing), x = self.x + dx * 0.6, z = self.z + dz * 0.6;
@@ -806,13 +806,14 @@ export function createHero(scene, stats, rng = createRng(Date.now() >>> 0), kind
     return toss({ x: self.x, z: self.z, y: self.y + y0, dx: x - self.x, dz: z - self.z, speed: d / flight, dmg: 0, from: "hero", kind, g, slope: (0.5 * g * flight * flight - y0 - self.y) / d, land: here(land) });
   };
   const lie = (kind, x, z, life, hit = () => 0) => toss({ x, z, y: 0.12, dx: Math.sin(self.facing), dz: Math.cos(self.facing), speed: 0, dmg: 0, from: "hero", kind, hit: here(hit), pierce: kind !== "mine", ghost: true, life });
+  const loud = (name) => { if (!E.puppet) E.onSound?.(name); }; // for the whole room to hear: a guest gets it from the host
   function unload() { if (satchel?.shot?.kind === "satchel") satchel.shot.t = 99; satchel = null; } // away with it, unless its place in the pool is another shot's by now
   // The Satchel Charge goes off; the Bomber, close to it, is thrown up instead of hurt.
   function blow() {
     const { K, x, z } = satchel, r = K.radius + self.stats.blastR;
     unload();
     FX.boom(x, z, r);
-    self.onSound?.("boom");
+    loud("boom");
     if (dist({ x, z }) <= r) { vy = K.jump; onGround = false; iT = Math.max(iT, 0.5); rushT = 0.6; FX.afterimage(self.x, self.z, self.facing); }
     killed = false;
     const landed = blast(x, z, r, K.dmg);
