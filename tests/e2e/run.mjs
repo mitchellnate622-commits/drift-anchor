@@ -1317,9 +1317,10 @@ const scenarios = {
   },
   views: async (page, h) => {
     await h.waitReady();
+    const KBOSS = ["hollow_regent", "deep_maw", "goblin_king", "zero_day"];
     const tris = await page.evaluate(() => window.__game.modelTris());
     console.log("model tris", JSON.stringify(tris));
-    for (const [k, n] of Object.entries(tris)) assert(n <= (k === "hollow_regent" || k === "hero" ? 2000 : 300), `${k} has ${n} triangles`);
+    for (const [k, n] of Object.entries(tris)) assert(n <= (k === "hero" ? 2000 : KBOSS.includes(k) ? 7500 : 4500), `${k} has ${n} triangles`);
     // Third person last, with the hero near the south wall so that wall sits between camera and hero.
     for (const [view, x, z] of [["top", 0, 0], ["first", 0, 0], ["third", -2, 4.4]]) {
       await page.evaluate(([v, x, z]) => { window.__game.placeHero(x, z); window.__game.camera.preset(v); }, [view, x, z]);

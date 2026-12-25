@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { toonMaterial } from "../render/toon.js";
 import { ACTIONS } from "../core/enemyPose.js";
 import { BOSSES } from "../core/combat.js";
+import { enemyMesh } from "../world/enemyMeshes.js";
 
 const N = 12, SPACING = 0.95, CAP = 160, HEAD_Y = 1.2; // segments, metres apart; trail samples; head centre above e.y
 const M = BOSSES.deep_maw;
@@ -11,15 +12,20 @@ const M = BOSSES.deep_maw;
 // after it. Segments below the floor are hidden. The shockwave ring is read from the head's pose (sweep, progress =
 // ring radius / max), so a co-op guest drawing a puppet head gets it too. Two body draws (hide and ink) and one ring.
 export function createWormBody(scene) {
-  const geo = new THREE.SphereGeometry(1, 10, 8);
-  const body = new THREE.InstancedMesh(geo, toonMaterial({ color: "#6a4a5e" }), N);
+  const geo = enemyMesh("maw_segment"), hide = toonMaterial({ color: "#ffffff" }).clone();
+  hide.vertexColors = true;
+  hide.onBeforeCompile = (s) => { // its spines glow like the head's (part ids from GLOW_PART up)
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute float aPart;\nvarying float vGlow;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGlow = step(15.5, aPart);");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vGlow;").replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow;");
+  };
+  const body = new THREE.InstancedMesh(geo, hide, N);
   const ink = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: "#08060c", side: THREE.BackSide }), N);
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffb070", transparent: true, depthWrite: false }));
   for (const m of [body, ink]) { m.frustumCulled = false; m.count = N; m.visible = false; scene.add(m); }
   ring.visible = false;
   ring.renderOrder = 1;
   scene.add(ring);
-  const trail = new Float32Array(CAP * 3), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+  const trail = new Float32Array(CAP * 3), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3(), ahead = new THREE.Vector3(), turn = new THREE.Matrix4(), UP = new THREE.Vector3(0, 1, 0);
   let n = 0, head = 0, sinkY = 0; // samples held; index of the newest; the body's depth while the head is under
   const at = (k) => ((head - k + CAP) % CAP) * 3; // the k-th newest sample
   const self = {
@@ -36,6 +42,7 @@ export function createWormBody(scene) {
       }
       // Walk back along the trail, placing a segment every SPACING metres.
       let k = 0, px = x, py = y, pz = z, carry = 0;
+      ahead.set(x, y, z);
       for (let i = 0; i < N; i++) {
         let want = SPACING - carry, sx = px, sy = py, sz = pz;
         while (k < n - 1) {
@@ -45,7 +52,9 @@ export function createWormBody(scene) {
         }
         if (k >= n - 1) { sy = py - (i + 1) * SPACING; sx = px; sz = pz; } // past the trail's end: straight down the hole
         const r = 0.85 * (1 - i / (N * 1.35)) * (e.alive ? 1 : 0), shown = sy > -r * 0.5 ? r : 0;
-        body.setMatrixAt(i, m4.compose(pos.set(sx, sy, sz), q, scl.set(shown, shown * 0.9, shown)));
+        q.setFromRotationMatrix(turn.lookAt(ahead, pos.set(sx, sy, sz), UP)); // each faces the one before it
+        ahead.copy(pos);
+        body.setMatrixAt(i, m4.compose(pos, q, scl.set(shown, shown * 0.9, shown)));
         ink.setMatrixAt(i, m4.compose(pos, q, scl.multiplyScalar(1.07)));
       }
       body.instanceMatrix.needsUpdate = ink.instanceMatrix.needsUpdate = true;

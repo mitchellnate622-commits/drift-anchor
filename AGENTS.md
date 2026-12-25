@@ -6,6 +6,7 @@ Target: iPhone XR in landscape (896x414), also desktop. The `main` branch is the
 ## Layout
 - `src/core/`: pure rules, no Three.js. Numbers live here (`combat.js` heroes, enemies, bosses; `chain.js` scaling; `loot.js` perks; `meta.js` economy, boons).
 - `src/game/`: what runs each frame (hero, enemies, run, projectiles, effects). `src/world/`: rooms, worlds, models. `src/render/`: shaders, styles.
+- `tools/blender/`: the enemies' bodies, modelled by script. After a change: `blender -b --factory-startup -P tools/blender/build.py` (Blender 5.2) writes `assets/enemies.bin`, which is committed.
 - `src/main.js`: wiring, co-op snapshots, test hooks (`window.__game` with `?test=1`).
 
 ## Checks
