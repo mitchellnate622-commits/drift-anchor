@@ -318,13 +318,11 @@ def rune_ring(c1, c2, seed=1):  # drawn on the floor where a run begins, 1.6 m a
     return k
 
 
-def keep_truss():  # a roof beam along z, 13.2 m, its top at y = 0, braced where it meets the walls
+def keep_truss():  # a roof beam along z, 13.2 m, its top at y = 0, on corbels where it meets the walls
     k = Model(30)
     k.add(WOODS[1], box(0.36, 0.4, 13.2, 0.03).at(0, -0.2, 0))
     for z in (-1, 1):
-        k.add(WOODS[0], box(0.24, 0.26, 1.9, 0.03).at(0, -0.78, 5.35 * z, rx=0.75 * z))
-        k.add(WOODS[0], box(0.3, 1.5, 0.28, 0.03).at(0, -1.0, 5.98 * z))
-        k.add(STONE[0], box(0.5, 0.34, 0.46, 0.05).at(0, -1.85, 5.9 * z))
+        k.add(STONE[0], box(0.56, 0.34, 0.56, 0.05).at(0, -0.56, 5.85 * z) + box(0.44, 0.2, 0.4, 0.04).at(0, -0.8, 5.92 * z))  # no lower: the camera passes under
         k.add(IRON, box(0.4, 0.46, 0.14, 0.01).at(0, -0.2, 2.2 * z))
     return k
 
@@ -422,11 +420,11 @@ def cave_slab(kind):  # an uneven flat stone, about 1.2 m from its middle to its
     return k
 
 
-def pebbles(cols, seed=0):
+def pebbles(cols, seed=0, tall=0.6):  # tall: 0.2 where fights happen, so that no warning is hidden
     k, r = Model(15), rng(seed)
     for i in range(7):
         a, q = r.uniform(0, 6.28), r.uniform(0.05, 0.42)
-        k.add(r.choice(cols), rock(r.uniform(0.04, 0.11), i, 0.4, 1, 1.2, 0.6, 1).at(math.sin(a) * q, 0.02, math.cos(a) * q))
+        k.add(r.choice(cols), rock(r.uniform(0.04, 0.11), i, 0.4, 1, 1.2, tall, 1).at(math.sin(a) * q, 0.02 * tall / 0.6, math.cos(a) * q))
     return k
 
 
@@ -542,7 +540,7 @@ def pool_rim():  # stones round still water, 1 m in radius
     for i in range(17):
         a = 2 * PI * i / 17
         q = 1.0 + 0.09 * math.sin(i * 2.7)
-        k.add(ROCK[i % 3], rock(0.13 + 0.05 * (i % 3), i, 0.35, 1, 1.3, 0.35, 0.9).at(math.sin(a) * q, 0.0, math.cos(a) * q, ry=a))
+        k.add(ROCK[i % 3], rock(0.13 + 0.05 * (i % 3), i, 0.35, 1, 1.3, 0.12, 0.9).at(math.sin(a) * q, 0.0, math.cos(a) * q, ry=a))
     return k
 
 
@@ -1127,7 +1125,7 @@ PROPS = {
     "crate": lambda: crate(0.9, 1), "crate_small": lambda: crate(0.6, 2), "barrel": barrel, "keep_block": keep_block, "keep_lowwall": keep_lowwall, "chest": chest, "keep_altar": keep_altar,
     "keep_ring": lambda: rune_ring("#ffd27a", "#f0b45a"), "keep_truss": keep_truss, "keep_gate": keep_gate, "keep_rubble": lambda: pebbles(STONE + WALL[:1], 3),
     **{f"cave_wall_{i}": (lambda i=i: cave_wall(i)) for i in range(4)}, "cave_corner": cave_corner, "cave_arch_l": lambda: cave_arch(-1), "cave_arch_r": lambda: cave_arch(1),
-    **{f"cave_slab_{i}": (lambda i=i: cave_slab(i)) for i in range(4)}, "cave_pebbles": lambda: pebbles(ROCK, 1), **{f"cave_boulder_{i}": (lambda i=i: cave_boulder(i)) for i in range(3)},
+    **{f"cave_slab_{i}": (lambda i=i: cave_slab(i)) for i in range(4)}, "cave_pebbles": lambda: pebbles(ROCK, 1, 0.2), **{f"cave_boulder_{i}": (lambda i=i: cave_boulder(i)) for i in range(3)},
     "stalagmite_0": lambda: stalagmite(0), "stalagmite_1": lambda: stalagmite(1), "stalactite": stalactite, "crystal_cluster": crystal_cluster, "cave_torch": cave_torch, "cave_vein": cave_vein,
     "geode": geode, "cave_altar": cave_altar, "cave_bones": cave_bones, "cave_mushrooms": cave_mushrooms, "pool_rim": pool_rim, "cave_gate": cave_gate, "cave_ring": lambda: rune_ring("#6fd6ff", "#9d7bff", 2),
     **{f"ruin_wall_{i}": (lambda i=i: ruin_wall(i)) for i in range(3)}, "ruin_corner": ruin_corner, "ruin_arch": ruin_arch, "ruin_gate": ruin_gate, "ruin_column": ruin_column, "stump": stump, "wisp_stump": wisp_stump,
@@ -1138,4 +1136,4 @@ PROPS = {
     "shop_0": lambda: shop_front(0), "shop_1": lambda: shop_front(1), "rooftop": rooftop, "neon_ring": lambda: rune_ring("#2fe0ff", "#ff2f8e", 3),
     "isle": isle, "portal_frame": portal_frame, "keeper_shrine": keeper_shrine, "drift_rock_0": lambda: drift_rock(0), "drift_rock_1": lambda: drift_rock(1),
 }
-FLAT = ("floor", "slab", "ring", "flag", "crown", "isle", "portal", "drift", "rooftop")  # lie on the ground: nothing under them to shade them
+FLAT = ("floor", "slab", "ring", "flag", "pebbles", "pool", "crown", "isle", "portal", "drift", "rooftop")  # lie on the ground: nothing under them to shade them

@@ -81,7 +81,7 @@ export const MEDIEVAL = {
     } else if (room.type === "treasure") {
       put("keep_block", 0, 0, 0, 0, { sy: 0.8 / 1.1 });
       put("chest", 0, 0.8, 0);
-      solid(0, 0, 0.6, 0.6, false, 0.8);
+      solid(0, 0, 0.6, 0.6, false, 1.35); // up to the coins
       const glow = glowSprite(P.gold, 1.8);
       glow.position.set(0, 1.3, 0);
       group.add(glow);

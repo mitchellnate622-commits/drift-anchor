@@ -44,12 +44,12 @@ export const CAVES = {
     for (let x = -W + 1.2; x < W; x += 2.4) for (let z = -D + 1.2; z < D; z += 2.4) {
       const s = (0.95 + rng.next() * 0.3) / 1.02;
       put(`cave_slab_${vary(x, z, 4)}`, x + rng.next() * 0.5 - 0.25, 0, z + rng.next() * 0.5 - 0.25, rng.next() * 6, { s, sy: 1, to: "floor" });
-      if (!vary(z, x, 3)) put("cave_pebbles", x + 1.2, -0.03, z + 1.2, x, { to: "floor" });
+      if (!vary(z, x, 3)) put("cave_pebbles", x + 1.2, 0, z + 1.2, x, { to: "floor" });
     }
     for (let i = rng.int(1, 2); i > 0; i--) { // pools: flat, faintly lit by the crystals
       const r = 0.9 + rng.next() * 0.8, x = (rng.next() * 2 - 1) * 6, z = (rng.next() * 2 - 1) * 3.6;
       floor.add(mat("#14283a", "#0c2a44"), place(new THREE.CircleGeometry(r, 20), x, 0.02, z, -Math.PI / 2));
-      put("pool_rim", x, 0, z, x, { s: r, sy: 0.8, to: "floor" });
+      put("pool_rim", x, 0, z, x, { s: r, sy: 1, to: "floor" });
     }
   },
   // Crystal veins in the walls (they fade with their wall).

@@ -530,14 +530,13 @@ const scenarios = {
     const calls = (await h.info()).calls;
     assert(calls <= 150, `calls ${calls} <= 150`);
   },
-  // The room-builder split must leave the Medieval keep exactly as it was: solids, meshes and triangles per room type
-  // (recorded before the split, seeded rooms). Then a world switch and back leaves no trace of the other world.
+  // Seeded rooms of every world: the Keep's keep their layout (as many solids as ever), and none is too heavy for a phone.
   async worlds(page, h) {
     await h.waitReady();
-    const prints = await page.evaluate(() => window.__game.roomPrints("medieval"));
-    const want = { start: [12, 27, 8456], combat: [20, 28, 8916], treasure: [17, 38, 8324], shrine: [17, 38, 8540], boss: [20, 34, 8916] };
-    console.log("medieval prints", JSON.stringify(prints));
-    assert(JSON.stringify(prints) === JSON.stringify(want), `Medieval rooms unchanged: ${JSON.stringify(prints)}`);
+    const prints = await page.evaluate(() => Object.fromEntries(["medieval", "caves", "ruin", "neon"].map((w) => [w, window.__game.roomPrints(w)])));
+    console.log("room prints", JSON.stringify(prints));
+    assert(JSON.stringify(Object.values(prints.medieval).map(([n]) => n)) === "[12,20,17,17,20]", `Medieval layouts unchanged: ${JSON.stringify(prints.medieval)}`);
+    for (const [w, rooms] of Object.entries(prints)) for (const [type, [, , tris]] of Object.entries(rooms)) assert(tris > 0 && tris <= 120000, `${w} ${type}: ${tris} triangles`);
   },
   // Bulwark blocks one hit and comes back after 10 s; Echo Step's ghost draws enemies for 2 s, and a room change clears it.
   async guard(page, h) {

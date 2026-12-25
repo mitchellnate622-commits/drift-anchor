@@ -84,7 +84,7 @@ test("the worlds' pieces keep to their place: floors under the warnings, cover a
       indexed(W.raw, a + p.v * 4, p.i, p.v, name);
       for (let k = 0; k < p.v; k++) assert.ok(W.raw[a + k * 4] < pal.length, `${name}: palette`);
     }
-    if (/_(floor|slab|flag|ring)(_|$)/.test(name) && name !== "flower_ring") assert.ok(box(name)[1][1] <= 0.022, `${name} stands ${box(name)[1][1]} m high: warnings start at 0.03`);
+    if (/_(floor|slab|flag|ring|pebbles|rim)(_|$)/.test(name) && name !== "flower_ring") assert.ok(box(name)[1][1] <= 0.03, `${name} stands ${box(name)[1][1]} m high: warnings are drawn from 0.035 up`);
   }
   // [what a hero bumps into: half width, height, half depth] of what one can jump onto
   for (const [n, hw, h, hd] of [["crate", 0.45, 0.9, 0.45], ["barrel", 0.45, 0.9, 0.45], ["keep_block", 0.6, 1.1, 0.6], ["keep_lowwall", 0.25, 1, 1.5], ["stump", 0.5, 0.85, 0.5], ["ruin_column", 1.1, 0.7, 0.35], ["tech_crate", 0.55, 0.8, 0.5], ["car_0", 1.25, 0.84, 0.58]]) {

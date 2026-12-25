@@ -16,7 +16,7 @@ const TOWERS = new Set(["boss", "shrine", "treasure"]);
 // Which of n for something at (x, z): the same every time, and it uses up none of the room's rolls.
 export const vary = (x, z, n) => { const h = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return Math.floor((h - Math.floor(h)) * n); };
 
-// Invisible door-gap quads: camera ray targets only, so a camera behind a doorway fades the wall around it.
+// Invisible stand-ins for the walls and the door gaps: camera ray targets only (a camera behind a doorway fades the wall round it).
 const GAP_MAT = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const gapTo = (b, x, z) => Math.hypot(Math.max(b.x0 - x, 0, x - b.x1), Math.max(b.z0 - z, 0, z - b.z1));
 
@@ -36,8 +36,7 @@ export function buildRoom(room, world, rng) {
   const wallDefs = [];
   const addWall = (x0, x1, z0, z1) => {
     const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-    const { gs, cs } = world.wall(ctx, x0, x1, z0, z1); // the world's wall shape (geometries and their colours)
-    wallDefs.push({ x0, x1, z0, z1, gs, cs });
+    wallDefs.push({ x0, x1, z0, z1, boxes: [], ...world.wall(ctx, x0, x1, z0, z1) }); // the world's wall shape: gs its pieces, lits what glows on them
     solid(cx, cz, w / 2, d / 2, true);
   };
   // Puts a piece in the room. ry: turned about y. s (or sx, sy, sz): its size. swap: colours painted over (bodies.js prop).
@@ -46,19 +45,26 @@ export function buildRoom(room, world, rng) {
   const piles = { props, floor, roof };
   const put = (name, x, y, z, ry = 0, { s = 1, sx = s, sy = s, sz = s, rx = 0, rz = 0, swap, to = "props", by = [x, z] } = {}) => {
     const [plain, lit] = prop(name, swap), at = (g) => place(g.clone(), x, y, z, rx, ry, rz, sx, sy, sz), pile = piles[to] ?? to;
-    if (to === "wall") { const def = wallDefs.find((d) => gapTo(d, ...by) < 0.8); def.gs.push(at(plain)); def.cs.push(null); } else if (plain) pile.add(PAINTED, at(plain));
-    if (lit) (pile === roof || pile === to && to !== "wall" ? pile : bare).add(LIT, at(lit));
+    if (to === "wall") {
+      const def = wallDefs.find((d) => gapTo(d, ...by) < 0.8), g = at(plain);
+      g.computeBoundingBox();
+      def.gs.push(g); def.boxes.push(g.boundingBox);
+      if (lit) def.lits.push(at(lit));
+      return;
+    }
+    if (plain) pile.add(PAINTED, at(plain));
+    if (lit) (pile === roof || pile === to ? pile : bare).add(LIT, at(lit));
   };
   // Turns a piece on the wall round (cx, cz) to face the room.
   const facing = (cx, cz, alongX) => (alongX ? (cz > 0 ? Math.PI : 0) : cx > 0 ? -Math.PI / 2 : Math.PI / 2);
   // A wall from pieces `wide` m wide, stretched to fit: name(i, middle along the wall, alongX) picks each. For world.wall.
   const wallRun = (x0, x1, z0, z1, wide, name) => {
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, alongX = x1 - x0 >= z1 - z0, len = alongX ? x1 - x0 : z1 - z0, n = Math.max(1, Math.round(len / wide)), gs = [];
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, alongX = x1 - x0 >= z1 - z0, len = alongX ? x1 - x0 : z1 - z0, n = Math.max(1, Math.round(len / wide)), gs = [], lits = [];
     for (let i = 0; i < n; i++) {
       const o = (alongX ? x0 : z0) + ((i + 0.5) * len) / n, id = name(i, o, alongX);
-      if (id) for (const g of prop(id)) if (g) gs.push(place(g.clone(), alongX ? o : cx, 0, alongX ? cz : o, 0, facing(cx, cz, alongX), 0, len / n / wide));
+      if (id) for (const [k, g] of prop(id).entries()) if (g) (k ? lits : gs).push(place(g.clone(), alongX ? o : cx, 0, alongX ? cz : o, 0, facing(cx, cz, alongX), 0, len / n / wide));
     }
-    return { gs, cs: gs.map(() => null) };
+    return { gs, lits };
   };
   // Small things along the foot of the walls, clear of the doorways and of what stands there. Nobody bumps into them.
   const trim = (names, n, y = 0) => {
@@ -100,7 +106,7 @@ export function buildRoom(room, world, rng) {
     gaps.push([gap, wallDefs.at(-2), wallDefs.at(-1)]);
     for (const s of open ? [] : [-1, 1]) { // the doorway's arch in two halves, each part of the wall segment beside it
       const def = wallDefs.at(s < 0 ? -2 : -1), right = s * (alongX ? Math.cos(ry) : -Math.sin(ry)) > 0; // the piece's own right or left half
-      for (const g of prop(world.arch + (right ? "_r" : "_l"))) if (g) { def.gs.push(place(g.clone(), ...at(0, 0), 0, ry)); def.cs.push(null); }
+      for (const g of prop(world.arch + (right ? "_r" : "_l"))) if (g) def.gs.push(place(g.clone(), ...at(0, 0), 0, ry));
     }
     // A short dark passage behind the doorway, so it opens onto stone instead of the void.
     const out = c > 0 ? 1 : -1, len = 3, mid = c + out * (T / 2 + len / 2);
@@ -135,15 +141,24 @@ export function buildRoom(room, world, rng) {
     const m = mat("#ffffff").clone();
     m.vertexColors = true;
     m.transparent = true; // always: toggling it would recompile the shader (OPAQUE define) on the first fade
-    const mesh = new THREE.Mesh(mergeGeometries(d.gs, d.cs), m);
+    const mesh = new THREE.Mesh(mergeGeometries(d.gs, d.gs.map(() => null)), m);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.add(outlineFor(mesh, { color: ink, thickness: 0.04 }));
     // Walls sit in the transparent list; -1 draws them before additive glows so they never cover one.
     mesh.renderOrder = mesh.children[0].renderOrder = -1;
+    if (d.lits.length) mesh.add(new THREE.Mesh(mergeGeometries(d.lits, d.lits.map(() => null)), LIT)); // hidden with the outline as the wall fades
     mesh.userData.bars = d.bars;
     d.mesh = mesh;
     group.add(mesh);
-    walls.push(mesh);
+    // What the camera's ray is tested against in its place: plain boxes, never drawn.
+    mesh.geometry.computeBoundingBox();
+    d.boxes.push(new THREE.Box3(new THREE.Vector3(d.x0, 0, d.z0), new THREE.Vector3(d.x1, mesh.geometry.boundingBox.max.y, d.z1)));
+    const shape = mergeGeometries(d.boxes.map((b) => { const s = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()); return Box(s.x, s.y, s.z).translate(c.x, c.y, c.z); }));
+    const stand = new THREE.Mesh(shape, GAP_MAT);
+    stand.visible = false;
+    stand.userData.fadeWith = [mesh];
+    group.add(stand);
+    walls.push(stand);
   }
   for (const [gap, a, b] of gaps) {
     gap.userData.fadeWith = [a.mesh, b.mesh];
@@ -252,7 +267,7 @@ export function buildRoom(room, world, rng) {
       if (o.isMesh || o.isPoints) o.geometry.dispose(); // outlines share their wall's geometry; a second dispose is a no-op
       if (o.isSprite) o.material.dispose();
     });
-    for (const w of walls) if (w.material !== GAP_MAT) w.material.dispose();
+    for (const d of wallDefs) d.mesh.material.dispose();
     for (const d of doors) d.mesh.material.dispose();
     rubble?.material.dispose();
     rockMesh?.material.dispose();
