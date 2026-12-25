@@ -1733,6 +1733,30 @@ const scenarios = {
     console.log("strip", JSON.stringify(strip));
     assert(strip.frozen === 0 && strip.running >= 4, `strip lives and deals nothing while frozen (${strip.frozen}), some running (${strip.running})`);
 
+    // Low quality's pool full of sparks and footsteps: a warning still shows and a strip still burns. Then every effect, at
+    // zero length, writes no bad number, and a pool full of explosions fits the cards.
+    const crowd = await page.evaluate(async () => {
+      const THREE = await import("three"), { createFx, CAPS } = await import("/src/game/fx.js"), n = CAPS.low.effects, none = { list: () => [], damage() {} };
+      const scene = new THREE.Scene(), fx = createFx(scene, CAPS.low), { geometry: g } = scene.children.find((o) => o.geometry?.isInstancedBufferGeometry), bad = [];
+      const foe = { alive: true, flying: false, x: 0, y: 0, z: 0, radius: 0.4, stripAcc: 0 };
+      let dealt = 0;
+      for (let i = 0; i < n; i++) i % 2 ? fx.step(3, 3) : fx.hitSpark(3, 3);
+      fx.fireStrip(-1, 0, 1, 0); fx.ring(0, 0, 2, 0.8);
+      for (let i = 0; i < 40; i++) fx.update(1 / 60, { list: () => [foe], damage: (_, d) => { dealt += d; } });
+      const left = fx.active;
+      const calls = { hitSpark: [0, 0], tracer: [0, 0, 0, 0], beam: [0, 0, 0, 0, "#ffffff"], backstab: [0, 0], punch: [0, 0], volley: [0, 0, 1, 0.5], smoke: [0, 0], boom: [0, 0, 2], frost: [0, 0], well: [0, 0, 2, 1], flame: [0, 0, 1], dust: [0, 0], step: [0, 0], arrive: [0, 0, 0.5], spinBurst: [0, 0, 2], zap: [0, 0, 2], moteBurst: [0, 0, 5], burn: [foe], arc: [foe, foe], fireStrip: [0, 0, 0, 0] };
+      for (const [k, a] of Object.entries(calls)) {
+        fx.clear(); fx[k](...a);
+        for (let i = 0; i < 20; i++) { fx.update(1 / 60, none); for (const q of ["a", "b", "tint", "seed"]) if (!g.attributes[q].array.subarray(0, g.instanceCount * g.attributes[q].itemSize).every(Number.isFinite)) bad.push(k); }
+      }
+      fx.clear();
+      for (let i = 0; i < n; i++) fx.boom(0, 0, 2); // each brings its own dust: half the pool, 20 cards and 5
+      fx.update(1 / 60, none);
+      return { left, dealt, bad, cards: g.instanceCount, n };
+    });
+    console.log("crowded effects", JSON.stringify(crowd));
+    assert(crowd.left === 2 && crowd.dealt >= 4 && !crowd.bad.length && crowd.cards === (crowd.n / 2) * 25, `warnings outlive sparkles, every card fits: ${JSON.stringify(crowd)}`);
+
     let maxCalls = 0, maxFx = 0;
     const cap = await page.evaluate(() => window.__game.fxCap());
     const sample = async () => {
