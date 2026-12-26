@@ -13,7 +13,7 @@ const nothing = "data:text/javascript," + encodeURIComponent(`const any = new Pr
 register("data:text/javascript," + encodeURIComponent(`export async function resolve(s, c, next) { return (c.parentURL ?? "").endsWith("/src/game/projectiles.js") && ["three", "../world/merge.js", "../render/toon.js"].includes(s) ? { url: ${JSON.stringify(nothing)}, shortCircuit: true } : next(s, c); }`), import.meta.url);
 const C = await import("../../src/core/combat.js"), H = await import("../../src/core/hearts.js"), L = await import("../../src/core/loot.js"), M = await import("../../src/core/meta.js");
 const { createRng } = await import("../../src/core/rng.js"), { worldScale, runTokensChain } = await import("../../src/core/chain.js"), { generateFloor } = await import("../../src/core/floorgen.js");
-const K = await import("../../src/core/collide.js"), A = await import("../../src/core/aim.js"), P = await import("../../src/core/heroPose.js"), { COLORS } = await import("../../src/core/colors.js");
+const K = await import("../../src/core/collide.js"), A = await import("../../src/core/aim.js"), P = await import("../../src/core/heroPose.js"), { COLORS } = await import("../../src/core/colors.js"), { MOBS } = await import("../../src/core/bestiary.js");
 const { createHero } = await import("../../src/game/hero.js"), { createEnemies } = await import("../../src/game/enemies.js");
 const { createProjectiles } = await import("../../src/game/projectiles.js"), { createRun } = await import("../../src/game/run.js");
 // The worlds' files need three.js too, so their names, enemies and words are read from the text.
@@ -29,7 +29,7 @@ const rules = {
   kits: C.KITS, enemies: C.ENEMIES, elite: C.ELITE, bosses: C.BOSSES, baseStats: L.BASE_STATS,
   perks: L.PERKS.map(plain), perksFor: byKit(L.perksFor), boons: M.BOONS, boonsFor: byKit(M.boonsFor),
   moteDrops: M.MOTE_DROPS, roomClearMotes: M.ROOM_CLEAR_MOTES, altar: M.ALTAR, rarityPrice: M.RARITY_PRICE, maxBoons: M.MAX_BOONS, offers: M.OFFERS, favor: M.FAVOR, luckyFree: M.LUCKY_FREE,
-  colors: COLORS, worlds,
+  colors: COLORS, mobs: MOBS, worlds,
 };
 
 const golden = {}, seeds = [1, 7, 42, 4294967295];
