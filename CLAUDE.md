@@ -8,7 +8,7 @@
 - Settled: the bosses are strong enough as they are; health is hearts (`src/core/hearts.js`).
 
 # The Unity port (started)
-The Unity version is the one to be released, once it is finished; PC first, then full mobile support and speed. The browser game stays live and is the reference for how everything should behave. The Unity project has a repository of its own (on the laptop: `D:\drift-anchor-unity`, Unity 6.7 LTS): this one is served as a web page from its root.
+The Unity version is the one to be released, once it is finished; PC first, then full mobile support and speed. The browser game stays live and is the reference for how everything should behave. The Unity project has a repository of its own (on the laptop: `drift-anchor-unity` in the home folder, beside this one, Unity 6.7 LTS): this one is served as a web page from its root.
 
 `node tools/unity/export.mjs <unity project>` hands it the numbers, the models and recorded answers. Change a number or a model here and export again, never there.
 
